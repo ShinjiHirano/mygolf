@@ -191,9 +191,9 @@ function greenRead(view = cameraView()) {
 
 function puttingViewProfile() {
   return [
-    { name: '低い', ballY: .85, pinY: .43, horizon: .29, perspective: .16 },
-    { name: '標準', ballY: .81, pinY: .34, horizon: .12, perspective: .45 },
-    { name: '高い', ballY: .76, pinY: .27, horizon: .07, perspective: 1.12 },
+    { name: '低い', ballY: .85, pinY: .43, horizon: .29, perspective: .16, relief: 1.7 },
+    { name: '標準', ballY: .81, pinY: .34, horizon: .12, perspective: .45, relief: 1 },
+    { name: '高い', ballY: .76, pinY: .27, horizon: .07, perspective: 1.12, relief: .55 },
   ][state.viewHeight];
 }
 
@@ -316,7 +316,8 @@ function greenLevelProject(point, view) {
   const safeForward = Math.max(-perspective * .7, forward);
   // 高さマップの山は少し上へ、受けは少し下へ。ワイヤーフレームの歪みとして読ませる。
   const elevation = greenHeight(point);
-  const elevationPixels = elevation * Math.min(26, 440 / (Math.max(0, safeForward) + 14));
+  // 低い目線では起伏の上下差を強め、高い目線では地形を見渡しやすくする。
+  const elevationPixels = elevation * Math.min(26, 440 / (Math.max(0, safeForward) + 14)) * profile.relief;
   return { x: canvas.width / 2 + lateral * horizontalScale, y: ballY - verticalScale * safeForward / (safeForward + perspective) - elevationPixels, depth: Math.max(.5, forward) };
 }
 function drawPuttView() {
