@@ -23,6 +23,8 @@ const clubs = {
 const state = {
   ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, animating: false,
   slopeX: 2, slopeY: 1, greenSpeed: 2, readGreen: true, seed: 4,
+  // 芝目は傾斜とは別のベクトルとして保持する。将来はコース工房で編集可能にする。
+  grain: { x: -.55, y: 1 },
   courseTitle: '福岡・丘陵モデルコース',
   // 飛球中だけ、打つ前の位置をカメラの基準に保つ。
   cameraAnchor: null,
@@ -224,6 +226,23 @@ function drawPuttView() {
     const far = greenLevelProject({ x: view.origin.x + view.right.x * offset + view.forward.x * 82, y: view.origin.y + view.right.y * offset + view.forward.y * 82 }, view);
     ctx.beginPath(); ctx.moveTo(near.x, near.y); ctx.lineTo(far.x, far.y); ctx.stroke();
   }
+  // 芝目は傾斜格子と別に、グリーン面を流れる矢印で表す。
+  const grainLength = Math.hypot(state.grain.x, state.grain.y) || 1;
+  const grain = { x: state.grain.x / grainLength, y: state.grain.y / grainLength };
+  ctx.strokeStyle = '#efff9aaa'; ctx.fillStyle = '#efff9a'; ctx.lineWidth = 2.5;
+  [8, 17, 29].forEach(forwardDistance => {
+    [-6, 0, 6].forEach(lateralDistance => {
+      const start = {
+        x: view.origin.x + view.forward.x * forwardDistance + view.right.x * lateralDistance,
+        y: view.origin.y + view.forward.y * forwardDistance + view.right.y * lateralDistance,
+      };
+      const end = { x: start.x + grain.x * 3, y: start.y + grain.y * 3 };
+      const from = greenLevelProject(start, view), to = greenLevelProject(end, view);
+      const angle = Math.atan2(to.y - from.y, to.x - from.x);
+      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(to.x, to.y); ctx.lineTo(to.x - Math.cos(angle - .55) * 7, to.y - Math.sin(angle - .55) * 7); ctx.lineTo(to.x - Math.cos(angle + .55) * 7, to.y - Math.sin(angle + .55) * 7); ctx.closePath(); ctx.fill();
+    });
+  });
   // ピン
   const pin = greenLevelProject(world.pin, view);
   if (pin.depth > 0) {
