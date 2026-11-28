@@ -350,13 +350,19 @@ function drawPuttView() {
   // 青矢印だけを「ボールが流れる下り方向」として使う。
   if (state.readGreen) {
     ctx.strokeStyle = '#9ee7ffcc'; ctx.fillStyle = '#9ee7ff'; ctx.lineWidth = 3;
-    [8, 18, 31].forEach(forwardDistance => {
-      [-6, 6].forEach(lateralDistance => {
+    const remaining = dist(view.origin, world.pin);
+    // 短いパットでは、従来の 8m 先では矢印がすべてピン奥へ消える。
+    // ボールとカップの間に読める大きさで配置する。
+    const forwardDistances = remaining < 8 ? [remaining * .25, remaining * .52, remaining * .78] : [8, 18, 31];
+    const lateralOffsets = remaining < 8 ? [-Math.max(.35, remaining * .6), Math.max(.35, remaining * .6)] : [-6, 6];
+    const arrowLength = remaining < 8 ? Math.max(.4, remaining * .42) : 3;
+    forwardDistances.forEach(forwardDistance => {
+      lateralOffsets.forEach(lateralDistance => {
         const start = { x: view.origin.x + view.forward.x * forwardDistance + view.right.x * lateralDistance, y: view.origin.y + view.forward.y * forwardDistance + view.right.y * lateralDistance };
         const downhill = greenDownhillForce(start);
         if (Math.hypot(downhill.x, downhill.y) < .025) return;
         const direction = normalize(downhill);
-        const end = { x: start.x + direction.x * 3, y: start.y + direction.y * 3 };
+        const end = { x: start.x + direction.x * arrowLength, y: start.y + direction.y * arrowLength };
         const from = greenLevelProject(start, view), to = greenLevelProject(end, view);
         const angle = Math.atan2(to.y - from.y, to.x - from.x);
         ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
