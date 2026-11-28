@@ -137,7 +137,9 @@ function flightApex(plan) {
   if (plan.club === 'putter') return 0;
   const loft = clubLofts[plan.club] ?? 30;
   const speedEffect = .82 + headSpeedFactor() * .18;
-  return Math.min(38, Math.max(3, plan.range * (.052 + loft / 410) * speedEffect));
+  // 距離の短い高ロフトでも十分に上がるよう、ロフトを到達高へ強く反映する。
+  // これにより、短いウェッジは木の下を抜く／上を越す判断に使える。
+  return Math.min(38, Math.max(3, plan.range * (.09 + loft / 180) * speedEffect));
 }
 
 // 狙い線、弾道、停止地点で必ず同じ計算を使う。
