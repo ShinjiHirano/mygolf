@@ -6,7 +6,7 @@ const ui = {
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'),
   hit: document.querySelector('#hit'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
-  message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
+  message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
   studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), undulation: document.querySelector('#undulation'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
   slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), undulationValue: document.querySelector('#undulationValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), exportCourse: document.querySelector('#exportCourse'),
@@ -22,7 +22,7 @@ const clubs = {
 };
 const state = {
   ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, animating: false,
-  slopeX: 2, slopeY: 1, greenSpeed: 2, undulation: 2, readGreen: true, seed: 4,
+  slopeX: 2, slopeY: 1, greenSpeed: 2, undulation: 2, readGreen: true, viewHeight: 1, seed: 4,
   // 芝目は傾斜とは別のベクトルとして保持し、コース工房で編集できる。
   grain: { x: -2, y: 4 },
   courseTitle: '福岡・丘陵モデルコース',
@@ -189,6 +189,14 @@ function greenRead(view = cameraView()) {
   return { downhill, slopeText, grainAlignment, grainText };
 }
 
+function puttingViewProfile() {
+  return [
+    { name: '低い', ballY: .85, pinY: .43, horizon: .29, perspective: .16 },
+    { name: '標準', ballY: .81, pinY: .34, horizon: .12, perspective: .45 },
+    { name: '高い', ballY: .76, pinY: .27, horizon: .07, perspective: 1.12 },
+  ][state.viewHeight];
+}
+
 function windText() {
   const x = state.wind.x, y = state.wind.y;
   const dirs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
@@ -216,6 +224,7 @@ function updateUI() {
   ui.slopeYValue.textContent = state.slopeY === 0 ? '水平' : `${state.slopeY > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.slopeY)}`;
   ui.greenSpeedValue.textContent = ['遅い', '標準', '速い'][state.greenSpeed - 1];
   ui.undulationValue.textContent = ['なし', '控えめ', '標準', '強め'][state.undulation];
+  ui.viewHeightValue.textContent = puttingViewProfile().name;
   ui.grainXValue.textContent = state.grain.x === 0 ? '左右なし' : `${state.grain.x > 0 ? '右へ' : '左へ'} ${Math.abs(state.grain.x)}`;
   ui.grainYValue.textContent = state.grain.y === 0 ? '奥行きなし' : `${state.grain.y > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.grain.y)}`;
   ui.courseName.textContent = state.courseTitle;
@@ -298,9 +307,10 @@ function greenLevelProject(point, view) {
   const remaining = Math.max(.3, dist(view.origin, world.pin));
   // パットでは、残り距離が短くてもボール→ピン間を画面いっぱいに使う。
   // これによりピンを上から約1/3、ボールを下部へ置き、奥の無関係な面を減らす。
-  const ballY = canvas.height * .81;
-  const pinY = canvas.height * .34;
-  const perspective = Math.max(1.8, Math.min(11, remaining * .45));
+  const profile = puttingViewProfile();
+  const ballY = canvas.height * profile.ballY;
+  const pinY = canvas.height * profile.pinY;
+  const perspective = Math.max(1.1, Math.min(14, remaining * profile.perspective));
   const verticalScale = (ballY - pinY) * (remaining + perspective) / remaining;
   const horizontalScale = Math.max(19, Math.min(62, 650 / (remaining + 10)));
   const safeForward = Math.max(-perspective * .7, forward);
@@ -313,7 +323,7 @@ function drawPuttView() {
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
   const read = greenRead(view);
-  const horizon = H * .12;
+  const horizon = H * puttingViewProfile().horizon;
   ctx.clearRect(0, 0, W, H);
   const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#092e29'); sky.addColorStop(1, '#276544'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
   // 芝目は矢印ではなく、プレイヤーから見た明暗と艶で読む。
@@ -603,6 +613,7 @@ function exportPack() {
 [ui.aim, ui.power, ui.grip, ui.club].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
 ui.hit.addEventListener('click', hit); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
+ui.viewHeight.addEventListener('input', () => { state.viewHeight = Number(ui.viewHeight.value); updateUI(); drawCourse(); });
 ui.studio.addEventListener('click', () => ui.dialog.showModal());
 function terrainChange() { state.slopeX = Number(ui.slopeX.value); state.slopeY = Number(ui.slopeY.value); state.greenSpeed = Number(ui.greenSpeed.value); state.undulation = Number(ui.undulation.value); state.grain = { x: Number(ui.grainX.value), y: Number(ui.grainY.value) }; updateUI(); drawCourse(); }
 [ui.slopeX, ui.slopeY, ui.greenSpeed, ui.undulation, ui.grainX, ui.grainY].forEach(el => el.addEventListener('input', terrainChange));
