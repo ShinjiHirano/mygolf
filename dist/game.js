@@ -7,8 +7,8 @@ const ui = {
   hit: document.querySelector('#hit'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), greenKey: document.querySelector('#greenKey'),
-  studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'),
-  slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
+  studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
+  slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), exportCourse: document.querySelector('#exportCourse'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'),
 };
@@ -24,7 +24,7 @@ const state = {
   ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, animating: false,
   slopeX: 2, slopeY: 1, greenSpeed: 2, readGreen: true, seed: 4,
   // 芝目は傾斜とは別のベクトルとして保持する。将来はコース工房で編集可能にする。
-  grain: { x: -.55, y: 1 },
+  grain: { x: -2, y: 4 },
   courseTitle: '福岡・丘陵モデルコース',
   // 飛球中だけ、打つ前の位置をカメラの基準に保つ。
   cameraAnchor: null,
@@ -128,6 +128,13 @@ function puttRollingDeceleration() {
   return 1.27 - (state.greenSpeed - 1) * .22;
 }
 
+// 矢印と同じ向きなら順目、反対なら逆目。抵抗差が距離感に効く。
+function puttRollingResistance(direction) {
+  const grain = normalize(state.grain);
+  const alignment = direction.x * grain.x + direction.y * grain.y;
+  return puttRollingDeceleration() * (1 - alignment * .22);
+}
+
 function windText() {
   const x = state.wind.x, y = state.wind.y;
   const dirs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
@@ -154,6 +161,8 @@ function updateUI() {
   ui.slopeXValue.textContent = state.slopeX === 0 ? '水平' : `${state.slopeX > 0 ? '右へ' : '左へ'} ${Math.abs(state.slopeX)}`;
   ui.slopeYValue.textContent = state.slopeY === 0 ? '水平' : `${state.slopeY > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.slopeY)}`;
   ui.greenSpeedValue.textContent = ['遅い', '標準', '速い'][state.greenSpeed - 1];
+  ui.grainXValue.textContent = state.grain.x === 0 ? '左右なし' : `${state.grain.x > 0 ? '右へ' : '左へ'} ${Math.abs(state.grain.x)}`;
+  ui.grainYValue.textContent = state.grain.y === 0 ? '奥行きなし' : `${state.grain.y > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.grain.y)}`;
   ui.courseName.textContent = state.courseTitle;
   document.body.classList.toggle('putting-mode', onGreen() && !state.animating);
   if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
@@ -375,12 +384,12 @@ function startPutt(plan) {
     elapsed += dt;
     const previous = { ...position };
     const downhill = normalize({ x: state.slopeX, y: state.slopeY });
-    const grain = normalize(state.grain);
-    // 傾斜と芝目はごく弱く横へ効く。風はパットには加えない。
-    velocity.x += (downhill.x * .16 + grain.x * .035) * dt;
-    velocity.y += (downhill.y * .16 + grain.y * .035) * dt;
+    // 傾斜は球を下へ引き、芝目は転がり抵抗として効く。風はパットには加えない。
+    velocity.x += downhill.x * .16 * dt;
+    velocity.y += downhill.y * .16 * dt;
     const speedBeforeFriction = Math.hypot(velocity.x, velocity.y);
-    const speed = Math.max(0, speedBeforeFriction - rollingDeceleration * dt);
+    const direction = speedBeforeFriction ? { x: velocity.x / speedBeforeFriction, y: velocity.y / speedBeforeFriction } : plan.direction;
+    const speed = Math.max(0, speedBeforeFriction - puttRollingResistance(direction) * dt);
     if (speedBeforeFriction > 0) { velocity.x = velocity.x / speedBeforeFriction * speed; velocity.y = velocity.y / speedBeforeFriction * speed; }
     position.x += velocity.x * dt;
     position.y += velocity.y * dt;
@@ -448,19 +457,21 @@ function coursePack() {
   return {
     format: 'fairway-atelier-course', version: 1,
     title: state.courseTitle,
-    hole: { number: 1, par: 4, green: { slopeX: state.slopeX, slopeY: state.slopeY, speed: state.greenSpeed } },
+    hole: { number: 1, par: 4, green: { slopeX: state.slopeX, slopeY: state.slopeY, speed: state.greenSpeed, grainX: state.grain.x, grainY: state.grain.y } },
   };
 }
 function isNumberIn(value, min, max) { return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max; }
 function importPack(pack) {
   const green = pack?.hole?.green;
   if (pack?.format !== 'fairway-atelier-course' || pack?.version !== 1 || typeof pack?.title !== 'string' || !green ||
-      !isNumberIn(green.slopeX, -5, 5) || !isNumberIn(green.slopeY, -5, 5) || !isNumberIn(green.speed, 1, 3)) {
+      !isNumberIn(green.slopeX, -5, 5) || !isNumberIn(green.slopeY, -5, 5) || !isNumberIn(green.speed, 1, 3) ||
+      (green.grainX !== undefined && !isNumberIn(green.grainX, -5, 5)) || (green.grainY !== undefined && !isNumberIn(green.grainY, -5, 5))) {
     throw new Error('対応していないコースパックです。');
   }
   state.courseTitle = pack.title.trim().slice(0, 40) || '名前のないコース';
   state.slopeX = green.slopeX; state.slopeY = green.slopeY; state.greenSpeed = green.speed;
-  ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
+  state.grain = { x: green.grainX ?? -2, y: green.grainY ?? 4 };
+  ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed; ui.grainX.value = state.grain.x; ui.grainY.value = state.grain.y;
   setMessage(`「${state.courseTitle}」を端末から読み込みました。データは送信されません。`);
   updateUI(); drawCourse();
 }
@@ -477,9 +488,9 @@ function exportPack() {
 ui.hit.addEventListener('click', hit); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
 ui.studio.addEventListener('click', () => ui.dialog.showModal());
-function terrainChange() { state.slopeX = Number(ui.slopeX.value); state.slopeY = Number(ui.slopeY.value); state.greenSpeed = Number(ui.greenSpeed.value); updateUI(); drawCourse(); }
-[ui.slopeX, ui.slopeY, ui.greenSpeed].forEach(el => el.addEventListener('input', terrainChange));
-ui.restoreTerrain.addEventListener('click', () => { ui.slopeX.value = 2; ui.slopeY.value = 1; ui.greenSpeed.value = 2; terrainChange(); });
+function terrainChange() { state.slopeX = Number(ui.slopeX.value); state.slopeY = Number(ui.slopeY.value); state.greenSpeed = Number(ui.greenSpeed.value); state.grain = { x: Number(ui.grainX.value), y: Number(ui.grainY.value) }; updateUI(); drawCourse(); }
+[ui.slopeX, ui.slopeY, ui.greenSpeed, ui.grainX, ui.grainY].forEach(el => el.addEventListener('input', terrainChange));
+ui.restoreTerrain.addEventListener('click', () => { ui.slopeX.value = 2; ui.slopeY.value = 1; ui.greenSpeed.value = 2; ui.grainX.value = -2; ui.grainY.value = 4; terrainChange(); });
 ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTitle.value.slice(0, 40); updateUI(); });
 ui.exportCourse.addEventListener('click', exportPack);
 ui.importCourse.addEventListener('click', () => ui.courseFile.click());
