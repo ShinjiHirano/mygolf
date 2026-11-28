@@ -95,6 +95,14 @@
           <label class="view-height" for="viewHeight"><span>目線</span><input id="viewHeight" type="range" min="0" max="2" step="0.05" value="1" /><output id="viewHeightValue">標準</output></label>
           <button id="studio" class="studio-button" type="button">地形を調整</button>
           <button id="importCourse" class="minor-button" type="button">コースを読み込む</button>
+          <div class="round-settings">
+            <label for="roundMode">プレイ</label>
+            <select id="roundMode"><option value="official">公式ラウンド</option><option value="practice">練習ラウンド</option></select>
+            <label id="practiceHoleLabel" for="practiceHole" hidden>練習ホール</label>
+            <select id="practiceHole" hidden><option value="0">HOLE 01</option><option value="1" selected>HOLE 02</option><option value="2">HOLE 03</option></select>
+            <button id="startRound" class="minor-button" type="button">この設定で開始</button>
+          </div>
+          <output id="roundInfo" class="round-info">公式ラウンド：HOLE 01 から</output>
           <p>狙いとパワーを決め、ショット。停止ガイドは平面基準です。傾きと芝目をどれだけ加味するかはプレイヤーが読みます。</p>
           <section id="trajectoryPanel" class="trajectory-panel" aria-label="弾道断面">
             <div><strong>弾道断面</strong><span id="trajectorySummary"></span></div>

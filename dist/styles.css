@@ -59,6 +59,10 @@ input[type="range"] { accent-color: #c0ef72; width: 100%; }
 .minor-button, .studio-button, .apply-button, .close-button { border: 1px solid #88be7c; border-radius: .55rem; background: #0a5140; color: #f4fff1; padding: .45rem .6rem; font-size: .82rem; font-weight: 700; }
 .reading-controls { flex: .85; align-content: center; }
 .reading-controls p { max-width: 18rem; margin: .2rem 0 0; color: #b8d8c1; font-size: .74rem; line-height: 1.45; }
+.round-settings { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .55rem; align-items: center; margin-top: .2rem; color: #cde9c7; font-size: .78rem; }
+.round-settings label { white-space: nowrap; }
+.round-settings #startRound { grid-column: 1 / -1; }
+.round-info { color: #d8f7b0; font-size: .72rem; font-weight: 700; }
 .trajectory-panel { display: grid; gap: .3rem; margin-top: .35rem; padding: .45rem; border: 1px solid #83b87a66; border-radius: .55rem; background: #062f26; }
 .trajectory-panel > div { display: flex; justify-content: space-between; gap: .5rem; color: #e9ffd7; font-size: .72rem; }
 .trajectory-panel > div span { color: #d8f7b0; font-variant-numeric: tabular-nums; }
