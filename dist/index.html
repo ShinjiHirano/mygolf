@@ -35,6 +35,11 @@
           <span class="slope-sample">↘</span><span>青矢印 = 下り</span>
           <span class="grain-sample"></span><span id="readingSummary">芝目を読む</span>
         </div>
+        <label class="course-view-height" for="viewHeight">
+          <span>目線</span>
+          <span class="height-scale"><span class="height-high" aria-hidden="true">高</span><input id="viewHeight" type="range" min="0" max="2" step="0.05" value="1" aria-label="視線の高さ" /><span class="height-low" aria-hidden="true">低</span></span>
+          <output id="viewHeightValue">標準</output>
+        </label>
       </section>
 
       <section id="playScreen" class="mobile-screen play-screen" aria-label="プレイ画面">
@@ -100,7 +105,6 @@
         <header class="screen-heading"><div><p class="eyebrow">ROUND SETTINGS</p><h2>ラウンド設定</h2></div><button id="closeSettings" class="minor-button" type="button">コースへ戻る</button></header>
         <div class="control-group reading-controls">
           <label class="toggle"><input id="readGreen" type="checkbox" checked /> <span>グリーンを読む</span></label>
-          <label class="view-height" for="viewHeight"><span>目線</span><input id="viewHeight" type="range" min="0" max="2" step="0.05" value="1" /><output id="viewHeightValue">標準</output></label>
           <label for="experience">経験 <output id="experienceValue">中級 50</output></label>
           <input id="experience" type="range" min="0" max="100" value="50" />
           <label for="headSpeed">ヘッド速度 <output id="headSpeedValue">35 m/s</output></label>
