@@ -91,7 +91,7 @@
           </div>
           <button class="close-button" value="cancel" aria-label="閉じる">×</button>
         </div>
-        <p>実在コースの正確な高低差ではなく、この試作のグリーンの読み味を調整します。</p>
+        <p>実在コースの正確な高低差ではなく、この試作のグリーンの読み味を調整します。局所起伏は、マウンドと受けを含むゲーム内の創作です。</p>
         <label for="courseTitle">コース名</label>
         <input id="courseTitle" type="text" maxlength="40" value="福岡・丘陵モデルコース" />
         <label for="slopeX">左右の傾き <output id="slopeXValue">右へ 2</output></label>
@@ -100,6 +100,8 @@
         <input id="slopeY" type="range" min="-5" max="5" value="1" />
         <label for="greenSpeed">グリーン速度 <output id="greenSpeedValue">標準</output></label>
         <input id="greenSpeed" type="range" min="1" max="3" value="2" />
+        <label for="undulation">局所起伏 <output id="undulationValue">標準</output></label>
+        <input id="undulation" type="range" min="0" max="3" value="2" />
         <label for="grainX">芝目・左右 <output id="grainXValue">左へ 2</output></label>
         <input id="grainX" type="range" min="-5" max="5" value="-2" />
         <label for="grainY">芝目・奥行き <output id="grainYValue">奥へ 4</output></label>

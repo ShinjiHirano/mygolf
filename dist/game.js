@@ -7,8 +7,8 @@ const ui = {
   hit: document.querySelector('#hit'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
-  studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
-  slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
+  studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), undulation: document.querySelector('#undulation'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
+  slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), undulationValue: document.querySelector('#undulationValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), exportCourse: document.querySelector('#exportCourse'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'),
 };
@@ -22,8 +22,8 @@ const clubs = {
 };
 const state = {
   ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, animating: false,
-  slopeX: 2, slopeY: 1, greenSpeed: 2, readGreen: true, seed: 4,
-  // 芝目は傾斜とは別のベクトルとして保持する。将来はコース工房で編集可能にする。
+  slopeX: 2, slopeY: 1, greenSpeed: 2, undulation: 2, readGreen: true, seed: 4,
+  // 芝目は傾斜とは別のベクトルとして保持し、コース工房で編集できる。
   grain: { x: -2, y: 4 },
   courseTitle: '福岡・丘陵モデルコース',
   // 飛球中だけ、打つ前の位置をカメラの基準に保つ。
@@ -105,8 +105,9 @@ function shotPlan() {
   const stop = { ...landing };
   if (onGreen(landing)) {
     const roll = (state.greenSpeed - 1) * .42 * (.3 + Math.min(1, range / 12));
-    stop.x += state.slopeX * roll;
-    stop.y += state.slopeY * roll;
+    const downhill = greenDownhillForce(landing);
+    stop.x += downhill.x * roll * 5.25;
+    stop.y += downhill.y * roll * 5.25;
   }
   return { lie, club, range, direction, landing, stop };
 }
@@ -114,6 +115,38 @@ function shotPlan() {
 function normalize(vector) {
   const length = Math.hypot(vector.x, vector.y) || 1;
   return { x: vector.x / length, y: vector.y / length };
+}
+
+// 中央の傾斜に、マウンド（正）と受け（負）を重ねる簡易的な高さマップ。
+// 座標はグリーン中心からのメートル、height は相対的な高さの強さ。
+const greenFeatures = [
+  { x: -5.5, y: -1.5, radius: 4.8, height: .78 },
+  { x: 5.2, y: 4.8, radius: 5.4, height: -.66 },
+  { x: .5, y: -8.2, radius: 6.8, height: .34 },
+];
+
+function greenHeight(point) {
+  const x = point.x - world.green.x, y = point.y - world.green.y;
+  let height = -(state.slopeX * x + state.slopeY * y) * .072;
+  for (const feature of greenFeatures) {
+    const dx = x - feature.x, dy = y - feature.y;
+    height += feature.height * (state.undulation / 2) * Math.exp(-(dx * dx + dy * dy) / (2 * feature.radius * feature.radius));
+  }
+  return height;
+}
+
+// 高さマップの勾配から、ボールを引く「下り」のベクトルを導く。
+function greenDownhillForce(point) {
+  const x = point.x - world.green.x, y = point.y - world.green.y;
+  const force = { x: state.slopeX * .072, y: state.slopeY * .072 };
+  for (const feature of greenFeatures) {
+    const dx = x - feature.x, dy = y - feature.y;
+    const falloff = Math.exp(-(dx * dx + dy * dy) / (2 * feature.radius * feature.radius));
+    const factor = feature.height * (state.undulation / 2) * falloff / (feature.radius * feature.radius);
+    force.x += dx * factor;
+    force.y += dy * factor;
+  }
+  return force;
 }
 function segmentDistance(start, end, point) {
   const dx = end.x - start.x, dy = end.y - start.y;
@@ -138,12 +171,13 @@ function puttRollingResistance(direction) {
 // 表示と物理の基準を共通にする。視線（ボール→ピン）に対して、
 // 芝目が前なら順目、手前へ向くなら逆目として読ませる。
 function greenRead(view = cameraView()) {
-  const slopeLength = Math.hypot(state.slopeX, state.slopeY);
-  const downhill = normalize({ x: state.slopeX, y: state.slopeY });
+  const downhillForce = greenDownhillForce(view.origin);
+  const slopeLength = Math.hypot(downhillForce.x, downhillForce.y);
+  const downhill = normalize(downhillForce);
   const slopeForward = downhill.x * view.forward.x + downhill.y * view.forward.y;
   const slopeRight = downhill.x * view.right.x + downhill.y * view.right.y;
   let slopeText = 'ほぼ平坦';
-  if (slopeLength > .15) {
+  if (slopeLength > .025) {
     if (Math.abs(slopeForward) >= Math.abs(slopeRight)) slopeText = slopeForward > 0 ? '奥へ下り' : '手前へ下り';
     else slopeText = slopeRight > 0 ? '右へ下り' : '左へ下り';
   }
@@ -180,6 +214,7 @@ function updateUI() {
   ui.slopeXValue.textContent = state.slopeX === 0 ? '水平' : `${state.slopeX > 0 ? '右へ' : '左へ'} ${Math.abs(state.slopeX)}`;
   ui.slopeYValue.textContent = state.slopeY === 0 ? '水平' : `${state.slopeY > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.slopeY)}`;
   ui.greenSpeedValue.textContent = ['遅い', '標準', '速い'][state.greenSpeed - 1];
+  ui.undulationValue.textContent = ['なし', '控えめ', '標準', '強め'][state.undulation];
   ui.grainXValue.textContent = state.grain.x === 0 ? '左右なし' : `${state.grain.x > 0 ? '右へ' : '左へ'} ${Math.abs(state.grain.x)}`;
   ui.grainYValue.textContent = state.grain.y === 0 ? '奥行きなし' : `${state.grain.y > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.grain.y)}`;
   ui.courseName.textContent = state.courseTitle;
@@ -261,7 +296,10 @@ function greenLevelProject(point, view) {
   const forward = dx * view.forward.x + dy * view.forward.y;
   const depth = Math.max(.5, forward);
   const scale = 540 / (depth + 12);
-  return { x: canvas.width / 2 + lateral * scale, y: canvas.height * .19 + 5400 / (depth + 12), depth };
+  // 高さマップの山は少し上へ、受けは少し下へ。ワイヤーフレームの歪みとして読ませる。
+  const elevation = greenHeight(point);
+  const elevationPixels = elevation * Math.min(29, 500 / (depth + 12));
+  return { x: canvas.width / 2 + lateral * scale, y: canvas.height * .19 + 5400 / (depth + 12) - elevationPixels, depth };
 }
 function drawPuttView() {
   const W = canvas.width, H = canvas.height;
@@ -282,24 +320,36 @@ function drawPuttView() {
     sheen.addColorStop(0, 'rgba(239,255,202,.02)'); sheen.addColorStop(.48, 'rgba(239,255,202,.13)'); sheen.addColorStop(1, 'rgba(239,255,202,.025)');
     ctx.fillStyle = sheen; ctx.fillRect(0, horizon, W, H - horizon);
   }
-  // 奥へ収束する格子は、ボールが地面を転がっていることと距離感を伝える。
+  // 高さマップの格子。各線を複数点で描き、マウンドと受けで実際に歪ませる。
   ctx.strokeStyle = '#d8f3b566'; ctx.lineWidth = 1.5;
   [2, 4, 7, 11, 17, 25, 36, 52, 75].forEach(distance => {
-    const y = greenLevelProject({ x: view.origin.x + view.forward.x * distance, y: view.origin.y + view.forward.y * distance }, view).y;
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    ctx.beginPath();
+    for (let offset = -28; offset <= 28; offset += 2) {
+      const point = { x: view.origin.x + view.forward.x * distance + view.right.x * offset, y: view.origin.y + view.forward.y * distance + view.right.y * offset };
+      const q = greenLevelProject(point, view);
+      offset === -28 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke();
   });
   for (let offset = -20; offset <= 20; offset += 4) {
-    const near = greenLevelProject({ x: view.origin.x + view.right.x * offset + view.forward.x * 1, y: view.origin.y + view.right.y * offset + view.forward.y * 1 }, view);
-    const far = greenLevelProject({ x: view.origin.x + view.right.x * offset + view.forward.x * 82, y: view.origin.y + view.right.y * offset + view.forward.y * 82 }, view);
-    ctx.beginPath(); ctx.moveTo(near.x, near.y); ctx.lineTo(far.x, far.y); ctx.stroke();
+    ctx.beginPath();
+    for (let distance = 1; distance <= 82; distance += 2) {
+      const point = { x: view.origin.x + view.right.x * offset + view.forward.x * distance, y: view.origin.y + view.right.y * offset + view.forward.y * distance };
+      const q = greenLevelProject(point, view);
+      distance === 1 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke();
   }
   // 青矢印だけを「ボールが流れる下り方向」として使う。
-  if (state.readGreen && Math.hypot(state.slopeX, state.slopeY) > .15) {
+  if (state.readGreen) {
     ctx.strokeStyle = '#9ee7ffcc'; ctx.fillStyle = '#9ee7ff'; ctx.lineWidth = 3;
     [8, 18, 31].forEach(forwardDistance => {
       [-6, 6].forEach(lateralDistance => {
         const start = { x: view.origin.x + view.forward.x * forwardDistance + view.right.x * lateralDistance, y: view.origin.y + view.forward.y * forwardDistance + view.right.y * lateralDistance };
-        const end = { x: start.x + read.downhill.x * 3, y: start.y + read.downhill.y * 3 };
+        const downhill = greenDownhillForce(start);
+        if (Math.hypot(downhill.x, downhill.y) < .025) return;
+        const direction = normalize(downhill);
+        const end = { x: start.x + direction.x * 3, y: start.y + direction.y * 3 };
         const from = greenLevelProject(start, view), to = greenLevelProject(end, view);
         const angle = Math.atan2(to.y - from.y, to.x - from.x);
         ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
@@ -414,10 +464,10 @@ function startPutt(plan) {
     lastTime = now;
     elapsed += dt;
     const previous = { ...position };
-    const downhill = normalize({ x: state.slopeX, y: state.slopeY });
+    const downhill = greenDownhillForce(position);
     // 傾斜は球を下へ引き、芝目は転がり抵抗として効く。風はパットには加えない。
-    velocity.x += downhill.x * .16 * dt;
-    velocity.y += downhill.y * .16 * dt;
+    velocity.x += downhill.x * dt;
+    velocity.y += downhill.y * dt;
     const speedBeforeFriction = Math.hypot(velocity.x, velocity.y);
     const direction = speedBeforeFriction ? { x: velocity.x / speedBeforeFriction, y: velocity.y / speedBeforeFriction } : plan.direction;
     const speed = Math.max(0, speedBeforeFriction - puttRollingResistance(direction) * dt);
@@ -488,7 +538,7 @@ function coursePack() {
   return {
     format: 'fairway-atelier-course', version: 1,
     title: state.courseTitle,
-    hole: { number: 1, par: 4, green: { slopeX: state.slopeX, slopeY: state.slopeY, speed: state.greenSpeed, grainX: state.grain.x, grainY: state.grain.y } },
+    hole: { number: 1, par: 4, green: { slopeX: state.slopeX, slopeY: state.slopeY, speed: state.greenSpeed, undulation: state.undulation, grainX: state.grain.x, grainY: state.grain.y } },
   };
 }
 function isNumberIn(value, min, max) { return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max; }
@@ -496,13 +546,14 @@ function importPack(pack) {
   const green = pack?.hole?.green;
   if (pack?.format !== 'fairway-atelier-course' || pack?.version !== 1 || typeof pack?.title !== 'string' || !green ||
       !isNumberIn(green.slopeX, -5, 5) || !isNumberIn(green.slopeY, -5, 5) || !isNumberIn(green.speed, 1, 3) ||
+      (green.undulation !== undefined && !isNumberIn(green.undulation, 0, 3)) ||
       (green.grainX !== undefined && !isNumberIn(green.grainX, -5, 5)) || (green.grainY !== undefined && !isNumberIn(green.grainY, -5, 5))) {
     throw new Error('対応していないコースパックです。');
   }
   state.courseTitle = pack.title.trim().slice(0, 40) || '名前のないコース';
-  state.slopeX = green.slopeX; state.slopeY = green.slopeY; state.greenSpeed = green.speed;
+  state.slopeX = green.slopeX; state.slopeY = green.slopeY; state.greenSpeed = green.speed; state.undulation = green.undulation ?? 2;
   state.grain = { x: green.grainX ?? -2, y: green.grainY ?? 4 };
-  ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed; ui.grainX.value = state.grain.x; ui.grainY.value = state.grain.y;
+  ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed; ui.undulation.value = state.undulation; ui.grainX.value = state.grain.x; ui.grainY.value = state.grain.y;
   setMessage(`「${state.courseTitle}」を端末から読み込みました。データは送信されません。`);
   updateUI(); drawCourse();
 }
@@ -519,9 +570,9 @@ function exportPack() {
 ui.hit.addEventListener('click', hit); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
 ui.studio.addEventListener('click', () => ui.dialog.showModal());
-function terrainChange() { state.slopeX = Number(ui.slopeX.value); state.slopeY = Number(ui.slopeY.value); state.greenSpeed = Number(ui.greenSpeed.value); state.grain = { x: Number(ui.grainX.value), y: Number(ui.grainY.value) }; updateUI(); drawCourse(); }
-[ui.slopeX, ui.slopeY, ui.greenSpeed, ui.grainX, ui.grainY].forEach(el => el.addEventListener('input', terrainChange));
-ui.restoreTerrain.addEventListener('click', () => { ui.slopeX.value = 2; ui.slopeY.value = 1; ui.greenSpeed.value = 2; ui.grainX.value = -2; ui.grainY.value = 4; terrainChange(); });
+function terrainChange() { state.slopeX = Number(ui.slopeX.value); state.slopeY = Number(ui.slopeY.value); state.greenSpeed = Number(ui.greenSpeed.value); state.undulation = Number(ui.undulation.value); state.grain = { x: Number(ui.grainX.value), y: Number(ui.grainY.value) }; updateUI(); drawCourse(); }
+[ui.slopeX, ui.slopeY, ui.greenSpeed, ui.undulation, ui.grainX, ui.grainY].forEach(el => el.addEventListener('input', terrainChange));
+ui.restoreTerrain.addEventListener('click', () => { ui.slopeX.value = 2; ui.slopeY.value = 1; ui.greenSpeed.value = 2; ui.undulation.value = 2; ui.grainX.value = -2; ui.grainY.value = 4; terrainChange(); });
 ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTitle.value.slice(0, 40); updateUI(); });
 ui.exportCourse.addEventListener('click', exportPack);
 ui.importCourse.addEventListener('click', () => ui.courseFile.click());
