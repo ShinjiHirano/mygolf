@@ -30,6 +30,7 @@ const state = {
   cameraAnchor: null,
   puttRolling: false,
   puttTrail: [],
+  cupIn: false,
 };
 
 function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
@@ -119,6 +120,7 @@ function updateUI() {
   ui.lie.textContent = lieFor();
   ui.wind.textContent = windText();
   ui.strokes.textContent = state.strokes;
+  ui.hit.disabled = state.animating || state.cupIn;
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
   ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · ピン80%` : `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
@@ -253,7 +255,7 @@ function drawPuttView() {
   const ball = greenLevelProject(state.ball, view);
   const radius = Math.max(4, 12 - ball.depth / 12);
   // プレイヤー視点でも、狙いを変えた結果がどちらへ出るか確認できる。
-  if (!state.puttRolling) {
+  if (!state.puttRolling && !state.cupIn) {
     const plan = shotPlan(); const aimed = greenLevelProject(plan.stop, view);
     ctx.setLineDash([8, 9]); ctx.strokeStyle = '#f6ffd3cc'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(aimed.x, aimed.y); ctx.stroke(); ctx.setLineDash([]);
     ctx.strokeStyle = '#f6ffd3'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(aimed.x, aimed.y, 8, 0, Math.PI * 2); ctx.stroke();
@@ -264,9 +266,26 @@ function drawPuttView() {
     state.puttTrail.forEach((point, index) => { const q = greenLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
     ctx.stroke(); ctx.setLineDash([]);
   }
-  ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y - radius * .35, radius, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#123d2a66'; ctx.beginPath(); ctx.ellipse(ball.x + radius * .25, ball.y + radius * .35, radius * .9, radius * .28, 0, 0, Math.PI * 2); ctx.fill();
+  if (state.cupIn) drawCupCelebration(pin);
+  else {
+    ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y - radius * .35, radius, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#123d2a66'; ctx.beginPath(); ctx.ellipse(ball.x + radius * .25, ball.y + radius * .35, radius * .9, radius * .28, 0, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.fillStyle = '#efffe2'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText('PUTTING VIEW', 22, 34);
+}
+
+function drawCupCelebration(pin) {
+  // ボールはカップへ消し、暗い穴と紙吹雪で結果を即座に認識できるようにする。
+  ctx.fillStyle = '#09291c'; ctx.beginPath(); ctx.ellipse(pin.x, pin.y + 3, 17, 7, 0, 0, Math.PI * 2); ctx.fill();
+  const colors = ['#f8dc54', '#f07080', '#9cdbff', '#d8f78e', '#f5b0ed'];
+  for (let i = 0; i < 30; i += 1) {
+    const angle = i * 2.4;
+    const radius = 40 + (i % 6) * 22;
+    const x = pin.x + Math.cos(angle) * radius;
+    const y = pin.y - 66 + Math.sin(angle) * radius * .6;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.fillStyle = colors[i % colors.length]; ctx.fillRect(-4, -7, 8, 14); ctx.restore();
+  }
+  ctx.save(); ctx.textAlign = 'center'; ctx.font = '900 42px ui-rounded, sans-serif'; ctx.lineWidth = 8; ctx.strokeStyle = '#0b3a28bb'; ctx.strokeText('CUP IN!', canvas.width / 2, canvas.height * .27); ctx.fillStyle = '#f5ffb8'; ctx.fillText('CUP IN!', canvas.width / 2, canvas.height * .27); ctx.restore();
 }
 
 function drawGreenGrid(g, rx, ry, view) {
@@ -289,7 +308,7 @@ function drawLabels(view) {
 }
 
 function hit() {
-  if (state.animating) return;
+  if (state.animating || state.cupIn) return;
   const lie = lieFor();
   if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
   const plan = shotPlan();
@@ -316,7 +335,7 @@ function finishShot(target) {
   if (onGreen()) {
     if (ui.club.value !== 'putter') { ui.club.value = 'putter'; ui.power.value = 80; ui.grip.value = 0; }
     const toPin = dist(state.ball, world.pin);
-    if (toPin < 1.8) { state.ball = { ...world.pin }; setMessage('ナイスイン！ カップインです。'); }
+    if (toPin < 1.8) { state.ball = { ...world.pin }; state.cupIn = true; setMessage('ナイスイン！ カップインです。'); }
     else setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
   } else if (lieFor() === '池') setMessage('池のすぐ手前。次のショットは安全に。');
   else if (lieFor() === 'バンカー') setMessage('バンカーにつかまりました。ウェッジで脱出しましょう。');
@@ -324,7 +343,7 @@ function finishShot(target) {
   state.animating = false; ui.hit.disabled = false; updateUI(); drawCourse();
 }
 
-function reset() { state.ball = {x:0,y:9}; state.cameraAnchor = null; state.puttRolling = false; state.puttTrail = []; state.strokes = 0; state.animating = false; setMessage('フェアウェイ中央を狙ってみよう。'); updateUI(); drawCourse(); }
+function reset() { state.ball = {x:0,y:9}; state.cameraAnchor = null; state.puttRolling = false; state.puttTrail = []; state.cupIn = false; state.strokes = 0; state.animating = false; setMessage('フェアウェイ中央を狙ってみよう。'); updateUI(); drawCourse(); }
 function newWind() { state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.x = ((state.seed / 233280) * 2 - 1) * 5; state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.y = ((state.seed / 233280) * 2 - 1) * 5; setMessage(`風が変わりました。${windText()} を読んでください。`); updateUI(); drawCourse(); }
 
 function coursePack() {
