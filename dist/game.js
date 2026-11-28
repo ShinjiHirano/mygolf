@@ -14,6 +14,11 @@ const ui = {
 };
 
 const world = { w: 100, h: 195, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 } };
+// 描画とライ判定で共有するハザード形状。見えている場所だけがハザードになる。
+const hazards = {
+  water: { x: 25, y: 87, rx: 14, ry: 16, rotation: -.3 },
+  bunker: { x: -22, y: 152, rx: 15, ry: 8, rotation: -.2 },
+};
 // 公開版に同梱する架空の3ホール。ホール切替と地形差を試すためのデータ。
 const practiceHoles = [
   { par: 4, tee: { x: 0, y: 9 }, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 }, terrain: { slopeX: 2, slopeY: 1, speed: 2, undulation: 2, grainX: -2, grainY: 4 } },
@@ -49,6 +54,12 @@ const state = {
 function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function yards(meters) { return Math.max(0, Math.round(meters * 1.094)); }
 function onGreen(p = state.ball) { return dist(p, world.green) < world.green.r; }
+function inHazard(point, hazard) {
+  const cos = Math.cos(hazard.rotation), sin = Math.sin(hazard.rotation);
+  const dx = point.x - hazard.x, dy = point.y - hazard.y;
+  const x = dx * cos + dy * sin, y = -dx * sin + dy * cos;
+  return x * x / (hazard.rx * hazard.rx) + y * y / (hazard.ry * hazard.ry) <= 1;
+}
 
 // カメラは常にボールを画面下に置き、ピンを画面の正面に置く。
 // ピンを越えた場合も forward が反転するため、プレイヤーは自然に振り返れる。
@@ -76,8 +87,8 @@ function map(x, y) { return project({ x, y }); }
 
 function lieFor(p = state.ball) {
   if (onGreen(p)) return 'グリーン';
-  if (p.y > 145 && p.x < -18) return 'バンカー';
-  if (p.y > 72 && p.y < 103 && p.x > 13) return '池';
+  if (inHazard(p, hazards.bunker)) return 'バンカー';
+  if (inHazard(p, hazards.water)) return '池';
   if (Math.abs(p.x) > 25 || p.y < 0 || p.y > 190) return 'ラフ';
   return p.y < 18 ? 'ティー' : 'フェアウェイ';
 }
@@ -386,6 +397,20 @@ function courseLevelProject(point, view, altitude = 0) {
   };
 }
 
+function drawGroundEllipse(hazard, view, fill, stroke) {
+  ctx.beginPath();
+  for (let step = 0; step <= 32; step += 1) {
+    const angle = step / 32 * Math.PI * 2;
+    const localX = Math.cos(angle) * hazard.rx, localY = Math.sin(angle) * hazard.ry;
+    const cos = Math.cos(hazard.rotation), sin = Math.sin(hazard.rotation);
+    const point = { x: hazard.x + localX * cos - localY * sin, y: hazard.y + localX * sin + localY * cos };
+    const q = courseLevelProject(point, view);
+    step === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
+  }
+  ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
+}
+
 function drawFairwayPlayerView() {
   const W = canvas.width, H = canvas.height, view = cameraView();
   const profile = puttingViewProfile();
@@ -407,11 +432,9 @@ function drawFairwayPlayerView() {
   }
   const fairway = [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
   ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#4ca65b'; ctx.fill();
-  // 水とバンカーは距離に応じて小さく見せる。
-  const water = courseLevelProject({ x: 25, y: 87 }, view); const waterSize = Math.max(8, 900 / (water.depth + 22));
-  ctx.fillStyle = '#226f91'; ctx.beginPath(); ctx.ellipse(water.x, water.y, waterSize * 1.25, waterSize * .52, -.3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#8ed7e7'; ctx.lineWidth = 2; ctx.stroke();
-  const bunker = courseLevelProject({ x: -22, y: 152 }, view); const bunkerSize = Math.max(7, 760 / (bunker.depth + 22));
-  ctx.fillStyle = '#d9c682'; ctx.beginPath(); ctx.ellipse(bunker.x, bunker.y, bunkerSize * 1.3, bunkerSize * .42, -.2, 0, Math.PI * 2); ctx.fill();
+  // ハザードは判定と同一のワールド形状を、地面に沿って遠近描画する。
+  drawGroundEllipse(hazards.water, view, '#226f91', '#8ed7e7');
+  drawGroundEllipse(hazards.bunker, view, '#d9c682', '#f0df9d');
   const green = courseLevelProject(world.green, view); const greenSize = Math.max(8, 720 / (green.depth + 20));
   ctx.fillStyle = '#85c76c'; ctx.beginPath(); ctx.ellipse(green.x, green.y, greenSize, greenSize * .32, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#e4f7af'; ctx.lineWidth = 2; ctx.stroke();
   const pin = courseLevelProject(world.pin, view); const flagHeight = Math.max(18, 1100 / (pin.depth + 18));
