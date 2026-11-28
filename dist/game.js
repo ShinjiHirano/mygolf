@@ -82,7 +82,12 @@ function shotPlan() {
   const power = Number(ui.power.value) / 100;
   // 短く持つほど有効な回転半径とヘッドスピードを下げ、微妙な距離を作れる。
   const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
-  const range = clubs[club] * power * gripFactor * lieMultiplier(lie, club);
+  const normalRange = clubs[club] * power * gripFactor * lieMultiplier(lie, club);
+  // パットは「80%でピンまで」を基準にする。風は無視し、短く持つほど
+  // 同じパワーでも届かなくなるため、細かい距離を作れる。
+  const range = lie === 'グリーン' && club === 'putter'
+    ? dist(state.ball, world.pin) * (power / .8) * gripFactor
+    : normalRange;
   // パターは地面を転がるため風の影響を受けない。短いアプローチも滞空時間が短く、影響を小さくする。
   const windFactor = club === 'putter' ? 0 : 1.45 * Math.pow(Math.min(range, 220) / 220, 1.35);
   const landing = {
@@ -113,7 +118,7 @@ function updateUI() {
   ui.wind.textContent = windText();
   ui.strokes.textContent = state.strokes;
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
-  ui.powerValue.textContent = `${ui.power.value}%`;
+  ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · ピン80%` : `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
   ui.greenKey.hidden = !state.readGreen || dist(state.ball, world.green) >= 70;
   const aimLimit = onGreen() ? 80 : 45;
@@ -226,14 +231,20 @@ function drawPuttView() {
     ctx.strokeStyle = '#fff8d8'; ctx.lineWidth = Math.max(2, 7 / (pin.depth / 10 + 1)); ctx.beginPath(); ctx.moveTo(pin.x, pin.y); ctx.lineTo(pin.x, pin.y - flagHeight); ctx.stroke();
     ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x, pin.y - flagHeight); ctx.lineTo(pin.x + flagHeight * .65, pin.y - flagHeight * .82); ctx.lineTo(pin.x, pin.y - flagHeight * .63); ctx.closePath(); ctx.fill();
   }
+  const ball = greenLevelProject(state.ball, view);
+  const radius = Math.max(4, 12 - ball.depth / 12);
+  // プレイヤー視点でも、狙いを変えた結果がどちらへ出るか確認できる。
+  if (!state.puttRolling) {
+    const plan = shotPlan(); const aimed = greenLevelProject(plan.stop, view);
+    ctx.setLineDash([8, 9]); ctx.strokeStyle = '#f6ffd3cc'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(aimed.x, aimed.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = '#f6ffd3'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(aimed.x, aimed.y, 8, 0, Math.PI * 2); ctx.stroke();
+  }
   // ここまでの転がり跡。空中軌道は描かない。
   if (state.puttTrail.length > 1) {
     ctx.strokeStyle = '#f6ffd3aa'; ctx.lineWidth = 3; ctx.setLineDash([5, 7]); ctx.beginPath();
     state.puttTrail.forEach((point, index) => { const q = greenLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
     ctx.stroke(); ctx.setLineDash([]);
   }
-  const ball = greenLevelProject(state.ball, view);
-  const radius = Math.max(4, 12 - ball.depth / 12);
   ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y - radius * .35, radius, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#123d2a66'; ctx.beginPath(); ctx.ellipse(ball.x + radius * .25, ball.y + radius * .35, radius * .9, radius * .28, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#efffe2'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText('PUTTING VIEW', 22, 34);
@@ -284,6 +295,7 @@ function finishShot(target) {
   state.puttRolling = false;
   state.puttTrail = [];
   if (onGreen()) {
+    if (ui.club.value !== 'putter') { ui.club.value = 'putter'; ui.power.value = 80; ui.grip.value = 0; }
     const toPin = dist(state.ball, world.pin);
     if (toPin < 1.8) { state.ball = { ...world.pin }; setMessage('ナイスイン！ カップインです。'); }
     else setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
