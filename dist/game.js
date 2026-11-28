@@ -4,16 +4,22 @@ const ctx = canvas.getContext('2d');
 const ui = {
   aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), club: document.querySelector('#club'),
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'),
-  hit: document.querySelector('#hit'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
+  hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
   studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), undulation: document.querySelector('#undulation'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
   slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), undulationValue: document.querySelector('#undulationValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
-  courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), exportCourse: document.querySelector('#exportCourse'),
+  courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'),
 };
 
 const world = { w: 100, h: 195, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 } };
+// 公開版に同梱する架空の3ホール。ホール切替と地形差を試すためのデータ。
+const practiceHoles = [
+  { par: 4, tee: { x: 0, y: 9 }, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 }, terrain: { slopeX: 2, slopeY: 1, speed: 2, undulation: 2, grainX: -2, grainY: 4 } },
+  { par: 3, tee: { x: -6, y: 9 }, green: { x: -3, y: 116, r: 15 }, pin: { x: 1, y: 115 }, terrain: { slopeX: -2, slopeY: -1, speed: 3, undulation: 3, grainX: 3, grainY: -2 } },
+  { par: 5, tee: { x: 5, y: 9 }, green: { x: 5, y: 184, r: 16 }, pin: { x: 0, y: 183 }, terrain: { slopeX: 1, slopeY: -3, speed: 1, undulation: 1, grainX: -3, grainY: -3 } },
+];
 // 数値はゲーム内メートル。番手差を作り、細かな距離はパワーと短く持つ操作で詰める。
 const clubs = {
   driver: 215, wood3: 190, wood5: 175, hybrid: 160,
@@ -21,7 +27,7 @@ const clubs = {
   pw: 85, gw: 70, sw: 52, lw: 38, putter: 20,
 };
 const state = {
-  ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, animating: false,
+  ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, holeIndex: 0, animating: false,
   slopeX: 2, slopeY: 1, greenSpeed: 2, undulation: 2, readGreen: true, viewHeight: 1, seed: 4,
   // 芝目は傾斜とは別のベクトルとして保持し、コース工房で編集できる。
   grain: { x: -2, y: 4 },
@@ -212,12 +218,36 @@ function windText() {
 }
 function setMessage(text) { ui.message.textContent = text; }
 
+function currentHole() { return practiceHoles[state.holeIndex]; }
+function loadHole(index, announce = true) {
+  state.holeIndex = Math.max(0, Math.min(practiceHoles.length - 1, index));
+  const hole = currentHole();
+  Object.assign(world.green, hole.green); Object.assign(world.pin, hole.pin);
+  state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null;
+  state.puttRolling = false; state.puttTrail = []; state.cupIn = false; state.animating = false;
+  state.slopeX = hole.terrain.slopeX; state.slopeY = hole.terrain.slopeY; state.greenSpeed = hole.terrain.speed;
+  state.undulation = hole.terrain.undulation; state.grain = { x: hole.terrain.grainX, y: hole.terrain.grainY };
+  ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
+  ui.undulation.value = state.undulation; ui.grainX.value = state.grain.x; ui.grainY.value = state.grain.y;
+  ui.club.value = hole.par === 3 ? 'iron6' : 'driver'; ui.power.value = 80; ui.grip.value = 0; ui.aim.value = 0;
+  if (announce) setMessage(`HOLE ${String(state.holeIndex + 1).padStart(2, '0')}・Par ${hole.par}。ティーショットです。`);
+  updateUI(); drawCourse();
+}
+function advanceHole() {
+  if (state.holeIndex >= practiceHoles.length - 1) { loadHole(0); setMessage('3ホールを終了しました。HOLE 01からもう一度どうぞ。'); }
+  else loadHole(state.holeIndex + 1);
+}
+
 function updateUI() {
   const remaining = dist(state.ball, world.pin);
   ui.distance.textContent = `${yards(remaining)} yd`;
   ui.lie.textContent = lieFor();
   ui.wind.textContent = windText();
   ui.strokes.textContent = state.strokes;
+  ui.holeNumber.textContent = `HOLE ${String(state.holeIndex + 1).padStart(2, '0')} / ${String(practiceHoles.length).padStart(2, '0')}`;
+  ui.holePar.textContent = `Par ${currentHole().par}`;
+  ui.nextHole.hidden = !state.cupIn;
+  ui.nextHole.textContent = state.holeIndex >= practiceHoles.length - 1 ? '3ホールを最初から' : '次のホールへ';
   ui.hit.disabled = state.animating || state.cupIn;
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
   ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · 平坦80%` : `${ui.power.value}%`;
@@ -583,14 +613,14 @@ function finishShot(target) {
   state.animating = false; ui.hit.disabled = false; updateUI(); drawCourse();
 }
 
-function reset() { state.ball = {x:0,y:9}; state.cameraAnchor = null; state.puttRolling = false; state.puttTrail = []; state.cupIn = false; state.strokes = 0; state.animating = false; setMessage('フェアウェイ中央を狙ってみよう。'); updateUI(); drawCourse(); }
+function reset() { loadHole(0, false); setMessage('HOLE 01から始めます。フェアウェイ中央を狙ってみよう。'); updateUI(); }
 function newWind() { state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.x = ((state.seed / 233280) * 2 - 1) * 5; state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.y = ((state.seed / 233280) * 2 - 1) * 5; setMessage(`風が変わりました。${windText()} を読んでください。`); updateUI(); drawCourse(); }
 
 function coursePack() {
   return {
     format: 'fairway-atelier-course', version: 1,
     title: state.courseTitle,
-    hole: { number: 1, par: 4, green: { slopeX: state.slopeX, slopeY: state.slopeY, speed: state.greenSpeed, undulation: state.undulation, grainX: state.grain.x, grainY: state.grain.y } },
+    hole: { number: state.holeIndex + 1, par: currentHole().par, green: { slopeX: state.slopeX, slopeY: state.slopeY, speed: state.greenSpeed, undulation: state.undulation, grainX: state.grain.x, grainY: state.grain.y } },
   };
 }
 function isNumberIn(value, min, max) { return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max; }
@@ -619,7 +649,7 @@ function exportPack() {
 }
 
 [ui.aim, ui.power, ui.grip, ui.club].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
-ui.hit.addEventListener('click', hit); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
+ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', advanceHole); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
 ui.viewHeight.addEventListener('input', () => { state.viewHeight = Number(ui.viewHeight.value); updateUI(); drawCourse(); });
 ui.studio.addEventListener('click', () => ui.dialog.showModal());
@@ -636,4 +666,4 @@ ui.courseFile.addEventListener('change', async () => {
   catch (error) { setMessage(`読み込めませんでした: ${error.message}`); }
   ui.courseFile.value = '';
 });
-updateUI(); drawCourse();
+loadHole(0);
