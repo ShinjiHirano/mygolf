@@ -168,6 +168,14 @@ function puttRollingResistance(direction) {
   return puttRollingDeceleration() * (1 - alignment * .22);
 }
 
+function puttPowerGuide(plan) {
+  const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
+  const downhill = greenDownhillForce(state.ball);
+  const alongLine = downhill.x * plan.direction.x + downhill.y * plan.direction.y;
+  const effectiveResistance = Math.max(.15, puttRollingResistance(plan.direction) - alongLine);
+  return 80 * effectiveResistance / puttRollingDeceleration() / gripFactor;
+}
+
 // 表示と物理の基準を共通にする。視線（ボール→ピン）に対して、
 // 芝目が前なら順目、手前へ向くなら逆目として読ませる。
 function greenRead(view = cameraView()) {
@@ -178,8 +186,9 @@ function greenRead(view = cameraView()) {
   const slopeRight = downhill.x * view.right.x + downhill.y * view.right.y;
   let slopeText = 'ほぼ平坦';
   if (slopeLength > .025) {
-    if (Math.abs(slopeForward) >= Math.abs(slopeRight)) slopeText = slopeForward > 0 ? '奥へ下り' : '手前へ下り';
-    else slopeText = slopeRight > 0 ? '右へ下り' : '左へ下り';
+    const side = Math.abs(slopeRight) > .35 ? (slopeRight > 0 ? '右' : '左') : '';
+    const depth = Math.abs(slopeForward) > .35 ? (slopeForward > 0 ? '奥' : '手前') : '';
+    slopeText = `${side}${depth || (slopeRight > 0 ? '右' : '左')}へ下り`;
   }
   const grainLength = Math.hypot(state.grain.x, state.grain.y);
   const grain = normalize(state.grain);
@@ -204,7 +213,10 @@ function updateUI() {
   ui.strokes.textContent = state.strokes;
   ui.hit.disabled = state.animating || state.cupIn;
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
-  ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · ピン80%` : `${ui.power.value}%`;
+  if (onGreen() && ui.club.value === 'putter') {
+    const guide = puttPowerGuide(shotPlan());
+    ui.powerValue.textContent = `${ui.power.value}% · 平坦80% / 目安 ${guide > 100 ? '100%+' : `${Math.round(guide)}%`}`;
+  } else ui.powerValue.textContent = `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
   ui.greenKey.hidden = !state.readGreen || dist(state.ball, world.green) >= 70;
   const aimLimit = onGreen() ? 80 : 45;
@@ -376,6 +388,9 @@ function drawPuttView() {
     const flagHeight = Math.max(18, 1550 / (pin.depth + 18));
     ctx.strokeStyle = '#fff8d8'; ctx.lineWidth = Math.max(2, 7 / (pin.depth / 10 + 1)); ctx.beginPath(); ctx.moveTo(pin.x, pin.y); ctx.lineTo(pin.x, pin.y - flagHeight); ctx.stroke();
     ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x, pin.y - flagHeight); ctx.lineTo(pin.x + flagHeight * .65, pin.y - flagHeight * .82); ctx.lineTo(pin.x, pin.y - flagHeight * .63); ctx.closePath(); ctx.fill();
+    // カップは常に白い縁と暗い穴で表示する。停止目安の○とは別物。
+    ctx.fillStyle = '#0b3527'; ctx.beginPath(); ctx.ellipse(pin.x, pin.y + 2, 7, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#f2ffd7'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(pin.x, pin.y + 2, 7, 3.2, 0, 0, Math.PI * 2); ctx.stroke();
   }
   const ball = greenLevelProject(state.ball, view);
   const radius = Math.max(4, 12 - ball.depth / 12);
@@ -383,7 +398,9 @@ function drawPuttView() {
   if (!state.puttRolling && !state.cupIn) {
     const plan = shotPlan(); const aimed = greenLevelProject(plan.stop, view);
     ctx.setLineDash([8, 9]); ctx.strokeStyle = '#f6ffd3cc'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(aimed.x, aimed.y); ctx.stroke(); ctx.setLineDash([]);
-    ctx.strokeStyle = '#f6ffd3'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(aimed.x, aimed.y, 8, 0, Math.PI * 2); ctx.stroke();
+    // ○は平坦・無芝目として計算した停止目安。カップは旗元の楕円で別に描く。
+    ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(aimed.x, aimed.y, 8, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#fff0a5'; ctx.font = '700 12px ui-rounded, sans-serif'; ctx.fillText('停止目安', aimed.x + 11, aimed.y - 10);
   }
   // ここまでの転がり跡。空中軌道は描かない。
   if (state.puttTrail.length > 1) {
@@ -501,7 +518,7 @@ function startPutt(plan) {
     state.puttTrail.push({ ...position });
     drawCourse();
     if (speed > .07 && elapsed < 8) requestAnimationFrame(frame);
-    else finishPutt({ position, cupIn: false, lipped, plan });
+    else finishPutt({ position, cupIn: false, lipped, plan, start });
   }
   requestAnimationFrame(frame);
 }
@@ -519,8 +536,10 @@ function finishPutt(result) {
   } else {
     const remaining = dist(state.ball, world.pin);
     const passedCup = result.plan && ((state.ball.x - world.pin.x) * result.plan.direction.x + (state.ball.y - world.pin.y) * result.plan.direction.y) > 0;
+    const reachedLine = result.start && dist(result.start, state.ball) >= dist(result.start, world.pin) * .9;
     if (result.lipped) setMessage('カップをかすめた！ 強すぎです。');
     else if (passedCup) setMessage(`強すぎ！ カップを越えて残り ${yards(remaining)} yd。`);
+    else if (reachedLine) setMessage(`ラインを外れて残り ${yards(remaining)} yd。傾きと芝目を読み直しましょう。`);
     else setMessage(`あと ${yards(remaining)} yd。届きませんでした。`);
   }
   updateUI();
