@@ -190,12 +190,18 @@ function greenRead(view = cameraView()) {
 }
 
 function puttingViewProfile() {
-  return [
+  const profiles = [
     // 地面すれすれでは、同じ高さのボールとカップは画面上で近づく。
     { name: '低い', ballY: .81, pinY: .66, horizon: .54, perspective: .16, relief: 1.7 },
     { name: '標準', ballY: .81, pinY: .34, horizon: .12, perspective: .45, relief: 1 },
     { name: '高い', ballY: .81, pinY: .22, horizon: .06, perspective: 1.12, relief: .55 },
-  ][state.viewHeight];
+  ];
+  const height = Math.max(0, Math.min(2, state.viewHeight));
+  const lower = Math.floor(height), upper = Math.min(2, lower + 1), ratio = height - lower;
+  const from = profiles[lower], to = profiles[upper];
+  const between = (key) => from[key] + (to[key] - from[key]) * ratio;
+  const name = height < .05 ? '低い' : height > 1.95 ? '高い' : Math.abs(height - 1) < .05 ? '標準' : height < 1 ? '低め' : '高め';
+  return { name, ballY: between('ballY'), pinY: between('pinY'), horizon: between('horizon'), perspective: between('perspective'), relief: between('relief') };
 }
 
 function windText() {
