@@ -1,0 +1,193 @@
+const canvas = document.querySelector('#course');
+const ctx = canvas.getContext('2d');
+
+const ui = {
+  aim: document.querySelector('#aim'), power: document.querySelector('#power'), club: document.querySelector('#club'),
+  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'),
+  hit: document.querySelector('#hit'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
+  distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
+  message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), greenKey: document.querySelector('#greenKey'),
+  studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'),
+  slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
+  courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), exportCourse: document.querySelector('#exportCourse'),
+  importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'),
+};
+
+const world = { w: 100, h: 195, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 } };
+const clubs = { driver: 202, iron: 145, wedge: 85, putter: 26 };
+const state = {
+  ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, animating: false,
+  slopeX: 2, slopeY: 1, greenSpeed: 2, readGreen: true, seed: 4,
+  courseTitle: '福岡・丘陵モデルコース',
+};
+
+function map(x, y) { return { x: canvas.width / 2 + x * 8.1, y: canvas.height - 42 - y * 3.25 }; }
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function yards(meters) { return Math.max(0, Math.round(meters * 1.094)); }
+function onGreen(p = state.ball) { return dist(p, world.green) < world.green.r; }
+
+function lieFor(p = state.ball) {
+  if (onGreen(p)) return 'グリーン';
+  if (p.y > 145 && p.x < -18) return 'バンカー';
+  if (p.y > 72 && p.y < 103 && p.x > 13) return '池';
+  if (Math.abs(p.x) > 25 || p.y < 0 || p.y > 190) return 'ラフ';
+  return p.y < 18 ? 'ティー' : 'フェアウェイ';
+}
+
+function windText() {
+  const x = state.wind.x, y = state.wind.y;
+  const dirs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+  const index = (Math.round(Math.atan2(x, y) / (Math.PI / 4)) + 8) % 8;
+  return `${dirs[index]} ${Math.hypot(x, y).toFixed(1)} m/s`;
+}
+function setMessage(text) { ui.message.textContent = text; }
+
+function updateUI() {
+  const remaining = dist(state.ball, world.pin);
+  ui.distance.textContent = `${yards(remaining)} yd`;
+  ui.lie.textContent = lieFor();
+  ui.wind.textContent = windText();
+  ui.strokes.textContent = state.strokes;
+  ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
+  ui.powerValue.textContent = `${ui.power.value}%`;
+  ui.greenKey.hidden = !state.readGreen;
+  ui.slopeXValue.textContent = state.slopeX === 0 ? '水平' : `${state.slopeX > 0 ? '右へ' : '左へ'} ${Math.abs(state.slopeX)}`;
+  ui.slopeYValue.textContent = state.slopeY === 0 ? '水平' : `${state.slopeY > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.slopeY)}`;
+  ui.greenSpeedValue.textContent = ['遅い', '標準', '速い'][state.greenSpeed - 1];
+  ui.courseName.textContent = state.courseTitle;
+  if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
+}
+
+function drawCourse() {
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#105438'); bg.addColorStop(1, '#0b3726'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  // Rough stripes
+  for (let y = 0; y < 195; y += 13) { const a = map(-50, y + 6), b = map(50, y - 6); ctx.fillStyle = y % 26 ? '#175f3d' : '#1a6542'; ctx.fillRect(0, b.y, W, a.y - b.y + 2); }
+  // Fairway ribbon
+  const fw = [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
+  ctx.beginPath(); fw.forEach((p, i) => { const q = map(p.x, p.y); i ? ctx.lineTo(q.x,q.y) : ctx.moveTo(q.x,q.y); }); ctx.closePath(); ctx.fillStyle = '#3f9c58'; ctx.fill();
+  // Mown fairway lines
+  ctx.save(); ctx.clip(); for (let y = 15; y < 165; y += 20) { const a = map(-25,y), b = map(25,y); ctx.strokeStyle = '#5eaf62'; ctx.lineWidth = 13; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); } ctx.restore();
+  // Water
+  const water = map(25, 87); ctx.fillStyle = '#226b85'; ctx.beginPath(); ctx.ellipse(water.x, water.y, 75, 48, -.3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#80cbe2'; ctx.lineWidth = 4; ctx.stroke();
+  // Bunker
+  const bunker = map(-22, 152); ctx.fillStyle = '#d8c482'; ctx.beginPath(); ctx.ellipse(bunker.x, bunker.y, 63, 24, -.2, 0, Math.PI * 2); ctx.fill();
+  // Green
+  const g = map(world.green.x, world.green.y); const rx = world.green.r * 8.1, ry = world.green.r * 3.25;
+  ctx.beginPath(); ctx.ellipse(g.x,g.y,rx,ry,0,0,Math.PI*2); ctx.fillStyle = '#7bbf65'; ctx.fill(); ctx.strokeStyle = '#d6f19d'; ctx.lineWidth = 3; ctx.stroke();
+  if (state.readGreen) drawGreenGrid(g, rx, ry);
+  // Pin
+  const pin = map(world.pin.x, world.pin.y); ctx.strokeStyle = '#fff8d8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(pin.x,pin.y); ctx.lineTo(pin.x,pin.y-48); ctx.stroke(); ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x,pin.y-48); ctx.lineTo(pin.x+32,pin.y-39); ctx.lineTo(pin.x,pin.y-29); ctx.closePath(); ctx.fill();
+  // Tee marker
+  const tee = map(0, 9); ctx.fillStyle = '#fff1c6'; ctx.beginPath(); ctx.arc(tee.x-11,tee.y,6,0,Math.PI*2); ctx.arc(tee.x+11,tee.y,6,0,Math.PI*2); ctx.fill();
+  // Aiming line
+  if (!state.animating) { const a = Number(ui.aim.value) * Math.PI / 180; const p = Number(ui.power.value) / 100 * clubs[ui.club.value] * .9; const end = { x: state.ball.x + Math.sin(a) * p, y: state.ball.y + Math.cos(a) * p }; const s = map(state.ball.x, state.ball.y), e = map(end.x, end.y); ctx.setLineDash([9, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.lineTo(e.x,e.y); ctx.stroke(); ctx.setLineDash([]); }
+  // Ball
+  const ball = map(state.ball.x, state.ball.y); ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
+  drawLabels();
+}
+
+function drawGreenGrid(g, rx, ry) {
+  ctx.save(); ctx.beginPath(); ctx.ellipse(g.x,g.y,rx,ry,0,0,Math.PI*2); ctx.clip();
+  ctx.strokeStyle = '#ecffd1b5'; ctx.lineWidth = 1.5;
+  for (let i = -3; i <= 3; i++) {
+    ctx.beginPath();
+    for (let x = -rx; x <= rx; x += 8) { const wave = Math.sin((x / rx + i) * 2.7) * state.slopeX * 2 + state.slopeY * x / 14; const y = i * ry / 3 + wave; x === -rx ? ctx.moveTo(g.x+x,g.y+y) : ctx.lineTo(g.x+x,g.y+y); } ctx.stroke();
+    ctx.beginPath();
+    for (let y = -ry; y <= ry; y += 7) { const wave = Math.sin((y / ry + i) * 2.3) * state.slopeY * 2 + state.slopeX * y / 9; const x = i * rx / 3 + wave; y === -ry ? ctx.moveTo(g.x+x,g.y+y) : ctx.lineTo(g.x+x,g.y+y); } ctx.stroke();
+  }
+  const arrowX = g.x - rx * .35, arrowY = g.y + ry * .4; ctx.strokeStyle = '#fffbd5'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(arrowX,arrowY); ctx.lineTo(arrowX + state.slopeX * 4, arrowY - state.slopeY * 4); ctx.stroke(); ctx.fillStyle = '#fffbd5'; ctx.beginPath(); ctx.arc(arrowX + state.slopeX * 4, arrowY - state.slopeY * 4, 3, 0, Math.PI*2); ctx.fill(); ctx.restore();
+}
+
+function drawLabels() {
+  ctx.fillStyle = '#d9f3cf'; ctx.font = '700 18px ui-rounded, sans-serif';
+  const tee = map(0, 2), green = map(0, 188); ctx.fillText('TEE', tee.x - 20, tee.y); ctx.fillText('GREEN', green.x - 35, green.y);
+}
+
+function hit() {
+  if (state.animating) return;
+  const lie = lieFor();
+  if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
+  const angle = Number(ui.aim.value) * Math.PI / 180;
+  const power = Number(ui.power.value) / 100;
+  let range = clubs[ui.club.value] * power;
+  if (lie === 'ラフ') range *= .78;
+  if (lie === 'バンカー') range *= .48;
+  if (lie === 'グリーン' && ui.club.value !== 'putter') range *= .5;
+  const target = { x: state.ball.x + Math.sin(angle) * range + state.wind.x * .85, y: state.ball.y + Math.cos(angle) * range + state.wind.y * .55 };
+  const start = { ...state.ball }; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
+  const started = performance.now();
+  function frame(now) {
+    const t = Math.min(1, (now - started) / 850); const ease = 1 - Math.pow(1 - t, 3);
+    state.ball = { x: start.x + (target.x - start.x) * ease, y: start.y + (target.y - start.y) * ease - Math.sin(t * Math.PI) * 8 };
+    drawCourse();
+    if (t < 1) requestAnimationFrame(frame); else finishShot(target);
+  }
+  requestAnimationFrame(frame);
+}
+
+function finishShot(target) {
+  state.ball = target;
+  if (onGreen()) {
+    const roll = (state.greenSpeed - 1) * .65;
+    state.ball.x += state.slopeX * roll; state.ball.y += state.slopeY * roll;
+    const toPin = dist(state.ball, world.pin);
+    if (toPin < 1.8) { state.ball = { ...world.pin }; setMessage('ナイスイン！ カップインです。'); }
+    else setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
+  } else if (lieFor() === '池') setMessage('池のすぐ手前。次のショットは安全に。');
+  else if (lieFor() === 'バンカー') setMessage('バンカーにつかまりました。ウェッジで脱出しましょう。');
+  else setMessage(`${lieFor()}です。風と残り距離を読んで次の一打へ。`);
+  state.animating = false; ui.hit.disabled = false; updateUI(); drawCourse();
+}
+
+function reset() { state.ball = {x:0,y:9}; state.strokes = 0; state.animating = false; setMessage('フェアウェイ中央を狙ってみよう。'); updateUI(); drawCourse(); }
+function newWind() { state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.x = ((state.seed / 233280) * 2 - 1) * 5; state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.y = ((state.seed / 233280) * 2 - 1) * 5; setMessage(`風が変わりました。${windText()} を読んでください。`); updateUI(); drawCourse(); }
+
+function coursePack() {
+  return {
+    format: 'fairway-atelier-course', version: 1,
+    title: state.courseTitle,
+    hole: { number: 1, par: 4, green: { slopeX: state.slopeX, slopeY: state.slopeY, speed: state.greenSpeed } },
+  };
+}
+function isNumberIn(value, min, max) { return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max; }
+function importPack(pack) {
+  const green = pack?.hole?.green;
+  if (pack?.format !== 'fairway-atelier-course' || pack?.version !== 1 || typeof pack?.title !== 'string' || !green ||
+      !isNumberIn(green.slopeX, -5, 5) || !isNumberIn(green.slopeY, -5, 5) || !isNumberIn(green.speed, 1, 3)) {
+    throw new Error('対応していないコースパックです。');
+  }
+  state.courseTitle = pack.title.trim().slice(0, 40) || '名前のないコース';
+  state.slopeX = green.slopeX; state.slopeY = green.slopeY; state.greenSpeed = green.speed;
+  ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
+  setMessage(`「${state.courseTitle}」を端末から読み込みました。データは送信されません。`);
+  updateUI(); drawCourse();
+}
+function exportPack() {
+  state.courseTitle = ui.courseTitle.value.trim().slice(0, 40) || '名前のないコース';
+  const blob = new Blob([JSON.stringify(coursePack(), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob); const link = document.createElement('a');
+  link.href = url; link.download = `${state.courseTitle.replaceAll(/[^a-zA-Z0-9ぁ-んァ-ヶ一-龠_-]/g, '_') || 'course'}.fairway.json`;
+  document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+  setMessage('コースパックをこの端末に保存しました。公開サイトへは送信されません。'); updateUI();
+}
+
+[ui.aim, ui.power, ui.club].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
+ui.hit.addEventListener('click', hit); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
+ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
+ui.studio.addEventListener('click', () => ui.dialog.showModal());
+function terrainChange() { state.slopeX = Number(ui.slopeX.value); state.slopeY = Number(ui.slopeY.value); state.greenSpeed = Number(ui.greenSpeed.value); updateUI(); drawCourse(); }
+[ui.slopeX, ui.slopeY, ui.greenSpeed].forEach(el => el.addEventListener('input', terrainChange));
+ui.restoreTerrain.addEventListener('click', () => { ui.slopeX.value = 2; ui.slopeY.value = 1; ui.greenSpeed.value = 2; terrainChange(); });
+ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTitle.value.slice(0, 40); updateUI(); });
+ui.exportCourse.addEventListener('click', exportPack);
+ui.importCourse.addEventListener('click', () => ui.courseFile.click());
+ui.courseFile.addEventListener('change', async () => {
+  const [file] = ui.courseFile.files;
+  if (!file) return;
+  try { importPack(JSON.parse(await file.text())); }
+  catch (error) { setMessage(`読み込めませんでした: ${error.message}`); }
+  ui.courseFile.value = '';
+});
+updateUI(); drawCourse();
