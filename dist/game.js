@@ -22,8 +22,14 @@ const hazards = {
 // 公開版に同梱する架空の3ホール。ホール切替と地形差を試すためのデータ。
 const practiceHoles = [
   { par: 4, tee: { x: 0, y: 9 }, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 }, terrain: { slopeX: 2, slopeY: 1, speed: 2, undulation: 2, grainX: -2, grainY: 4 } },
-  { par: 3, tee: { x: -6, y: 9 }, green: { x: -3, y: 116, r: 15 }, pin: { x: 1, y: 115 }, terrain: { slopeX: -2, slopeY: -1, speed: 3, undulation: 3, grainX: 3, grainY: -2 } },
+  { par: 3, tee: { x: -6, y: 9 }, green: { x: -3, y: 116, r: 15 }, pin: { x: 1, y: 115 }, terrain: { slopeX: -2, slopeY: -1, speed: 3, undulation: 3, grainX: 3, grainY: -2 }, note: '前方の木がブラインドです。高さか左右で避けましょう。' },
   { par: 5, tee: { x: 5, y: 9 }, green: { x: 5, y: 184, r: 16 }, pin: { x: 0, y: 183 }, terrain: { slopeX: 1, slopeY: -3, speed: 1, undulation: 1, grainX: -3, grainY: -3 } },
+];
+// 木は幹と樹冠を別々に持つ。Hole 2 は中央の木でブラインドになる。
+const treesByHole = [
+  [{ x: -26, y: 61, trunkRadius: 1.1, trunkHeight: 2.4, canopyRadius: 5.2, canopyBase: 3, canopyTop: 13 }, { x: 26, y: 112, trunkRadius: 1.1, trunkHeight: 2.5, canopyRadius: 5.5, canopyBase: 3, canopyTop: 14 }],
+  [{ x: -2, y: 61, trunkRadius: 1.2, trunkHeight: 2.5, canopyRadius: 6.3, canopyBase: 3, canopyTop: 13 }, { x: 7, y: 67, trunkRadius: 1.1, trunkHeight: 2.4, canopyRadius: 5.4, canopyBase: 3, canopyTop: 12 }, { x: -12, y: 70, trunkRadius: 1.1, trunkHeight: 2.3, canopyRadius: 5.1, canopyBase: 3, canopyTop: 12 }],
+  [{ x: -18, y: 91, trunkRadius: 1.2, trunkHeight: 2.5, canopyRadius: 5.8, canopyBase: 3, canopyTop: 14 }, { x: 20, y: 132, trunkRadius: 1.1, trunkHeight: 2.4, canopyRadius: 5.2, canopyBase: 3, canopyTop: 13 }],
 ];
 // 数値はヘッドスピード40m/s・100%時のゲーム内メートル。番手差を作り、細かな距離はパワーと短く持つ操作で詰める。
 const clubs = {
@@ -59,6 +65,29 @@ function inHazard(point, hazard) {
   const dx = point.x - hazard.x, dy = point.y - hazard.y;
   const x = dx * cos + dy * sin, y = -dx * sin + dy * cos;
   return x * x / (hazard.rx * hazard.rx) + y * y / (hazard.ry * hazard.ry) <= 1;
+}
+
+// 弾道の高さと木の高さ帯を照合する。低い球は葉の下を、高い球は樹冠の上を通れる。
+function treeCollisionAt(point, height) {
+  for (const tree of activeTrees()) {
+    const radialDistance = Math.hypot(point.x - tree.x, point.y - tree.y);
+    if (radialDistance <= tree.trunkRadius && height <= tree.trunkHeight) return { tree, part: 'trunk' };
+    if (radialDistance <= tree.canopyRadius && height >= tree.canopyBase && height <= tree.canopyTop) return { tree, part: 'canopy' };
+  }
+  return null;
+}
+
+// フレーム間を細かく刻み、速いショットでも細い幹をすり抜けないようにする。
+function treeCollisionAlong(start, end, startHeight, endHeight) {
+  const steps = Math.max(1, Math.ceil(dist(start, end) / .55));
+  for (let index = 1; index <= steps; index += 1) {
+    const ratio = index / steps;
+    const point = { x: start.x + (end.x - start.x) * ratio, y: start.y + (end.y - start.y) * ratio };
+    const height = startHeight + (endHeight - startHeight) * ratio;
+    const hit = treeCollisionAt(point, height);
+    if (hit) return { ...hit, point, height };
+  }
+  return null;
 }
 
 // カメラは常にボールを画面下に置き、ピンを画面の正面に置く。
@@ -274,6 +303,7 @@ function windText() {
 function setMessage(text) { ui.message.textContent = text; }
 
 function currentHole() { return practiceHoles[state.holeIndex]; }
+function activeTrees() { return treesByHole[state.holeIndex] ?? []; }
 function loadHole(index, announce = true) {
   state.holeIndex = Math.max(0, Math.min(practiceHoles.length - 1, index));
   const hole = currentHole();
@@ -285,7 +315,7 @@ function loadHole(index, announce = true) {
   ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
   ui.undulation.value = state.undulation; ui.grainX.value = state.grain.x; ui.grainY.value = state.grain.y;
   ui.club.value = hole.par === 3 ? 'iron6' : 'driver'; ui.power.value = 80; ui.grip.value = 0; ui.aim.value = 0;
-  if (announce) setMessage(`HOLE ${String(state.holeIndex + 1).padStart(2, '0')}・Par ${hole.par}。ティーショットです。`);
+  if (announce) setMessage(`HOLE ${String(state.holeIndex + 1).padStart(2, '0')}・Par ${hole.par}。ティーショットです。${hole.note ? ` ${hole.note}` : ''}`);
   updateUI(); drawCourse();
 }
 function advanceHole() {
@@ -411,6 +441,34 @@ function drawGroundEllipse(hazard, view, fill, stroke) {
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
 }
 
+// 木は地面の模様ではなく、幹と高さのある樹冠として描く。
+// 樹冠を最後に描くことで、プレイヤー視点では旗や狙い線が隠れ、ブラインドを作れる。
+function drawTree(tree, view) {
+  const ground = courseLevelProject(tree, view);
+  if (ground.depth < -1) return;
+  const trunkTop = courseLevelProject(tree, view, tree.trunkHeight);
+  const crownBase = courseLevelProject(tree, view, tree.canopyBase);
+  const crownTop = courseLevelProject(tree, view, tree.canopyTop);
+  const crownCenter = courseLevelProject(tree, view, (tree.canopyBase + tree.canopyTop) / 2);
+  const crownWidth = Math.max(11, Math.min(98, tree.canopyRadius * 720 / (ground.depth + 30)));
+  const crownHeight = Math.max(crownWidth * .65, Math.abs(crownBase.y - crownTop.y) + crownWidth * .35);
+  const trunkWidth = Math.max(2, Math.min(12, tree.trunkRadius * 145 / (ground.depth + 24)));
+  ctx.strokeStyle = '#654229'; ctx.lineWidth = trunkWidth; ctx.beginPath(); ctx.moveTo(ground.x, ground.y); ctx.lineTo(trunkTop.x, trunkTop.y); ctx.stroke();
+  ctx.fillStyle = '#1d4f30'; ctx.beginPath(); ctx.ellipse(crownCenter.x, crownCenter.y, crownWidth * .88, crownHeight * .48, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2c6d3b';
+  [[-.38, .06, .52], [.02, -.19, .59], [.4, .1, .48], [-.08, .22, .6]].forEach(([x, y, size]) => {
+    ctx.beginPath(); ctx.ellipse(crownCenter.x + crownWidth * x, crownCenter.y + crownHeight * y, crownWidth * size, crownHeight * size * .72, 0, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.strokeStyle = '#78a85b99'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(crownCenter.x, crownCenter.y, crownWidth * .88, crownHeight * .48, 0, 0, Math.PI * 2); ctx.stroke();
+}
+
+function drawTrees(view) {
+  // 遠い木から描くので、近くの葉が奥の木やピンを自然に隠す。
+  activeTrees().map(tree => ({ tree, depth: courseLevelProject(tree, view).depth }))
+    .filter(({ depth }) => depth >= -1).sort((a, b) => b.depth - a.depth)
+    .forEach(({ tree }) => drawTree(tree, view));
+}
+
 function drawFairwayPlayerView() {
   const W = canvas.width, H = canvas.height, view = cameraView();
   const profile = puttingViewProfile();
@@ -444,6 +502,7 @@ function drawFairwayPlayerView() {
     const plan = shotPlan(), ball = courseLevelProject(state.ball, view), target = courseLevelProject(plan.stop, view);
     ctx.setLineDash([8, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(target.x, target.y); ctx.stroke(); ctx.setLineDash([]);
   }
+  drawTrees(view);
   const ball = courseLevelProject(state.ball, view, state.flightHeight);
   const ballRadius = Math.max(4, 12 - ball.depth / 24);
   ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
@@ -662,8 +721,17 @@ function hit() {
   function frame(now) {
     const t = Math.min(1, (now - started) / 850); const ease = 1 - Math.pow(1 - t, 3);
     const inv = 1 - ease;
+    const previousBall = { ...state.ball }, previousHeight = state.flightHeight;
     state.ball = { x: inv * inv * start.x + 2 * inv * ease * launchPoint.x + ease * ease * target.x, y: inv * inv * start.y + 2 * inv * ease * launchPoint.y + ease * ease * target.y };
-    state.flightHeight = Math.sin(t * Math.PI) * flightApex(plan);
+    // 水平方向の進行率と同じ ease を使うことで、木との高さ判定も画面上の弾道と一致する。
+    state.flightHeight = Math.sin(ease * Math.PI) * flightApex(plan);
+    const treeHit = treeCollisionAlong(previousBall, state.ball, previousHeight, state.flightHeight);
+    if (treeHit) {
+      state.ball = { ...treeHit.point }; state.flightHeight = treeHit.height;
+      drawCourse();
+      window.setTimeout(() => finishShot(treeHit.point, impact, treeHit), 180);
+      return;
+    }
     drawCourse();
     if (t < 1) requestAnimationFrame(frame); else finishShot(target, impact);
   }
@@ -750,14 +818,17 @@ function finishPutt(result) {
   drawCourse();
 }
 
-function finishShot(target, impact = { launchError: 0, spinAxis: 0 }) {
+function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = null) {
   state.ball = target;
   state.flightHeight = 0;
   // 着地後はアンカーを外す。次の描画で停止地点が画面下に来る。
   state.cameraAnchor = null;
   state.puttRolling = false;
   state.puttTrail = [];
-  if (onGreen()) {
+  if (treeHit) {
+    const part = treeHit.part === 'trunk' ? '幹' : '葉';
+    setMessage(`木の${part}に当たって落ちました。低くくぐるか、樹冠を越える高さを選びましょう。`);
+  } else if (onGreen()) {
     if (ui.club.value !== 'putter') { ui.club.value = 'putter'; ui.power.value = 80; ui.grip.value = 0; }
     const toPin = dist(state.ball, world.pin);
     if (toPin < 1.8) { state.ball = { ...world.pin }; state.cupIn = true; setMessage('ナイスイン！ カップインです。'); }
