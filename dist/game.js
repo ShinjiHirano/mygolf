@@ -34,6 +34,7 @@ const state = {
   courseTitle: '福岡・丘陵モデルコース',
   // 飛球中だけ、打つ前の位置をカメラの基準に保つ。
   cameraAnchor: null,
+  flightHeight: 0,
   puttRolling: false,
   puttTrail: [],
   puttResult: null,
@@ -253,7 +254,7 @@ function loadHole(index, announce = true) {
   state.holeIndex = Math.max(0, Math.min(practiceHoles.length - 1, index));
   const hole = currentHole();
   Object.assign(world.green, hole.green); Object.assign(world.pin, hole.pin);
-  state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null;
+  state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null; state.flightHeight = 0;
   state.puttRolling = false; state.puttTrail = []; state.cupIn = false; state.animating = false;
   state.slopeX = hole.terrain.slopeX; state.slopeY = hole.terrain.slopeY; state.greenSpeed = hole.terrain.speed;
   state.undulation = hole.terrain.undulation; state.grain = { x: hole.terrain.grainX, y: hole.terrain.grainY };
@@ -306,7 +307,7 @@ function updateUI() {
   ui.courseName.textContent = state.courseTitle;
   const read = greenRead();
   ui.readingSummary.textContent = `${read.slopeText} / ${read.grainText}`;
-  canvas.setAttribute('aria-label', onGreen() ? 'グリーンのパッティングビュー' : 'コースの俯瞰図');
+  canvas.setAttribute('aria-label', onGreen() ? 'グリーンのパッティングビュー' : 'フェアウェイのプレイヤービュー');
   document.body.classList.toggle('putting-mode', onGreen() && !state.animating);
   if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
 }
@@ -315,6 +316,10 @@ function drawCourse() {
   if (state.puttRolling) { drawPuttView(); return; }
   // グリーン上は停止中もボール後方からピンを見る。俯瞰図には戻さない。
   if (onGreen()) { drawPuttView(); return; }
+  drawFairwayPlayerView();
+}
+
+function drawOverheadCourse() {
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
   ctx.clearRect(0, 0, W, H);
@@ -343,6 +348,69 @@ function drawCourse() {
   // Ball
   const ball = project(state.ball, view); ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
   drawLabels(view);
+}
+
+// ティー／フェアウェイ用の低いプレイヤー視点。グリーン用の読み画面とは別に、
+// ボールからピンへ向かうフェアウェイを遠近投影する。
+function courseLevelProject(point, view, altitude = 0) {
+  const dx = point.x - view.origin.x, dy = point.y - view.origin.y;
+  const lateral = dx * view.right.x + dy * view.right.y;
+  const forward = dx * view.forward.x + dy * view.forward.y;
+  const remaining = Math.max(1, dist(view.origin, world.pin));
+  const profile = puttingViewProfile();
+  const ballY = canvas.height * profile.ballY, pinY = canvas.height * profile.pinY;
+  const perspective = Math.max(3, remaining * profile.perspective);
+  const verticalScale = (ballY - pinY) * (remaining + perspective) / remaining;
+  const horizontalScale = Math.max(4, Math.min(36, 620 / (remaining + 12)));
+  const safeForward = Math.max(-perspective * .6, forward);
+  const heightPixels = altitude * (1.8 + 85 / (Math.max(0, safeForward) + 30));
+  return {
+    x: canvas.width / 2 + lateral * horizontalScale,
+    y: ballY - verticalScale * safeForward / (safeForward + perspective) - heightPixels,
+    depth: Math.max(.5, forward),
+  };
+}
+
+function drawFairwayPlayerView() {
+  const W = canvas.width, H = canvas.height, view = cameraView();
+  const profile = puttingViewProfile();
+  const horizon = H * profile.horizon;
+  ctx.clearRect(0, 0, W, H);
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#082f31'); sky.addColorStop(1, '#2a6645'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
+  const ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#478c52'); ground.addColorStop(1, '#114f35'); ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
+  // 距離感を作る地面の格子。低い目線ではより強く収束する。
+  ctx.strokeStyle = '#c9edaf38'; ctx.lineWidth = 1.5;
+  [12, 25, 45, 70, 105, 145, 190, 250].forEach(distance => {
+    const left = courseLevelProject({ x: view.origin.x + view.forward.x * distance + view.right.x * -80, y: view.origin.y + view.forward.y * distance + view.right.y * -80 }, view);
+    const right = courseLevelProject({ x: view.origin.x + view.forward.x * distance + view.right.x * 80, y: view.origin.y + view.forward.y * distance + view.right.y * 80 }, view);
+    ctx.beginPath(); ctx.moveTo(left.x, left.y); ctx.lineTo(right.x, right.y); ctx.stroke();
+  });
+  for (let offset = -48; offset <= 48; offset += 12) {
+    const near = courseLevelProject({ x: view.origin.x + view.right.x * offset + view.forward.x * 1, y: view.origin.y + view.right.y * offset + view.forward.y * 1 }, view);
+    const far = courseLevelProject({ x: view.origin.x + view.right.x * offset + view.forward.x * 260, y: view.origin.y + view.right.y * offset + view.forward.y * 260 }, view);
+    ctx.beginPath(); ctx.moveTo(near.x, near.y); ctx.lineTo(far.x, far.y); ctx.stroke();
+  }
+  const fairway = [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
+  ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#4ca65b'; ctx.fill();
+  // 水とバンカーは距離に応じて小さく見せる。
+  const water = courseLevelProject({ x: 25, y: 87 }, view); const waterSize = Math.max(8, 900 / (water.depth + 22));
+  ctx.fillStyle = '#226f91'; ctx.beginPath(); ctx.ellipse(water.x, water.y, waterSize * 1.25, waterSize * .52, -.3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#8ed7e7'; ctx.lineWidth = 2; ctx.stroke();
+  const bunker = courseLevelProject({ x: -22, y: 152 }, view); const bunkerSize = Math.max(7, 760 / (bunker.depth + 22));
+  ctx.fillStyle = '#d9c682'; ctx.beginPath(); ctx.ellipse(bunker.x, bunker.y, bunkerSize * 1.3, bunkerSize * .42, -.2, 0, Math.PI * 2); ctx.fill();
+  const green = courseLevelProject(world.green, view); const greenSize = Math.max(8, 720 / (green.depth + 20));
+  ctx.fillStyle = '#85c76c'; ctx.beginPath(); ctx.ellipse(green.x, green.y, greenSize, greenSize * .32, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#e4f7af'; ctx.lineWidth = 2; ctx.stroke();
+  const pin = courseLevelProject(world.pin, view); const flagHeight = Math.max(18, 1100 / (pin.depth + 18));
+  ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = Math.max(2, 5 / (pin.depth / 14 + 1)); ctx.beginPath(); ctx.moveTo(pin.x, pin.y); ctx.lineTo(pin.x, pin.y - flagHeight); ctx.stroke();
+  ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x, pin.y - flagHeight); ctx.lineTo(pin.x + flagHeight * .62, pin.y - flagHeight * .82); ctx.lineTo(pin.x, pin.y - flagHeight * .64); ctx.closePath(); ctx.fill();
+  if (!state.animating) {
+    const plan = shotPlan(), ball = courseLevelProject(state.ball, view), target = courseLevelProject(plan.stop, view);
+    ctx.setLineDash([8, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(target.x, target.y); ctx.stroke(); ctx.setLineDash([]);
+  }
+  const ball = courseLevelProject(state.ball, view, state.flightHeight);
+  const ballRadius = Math.max(4, 12 - ball.depth / 24);
+  ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
+  if (state.flightHeight > 0) { ctx.fillStyle = '#092e2266'; ctx.beginPath(); ctx.ellipse(ball.x, courseLevelProject(state.ball, view).y + 4, ballRadius * 1.2, ballRadius * .34, 0, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = '#efffe2'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText(state.animating ? 'BALL FLIGHT' : 'PLAYER VIEW', 22, 34);
 }
 
 function drawPuttingReadView() {
@@ -548,7 +616,7 @@ function hit() {
   const target = plan.stop;
   const isPutt = intendedPlan.club === 'putter' && intendedPlan.lie === 'グリーン';
   if (isPutt) { startPutt(plan); return; }
-  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
+  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.flightHeight = 0; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
   const side = { x: plan.direction.y, y: -plan.direction.x };
   // 打ち出しはフェースの向きへ、横回転の影響は飛行の後半ほど大きくする。
   const launchPoint = { x: start.x + plan.direction.x * plan.range * .45 + side.x * plan.curve * .06, y: start.y + plan.direction.y * plan.range * .45 + side.y * plan.curve * .06 };
@@ -556,7 +624,8 @@ function hit() {
   function frame(now) {
     const t = Math.min(1, (now - started) / 850); const ease = 1 - Math.pow(1 - t, 3);
     const inv = 1 - ease;
-    state.ball = { x: inv * inv * start.x + 2 * inv * ease * launchPoint.x + ease * ease * target.x, y: inv * inv * start.y + 2 * inv * ease * launchPoint.y + ease * ease * target.y - Math.sin(t * Math.PI) * 8 };
+    state.ball = { x: inv * inv * start.x + 2 * inv * ease * launchPoint.x + ease * ease * target.x, y: inv * inv * start.y + 2 * inv * ease * launchPoint.y + ease * ease * target.y };
+    state.flightHeight = Math.sin(t * Math.PI) * Math.min(32, plan.range * .17);
     drawCourse();
     if (t < 1) requestAnimationFrame(frame); else finishShot(target, impact);
   }
@@ -575,6 +644,7 @@ function startPutt(plan) {
   let elapsed = 0;
   let lipped = false;
   state.cameraAnchor = { ...start };
+  state.flightHeight = 0;
   state.puttRolling = true;
   state.puttTrail = [{ ...start }];
   state.puttResult = null;
@@ -621,6 +691,7 @@ function startPutt(plan) {
 function finishPutt(result) {
   state.ball = { ...result.position };
   state.cameraAnchor = null;
+  state.flightHeight = 0;
   state.puttRolling = false;
   state.puttTrail = [];
   state.animating = false;
@@ -643,6 +714,7 @@ function finishPutt(result) {
 
 function finishShot(target, impact = { launchError: 0, spinAxis: 0 }) {
   state.ball = target;
+  state.flightHeight = 0;
   // 着地後はアンカーを外す。次の描画で停止地点が画面下に来る。
   state.cameraAnchor = null;
   state.puttRolling = false;
