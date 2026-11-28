@@ -5,7 +5,7 @@ const ui = {
   aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'), treeClearance: document.querySelector('#treeClearance'), treeClearanceLabel: document.querySelector('#treeClearanceLabel'), trajectory: document.querySelector('#trajectory'), trajectoryPanel: document.querySelector('#trajectoryPanel'), trajectorySummary: document.querySelector('#trajectorySummary'),
   hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'), roundMode: document.querySelector('#roundMode'), practiceHole: document.querySelector('#practiceHole'), practiceHoleLabel: document.querySelector('#practiceHoleLabel'), startRound: document.querySelector('#startRound'), roundInfo: document.querySelector('#roundInfo'),
-  playScreen: document.querySelector('#playScreen'), prepScreen: document.querySelector('#prepScreen'), settingsScreen: document.querySelector('#settingsScreen'), openPrep: document.querySelector('#openPrep'), openSettings: document.querySelector('#openSettings'), closePrep: document.querySelector('#closePrep'), prepDone: document.querySelector('#prepDone'), closeSettings: document.querySelector('#closeSettings'), readyClub: document.querySelector('#readyClub'), readyDistance: document.querySelector('#readyDistance'),
+  playScreen: document.querySelector('#playScreen'), settingsScreen: document.querySelector('#settingsScreen'), openSettings: document.querySelector('#openSettings'), closeSettings: document.querySelector('#closeSettings'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
   studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), undulation: document.querySelector('#undulation'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
@@ -65,7 +65,6 @@ function yards(meters) { return Math.max(0, Math.round(meters * 1.094)); }
 function onGreen(p = state.ball) { return dist(p, world.green) < world.green.r; }
 function showScreen(name) {
   ui.playScreen.hidden = name !== 'play';
-  ui.prepScreen.hidden = name !== 'prep';
   ui.settingsScreen.hidden = name !== 'settings';
   document.body.dataset.screen = name;
   window.scrollTo(0, 0);
@@ -476,8 +475,6 @@ function updateUI() {
     const current = base * power * gripFactor * lieMultiplier(lieFor(), ui.club.value);
     ui.clubDistance.textContent = `100% ${yards(base)}yd · 現在 ${yards(current)}yd · 最高点 ${flightApex(selectedPlan).toFixed(1)}m`;
   }
-  ui.readyClub.textContent = ui.club.options[ui.club.selectedIndex].text;
-  ui.readyDistance.textContent = ui.clubDistance.textContent;
   const forwardTrees = activeTrees().filter(tree => {
     const view = cameraView();
     return (tree.x - state.ball.x) * view.forward.x + (tree.y - state.ball.y) * view.forward.y > 0;
@@ -1064,9 +1061,8 @@ ui.headSpeed.addEventListener('input', () => { state.headSpeed = Number(ui.headS
 ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', advanceHole);
 ui.reset.addEventListener('click', () => { reset(); showScreen('play'); });
 ui.newWind.addEventListener('click', () => { newWind(); showScreen('play'); });
-ui.openPrep.addEventListener('click', () => showScreen('prep'));
 ui.openSettings.addEventListener('click', () => showScreen('settings'));
-[ui.closePrep, ui.prepDone, ui.closeSettings].forEach(button => button.addEventListener('click', () => showScreen('play')));
+ui.closeSettings.addEventListener('click', () => showScreen('play'));
 ui.roundMode.addEventListener('change', updateRoundModeControls);
 ui.startRound.addEventListener('click', () => { startSelectedRound(); showScreen('play'); });
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });

@@ -8,11 +8,12 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
+html, body { width: 100%; max-width: 100%; overflow-x: hidden; }
 body { margin: 0; min-width: 320px; background: radial-gradient(circle at 55% -20%, #1c5f48, #06271f 55%); }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 
-.game-shell { width: min(1120px, 100%); min-height: 100dvh; margin: 0 auto; padding: max(1rem, env(safe-area-inset-top)) clamp(1rem, 3vw, 2rem) max(1rem, env(safe-area-inset-bottom)); }
+.game-shell { width: 100%; max-width: 1120px; min-height: 100dvh; margin: 0 auto; padding: max(1rem, env(safe-area-inset-top)) clamp(1rem, 3vw, 2rem) max(1rem, env(safe-area-inset-bottom)); }
 .topbar, .statusbar, .control-deck { display: flex; align-items: center; }
 .topbar { justify-content: space-between; gap: .5rem; margin-bottom: 1rem; }
 .topbar > div:first-child { min-width: 0; }
@@ -24,7 +25,7 @@ h2 { font-size: 1.5rem; }
 .hole-card { display: grid; gap: .2rem; min-width: 5.25rem; padding: .5rem .55rem; border: 1px solid #82bc7e66; border-radius: 1rem; background: #0b4337; text-align: center; }
 .hole-card span, .statusbar span { color: #b8d8c1; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
 
-.statusbar { justify-content: space-between; gap: .75rem; padding: .75rem 1rem; border: 1px solid #7ba97a55; border-radius: 1rem 1rem 0 0; background: #07382d; }
+.statusbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: space-between; gap: .75rem; padding: .75rem 1rem; border: 1px solid #7ba97a55; border-radius: 1rem 1rem 0 0; background: #07382d; }
 .statusbar div { flex: 1 1 0; min-width: 0; display: grid; gap: .15rem; }
 .statusbar strong { font-size: clamp(.9rem, 2.5vw, 1.2rem); white-space: nowrap; }
 
@@ -39,28 +40,39 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .height-high { grid-column: 1; grid-row: 1; }
 .height-low { grid-column: 1; grid-row: 2; }
 .course-view-height input { grid-column: 2; grid-row: 1 / span 2; width: 1.2rem; height: 7rem; margin: 0; accent-color: #c0ef72; writing-mode: vertical-lr; direction: rtl; appearance: slider-vertical; -webkit-appearance: slider-vertical; }
+.course-shot-controls { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.course-shot-controls :is(select, input, button) { pointer-events: auto; }
+.course-top-controls { position: absolute; top: .35rem; left: .4rem; display: grid; grid-template-columns: minmax(6.6rem, 1fr) minmax(5.7rem, .85fr); gap: .2rem .35rem; width: min(17.5rem, calc(100% - 1rem)); padding: .3rem; border: 1px solid #83b87a77; border-radius: .55rem; background: #052f26d9; }
+.course-top-controls label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .25rem; color: #eaffd7; font-size: .57rem; font-weight: 800; }
+.course-top-controls select { min-width: 0; padding: .28rem 1.35rem .28rem .38rem; font-size: .7rem; background-position: calc(100% - .62rem) .66rem, calc(100% - .42rem) .66rem; }
+.course-top-controls .club-distance { grid-column: 1 / -1; color: #d8f7b0; font-size: .58rem; }
+.course-top-controls .tree-label { color: #ffd98a; font-size: .58rem; }
+.course-top-controls .tree-clearance { grid-column: 2; color: #ffd98a; font-size: .58rem; }
+.course-side-controls { position: absolute; top: 4.05rem; bottom: 3.4rem; left: .25rem; display: flex; align-items: center; gap: .1rem; }
+.course-vertical-control { display: grid; grid-template-columns: auto 1.15rem; grid-template-rows: auto auto 1fr; align-items: center; justify-items: center; gap: .08rem; padding: .22rem .1rem; border: 1px solid #83b87a77; border-radius: .5rem; background: #052f26d9; color: #eaffd7; font-size: .52rem; font-weight: 800; }
+.course-vertical-control output { color: #d8f7b0; font-size: .48rem; }
+.course-vertical-control input { grid-column: 2; grid-row: 1 / span 3; width: 1.15rem; height: 5.1rem; margin: 0; writing-mode: vertical-lr; direction: rtl; appearance: slider-vertical; -webkit-appearance: slider-vertical; }
+.course-vertical-control span, .course-vertical-control output { grid-column: 1; }
+.course-aim-control { position: absolute; right: 5.5rem; bottom: .32rem; left: .45rem; display: grid; gap: .1rem; padding: .2rem .35rem; border: 1px solid #83b87a77; border-radius: .5rem; background: #052f26d9; color: #eaffd7; font-size: .58rem; font-weight: 800; }
+.course-aim-control output { color: #d8f7b0; }
+.course-aim-control input { height: 1rem; }
+.course-hit { position: absolute; right: .45rem; bottom: .35rem; width: 4.75rem; min-height: 2.6rem; padding: .2rem; border-radius: .65rem; font-size: .82rem; grid-column: auto; }
 .caddie-row { display: flex; align-items: baseline; gap: .65rem; min-height: 2.8rem; margin: 0; padding: .65rem 1rem; border-inline: 1px solid #7ba97a55; background: #052f26; color: #eaf8df; font-size: .88rem; line-height: 1.45; }
 .caddie-label { flex: 0 0 auto; border-radius: 999px; background: #bddf81; color: #153e24; padding: .15rem .45rem; font-size: .67rem; font-weight: 900; letter-spacing: .08em; }
 
-/* モバイルでは「見る・打つ」「準備」「設定」を別画面にして、コースと実行を離さない。 */
+/* コース上で操作を完結し、ラウンド設定だけを別画面にする。 */
 .mobile-screen { border: 1px solid #7ba97a55; background: #07382d; }
 .play-screen { border-top: 0; border-radius: 0 0 1rem 1rem; overflow: hidden; }
-.play-decision { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6.6rem, .8fr); gap: .45rem; padding: .65rem .7rem .75rem; background: #07382d; }
-.ready-summary { display: grid; align-content: center; gap: .18rem; min-width: 0; color: #d8f7b0; }
-.ready-summary span { color: #fff; font-size: 1rem; font-weight: 900; }
-.ready-summary output { overflow: hidden; color: #d8f7b0; font-size: .68rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.play-decision .hit-button { grid-column: 2; grid-row: 1 / span 2; min-height: 4.25rem; }
-.play-decision .next-hole { grid-column: 1 / -1; grid-row: auto; }
-.prep-screen, .settings-screen { display: grid; gap: .85rem; margin-top: 0; padding: .9rem; border-radius: 0 0 1rem 1rem; }
+.play-decision { display: flex; justify-content: flex-end; gap: .45rem; padding: .45rem .7rem .65rem; background: #07382d; }
+.play-decision .next-hole { flex: 1; }
+.settings-screen { display: grid; gap: .85rem; margin-top: 0; padding: .9rem; border-radius: 0 0 1rem 1rem; }
 .screen-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .screen-heading h2 { font-size: 1.35rem; }
 .screen-heading .eyebrow { font-size: .62rem; }
-.prep-screen .shot-controls { width: min(34rem, 100%); margin-inline: auto; }
-.prep-done { width: min(34rem, 100%); margin-inline: auto; }
 .settings-screen .reading-controls { width: min(34rem, 100%); margin-inline: auto; }
 .settings-screen .reading-controls > label:not(.toggle):not(.view-height) { display: grid; grid-template-columns: auto minmax(5rem, 1fr); align-items: center; gap: .55rem; color: #cde9c7; font-size: .8rem; }
 .settings-screen .reading-controls > input { accent-color: #c0ef72; }
-body[data-screen="settings"] .topbar, body[data-screen="settings"] .statusbar, body[data-screen="settings"] .course-stage { display: none; }
+body[data-screen="settings"] .topbar, body[data-screen="settings"] .statusbar, body[data-screen="settings"] .course-stage, body[data-screen="settings"] .course-trajectory { display: none; }
 
 /* グリーン上はプレイ情報を残しつつ、クラブハウス的なヘッダーを外して読みに集中させる。 */
 body.putting-mode .game-shell { padding-top: 0; }
@@ -84,6 +96,10 @@ input[type="range"] { accent-color: #c0ef72; width: 100%; }
 .hit-button { grid-column: 1 / -1; min-height: 3.2rem; border: 0; border-radius: .85rem; background: #c3f36f; color: #10351d; font-size: 1.15rem; font-weight: 900; box-shadow: 0 .25rem 0 #7caa42; }
 .next-hole { grid-column: 1 / -1; background: #245f4a; }
 .hit-button:active { transform: translateY(.18rem); box-shadow: 0 .07rem 0 #7caa42; }
+.course-shot-controls .course-hit { grid-column: auto; font-size: .82rem; }
+.course-view-height input[type="range"], .course-vertical-control input[type="range"] { width: 1.2rem; }
+.course-vertical-control input[type="range"] { width: 1.15rem; }
+.course-view-height output, .course-vertical-control output, .course-aim-control output { float: none; }
 .minor-button, .studio-button, .apply-button, .close-button { border: 1px solid #88be7c; border-radius: .55rem; background: #0a5140; color: #f4fff1; padding: .45rem .6rem; font-size: .82rem; font-weight: 700; }
 .reading-controls { flex: .85; align-content: center; }
 .reading-controls p { max-width: 18rem; margin: .2rem 0 0; color: #b8d8c1; font-size: .74rem; line-height: 1.45; }
@@ -92,6 +108,7 @@ input[type="range"] { accent-color: #c0ef72; width: 100%; }
 .round-settings #startRound { grid-column: 1 / -1; }
 .round-info { color: #d8f7b0; font-size: .72rem; font-weight: 700; }
 .trajectory-panel { display: grid; gap: .3rem; margin-top: .35rem; padding: .45rem; border: 1px solid #83b87a66; border-radius: .55rem; background: #062f26; }
+.course-trajectory { margin-top: .45rem; }
 .trajectory-panel > div { display: flex; justify-content: space-between; gap: .5rem; color: #e9ffd7; font-size: .72rem; }
 .trajectory-panel > div span { color: #d8f7b0; font-variant-numeric: tabular-nums; }
 .trajectory-panel canvas { width: 100%; height: 6.5rem; border-radius: .35rem; background: #0b402f; }
@@ -117,28 +134,39 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
   .statusbar span { font-size: .59rem; }
   .statusbar strong { font-size: .79rem; }
   .caddie-row { min-height: 2.6rem; padding: .55rem .7rem; font-size: .76rem; }
-  .play-decision { grid-template-columns: minmax(0, 1fr) minmax(6.6rem, .8fr); padding: .55rem .65rem .65rem; }
-  .play-decision .hit-button { min-height: 3.85rem; font-size: 1rem; }
-  .prep-screen, .settings-screen { padding: .75rem; }
-  /* 準備中もコースを見失わない。操作は下から開くシートに収め、狙いの変化を上のコース表示へ即時反映する。 */
-  body[data-screen="prep"] .topbar { display: none; }
-  body[data-screen="prep"] .course-stage { height: 48dvh; min-height: 15rem; aspect-ratio: auto; }
-  body[data-screen="prep"] .prep-screen {
-    position: fixed;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 10;
-    max-height: 46dvh;
-    overflow-y: auto;
-    padding-bottom: max(.75rem, env(safe-area-inset-bottom));
-    border-radius: 1rem 1rem 0 0;
-    box-shadow: 0 -1rem 2.5rem #001a1499;
-    overscroll-behavior: contain;
-  }
-  .course-view-height { right: .35rem; bottom: .45rem; }
-  .course-view-height input { height: 6.1rem; }
-  .green-key { font-size: .61rem; }
+  .play-decision { padding: .4rem .65rem .55rem; }
+  .settings-screen { padding: .75rem; }
+  .course-top-controls { top: .25rem; left: .25rem; width: min(17rem, calc(100% - .5rem)); }
+  .course-side-controls { top: 3.85rem; left: .15rem; }
+  .course-vertical-control input { height: 4.6rem; }
+  .course-view-height { right: .25rem; bottom: 3.35rem; }
+  .course-view-height input { height: 5.2rem; }
+  .green-key { top: 3.45rem; right: .3rem; font-size: .61rem; }
 }
 
 @media (max-width: 420px) { .hole-card { min-width: auto; } .topbar { align-items: flex-start; } }
+
+/* Motorola M13 相当（物理解像度 720 × 1600、CSS 上は概ね 360 × 800）の縦持ち。 */
+@media (max-width: 390px) and (min-height: 650px) {
+  .game-shell { padding: max(.5rem, env(safe-area-inset-top)) .5rem max(.5rem, env(safe-area-inset-bottom)); }
+  .topbar { margin-bottom: .4rem; }
+  .eyebrow { margin-bottom: .12rem; font-size: .6rem; }
+  h1 { font-size: 1.55rem; }
+  .course-name { margin-top: .2rem; font-size: .68rem; }
+  .hole-card { gap: .1rem; padding: .38rem .45rem; font-size: .82rem; }
+  .statusbar { padding: .48rem .55rem; }
+  .course-stage { min-height: 13.75rem; }
+  .course-top-controls { width: min(16.3rem, calc(100% - .5rem)); }
+  .course-top-controls select { font-size: .66rem; }
+  .course-side-controls { top: 3.65rem; bottom: 3.15rem; }
+  .course-vertical-control input { height: 4.15rem; }
+  .course-view-height { bottom: 3.1rem; }
+  .course-view-height input { height: 4.65rem; }
+  .course-aim-control { right: 5.2rem; bottom: .22rem; left: .3rem; }
+  .course-hit { right: .3rem; bottom: .25rem; width: 4.45rem; min-height: 2.4rem; }
+  .course-trajectory { gap: .18rem; margin-top: .3rem; padding: .32rem; }
+  .course-trajectory canvas { height: 4.7rem; }
+  .course-trajectory p { display: none; }
+  .caddie-row { min-height: 2.35rem; padding: .42rem .55rem; font-size: .7rem; }
+  .play-decision { padding: .3rem .5rem .4rem; }
+}
