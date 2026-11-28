@@ -21,10 +21,30 @@ const state = {
   courseTitle: '福岡・丘陵モデルコース',
 };
 
-function map(x, y) { return { x: canvas.width / 2 + x * 8.1, y: canvas.height - 42 - y * 3.25 }; }
 function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function yards(meters) { return Math.max(0, Math.round(meters * 1.094)); }
 function onGreen(p = state.ball) { return dist(p, world.green) < world.green.r; }
+
+// カメラは常にボールを画面下に置き、ピンを画面の正面に置く。
+// ピンを越えた場合も forward が反転するため、プレイヤーは自然に振り返れる。
+function cameraView() {
+  const dx = world.pin.x - state.ball.x;
+  const dy = world.pin.y - state.ball.y;
+  const remaining = Math.max(.01, Math.hypot(dx, dy));
+  const forward = { x: dx / remaining, y: dy / remaining };
+  const right = { x: forward.y, y: -forward.x };
+  const scale = remaining > 125 ? 2.8 : remaining > 55 ? 2.8 + (125 - remaining) * .029 : 4.83 + (55 - remaining) * .072;
+  return { forward, right, scale };
+}
+function project(point, view = cameraView()) {
+  const dx = point.x - state.ball.x;
+  const dy = point.y - state.ball.y;
+  return {
+    x: canvas.width / 2 + (dx * view.right.x + dy * view.right.y) * view.scale,
+    y: canvas.height - 42 - (dx * view.forward.x + dy * view.forward.y) * view.scale,
+  };
+}
+function map(x, y) { return project({ x, y }); }
 
 function lieFor(p = state.ball) {
   if (onGreen(p)) return 'グリーン';
@@ -50,7 +70,11 @@ function updateUI() {
   ui.strokes.textContent = state.strokes;
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
   ui.powerValue.textContent = `${ui.power.value}%`;
-  ui.greenKey.hidden = !state.readGreen;
+  ui.greenKey.hidden = !state.readGreen || dist(state.ball, world.green) >= 70;
+  const aimLimit = onGreen() ? 80 : 45;
+  ui.aim.min = -aimLimit;
+  ui.aim.max = aimLimit;
+  ui.aim.value = Math.max(-aimLimit, Math.min(aimLimit, Number(ui.aim.value)));
   ui.slopeXValue.textContent = state.slopeX === 0 ? '水平' : `${state.slopeX > 0 ? '右へ' : '左へ'} ${Math.abs(state.slopeX)}`;
   ui.slopeYValue.textContent = state.slopeY === 0 ? '水平' : `${state.slopeY > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.slopeY)}`;
   ui.greenSpeedValue.textContent = ['遅い', '標準', '速い'][state.greenSpeed - 1];
@@ -60,6 +84,7 @@ function updateUI() {
 
 function drawCourse() {
   const W = canvas.width, H = canvas.height;
+  const view = cameraView();
   ctx.clearRect(0, 0, W, H);
   const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#105438'); bg.addColorStop(1, '#0b3726'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   // Rough stripes
@@ -74,35 +99,37 @@ function drawCourse() {
   // Bunker
   const bunker = map(-22, 152); ctx.fillStyle = '#d8c482'; ctx.beginPath(); ctx.ellipse(bunker.x, bunker.y, 63, 24, -.2, 0, Math.PI * 2); ctx.fill();
   // Green
-  const g = map(world.green.x, world.green.y); const rx = world.green.r * 8.1, ry = world.green.r * 3.25;
+  const g = project(world.green, view); const rx = world.green.r * view.scale, ry = world.green.r * view.scale * .52;
   ctx.beginPath(); ctx.ellipse(g.x,g.y,rx,ry,0,0,Math.PI*2); ctx.fillStyle = '#7bbf65'; ctx.fill(); ctx.strokeStyle = '#d6f19d'; ctx.lineWidth = 3; ctx.stroke();
-  if (state.readGreen) drawGreenGrid(g, rx, ry);
+  if (state.readGreen && dist(state.ball, world.green) < 70) drawGreenGrid(g, rx, ry, view);
   // Pin
   const pin = map(world.pin.x, world.pin.y); ctx.strokeStyle = '#fff8d8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(pin.x,pin.y); ctx.lineTo(pin.x,pin.y-48); ctx.stroke(); ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x,pin.y-48); ctx.lineTo(pin.x+32,pin.y-39); ctx.lineTo(pin.x,pin.y-29); ctx.closePath(); ctx.fill();
   // Tee marker
   const tee = map(0, 9); ctx.fillStyle = '#fff1c6'; ctx.beginPath(); ctx.arc(tee.x-11,tee.y,6,0,Math.PI*2); ctx.arc(tee.x+11,tee.y,6,0,Math.PI*2); ctx.fill();
   // Aiming line
-  if (!state.animating) { const a = Number(ui.aim.value) * Math.PI / 180; const p = Number(ui.power.value) / 100 * clubs[ui.club.value] * .9; const end = { x: state.ball.x + Math.sin(a) * p, y: state.ball.y + Math.cos(a) * p }; const s = map(state.ball.x, state.ball.y), e = map(end.x, end.y); ctx.setLineDash([9, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.lineTo(e.x,e.y); ctx.stroke(); ctx.setLineDash([]); }
+  if (!state.animating) { const a = Number(ui.aim.value) * Math.PI / 180; const p = Number(ui.power.value) / 100 * clubs[ui.club.value] * .9; const end = { x: state.ball.x + view.forward.x * Math.cos(a) * p + view.right.x * Math.sin(a) * p, y: state.ball.y + view.forward.y * Math.cos(a) * p + view.right.y * Math.sin(a) * p }; const s = project(state.ball, view), e = project(end, view); ctx.setLineDash([9, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.lineTo(e.x,e.y); ctx.stroke(); ctx.setLineDash([]); }
   // Ball
-  const ball = map(state.ball.x, state.ball.y); ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
-  drawLabels();
+  const ball = project(state.ball, view); ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
+  drawLabels(view);
 }
 
-function drawGreenGrid(g, rx, ry) {
+function drawGreenGrid(g, rx, ry, view) {
+  const slopeX = state.slopeX * view.right.x + state.slopeY * view.right.y;
+  const slopeY = state.slopeX * view.forward.x + state.slopeY * view.forward.y;
   ctx.save(); ctx.beginPath(); ctx.ellipse(g.x,g.y,rx,ry,0,0,Math.PI*2); ctx.clip();
   ctx.strokeStyle = '#ecffd1b5'; ctx.lineWidth = 1.5;
   for (let i = -3; i <= 3; i++) {
     ctx.beginPath();
-    for (let x = -rx; x <= rx; x += 8) { const wave = Math.sin((x / rx + i) * 2.7) * state.slopeX * 2 + state.slopeY * x / 14; const y = i * ry / 3 + wave; x === -rx ? ctx.moveTo(g.x+x,g.y+y) : ctx.lineTo(g.x+x,g.y+y); } ctx.stroke();
+    for (let x = -rx; x <= rx; x += 8) { const wave = Math.sin((x / rx + i) * 2.7) * slopeX * 2 + slopeY * x / 14; const y = i * ry / 3 + wave; x === -rx ? ctx.moveTo(g.x+x,g.y+y) : ctx.lineTo(g.x+x,g.y+y); } ctx.stroke();
     ctx.beginPath();
-    for (let y = -ry; y <= ry; y += 7) { const wave = Math.sin((y / ry + i) * 2.3) * state.slopeY * 2 + state.slopeX * y / 9; const x = i * rx / 3 + wave; y === -ry ? ctx.moveTo(g.x+x,g.y+y) : ctx.lineTo(g.x+x,g.y+y); } ctx.stroke();
+    for (let y = -ry; y <= ry; y += 7) { const wave = Math.sin((y / ry + i) * 2.3) * slopeY * 2 + slopeX * y / 9; const x = i * rx / 3 + wave; y === -ry ? ctx.moveTo(g.x+x,g.y+y) : ctx.lineTo(g.x+x,g.y+y); } ctx.stroke();
   }
-  const arrowX = g.x - rx * .35, arrowY = g.y + ry * .4; ctx.strokeStyle = '#fffbd5'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(arrowX,arrowY); ctx.lineTo(arrowX + state.slopeX * 4, arrowY - state.slopeY * 4); ctx.stroke(); ctx.fillStyle = '#fffbd5'; ctx.beginPath(); ctx.arc(arrowX + state.slopeX * 4, arrowY - state.slopeY * 4, 3, 0, Math.PI*2); ctx.fill(); ctx.restore();
+  const arrowX = g.x - rx * .35, arrowY = g.y + ry * .4; ctx.strokeStyle = '#fffbd5'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(arrowX,arrowY); ctx.lineTo(arrowX + slopeX * 4, arrowY - slopeY * 4); ctx.stroke(); ctx.fillStyle = '#fffbd5'; ctx.beginPath(); ctx.arc(arrowX + slopeX * 4, arrowY - slopeY * 4, 3, 0, Math.PI*2); ctx.fill(); ctx.restore();
 }
 
-function drawLabels() {
+function drawLabels(view) {
   ctx.fillStyle = '#d9f3cf'; ctx.font = '700 18px ui-rounded, sans-serif';
-  const tee = map(0, 2), green = map(0, 188); ctx.fillText('TEE', tee.x - 20, tee.y); ctx.fillText('GREEN', green.x - 35, green.y);
+  const tee = project({x:0,y:2}, view), green = project({x:0,y:188}, view); ctx.fillText('TEE', tee.x - 20, tee.y); ctx.fillText('GREEN', green.x - 35, green.y);
 }
 
 function hit() {
@@ -110,12 +137,13 @@ function hit() {
   const lie = lieFor();
   if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
   const angle = Number(ui.aim.value) * Math.PI / 180;
+  const view = cameraView();
   const power = Number(ui.power.value) / 100;
   let range = clubs[ui.club.value] * power;
   if (lie === 'ラフ') range *= .78;
   if (lie === 'バンカー') range *= .48;
   if (lie === 'グリーン' && ui.club.value !== 'putter') range *= .5;
-  const target = { x: state.ball.x + Math.sin(angle) * range + state.wind.x * .85, y: state.ball.y + Math.cos(angle) * range + state.wind.y * .55 };
+  const target = { x: state.ball.x + view.forward.x * Math.cos(angle) * range + view.right.x * Math.sin(angle) * range + state.wind.x * .85, y: state.ball.y + view.forward.y * Math.cos(angle) * range + view.right.y * Math.sin(angle) * range + state.wind.y * .55 };
   const start = { ...state.ball }; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
   const started = performance.now();
   function frame(now) {
