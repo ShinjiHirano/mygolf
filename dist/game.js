@@ -342,18 +342,26 @@ function drawTrajectoryProfile(plan) {
   panel.hidden = false;
   const canvas = ui.trajectory, profileCtx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height, start = state.ball, direction = plan.direction;
+  const pinDelta = { x: world.pin.x - start.x, y: world.pin.y - start.y };
+  // 断面図は狙い線上の図なので、ピンは狙い線への投影位置に描く。
+  // 横に外している場合も、到達距離との比較は分かるようにする。
+  const pinDistance = pinDelta.x * direction.x + pinDelta.y * direction.y;
+  const pinLateral = pinDelta.x * direction.y - pinDelta.y * direction.x;
+  const pinInFront = pinDistance >= 0;
   const treeProfiles = activeTrees().map(tree => {
     const dx = tree.x - start.x, dy = tree.y - start.y;
     return { tree, distance: dx * direction.x + dy * direction.y, lateral: dx * direction.y - dy * direction.x };
   }).filter(({ tree, distance, lateral }) => distance > 0 && distance <= Math.max(35, plan.range * 1.2) && Math.abs(lateral) <= tree.canopyRadius + 1.5);
-  const maxDistance = Math.min(240, Math.max(35, plan.range * 1.12, ...treeProfiles.map(({ distance }) => distance + 7)));
+  // ショットの想定距離よりピンが遠い場合も、ピンが図から消えないよう表示範囲に含める。
+  const maxDistance = Math.max(35, plan.range * 1.12, pinInFront ? pinDistance * 1.06 : 0, ...treeProfiles.map(({ distance }) => distance + 7));
   const baseHeight = fairwayHeight(start);
   const groundAt = distance => fairwayHeight({ x: start.x + direction.x * distance, y: start.y + direction.y * distance }) - baseHeight;
   const groundSamples = Array.from({ length: 81 }, (_, index) => ({ distance: maxDistance * index / 80, height: groundAt(maxDistance * index / 80) }));
   const apex = flightApex(plan);
+  const pinGroundHeight = pinInFront ? groundAt(pinDistance) : 0;
   const treeTops = treeProfiles.map(({ tree }) => fairwayHeight(tree) - baseHeight + tree.canopyTop);
   const minHeight = Math.min(-2, ...groundSamples.map(sample => sample.height)) - 1;
-  const maxHeight = Math.max(4, apex, ...treeTops) + 1;
+  const maxHeight = Math.max(4, apex, pinInFront ? pinGroundHeight + 3.5 : 0, ...treeTops) + 1;
   const left = 28, right = 9, top = 8, bottom = 18;
   const xAt = distance => left + distance / maxDistance * (W - left - right);
   const yAt = height => H - bottom - (height - minHeight) / (maxHeight - minHeight) * (H - top - bottom);
@@ -369,6 +377,12 @@ function drawTrajectoryProfile(plan) {
   profileCtx.strokeStyle = '#98d47e'; profileCtx.lineWidth = 2; profileCtx.beginPath();
   groundSamples.forEach((sample, index) => { const x = xAt(sample.distance), y = yAt(sample.height); index ? profileCtx.lineTo(x, y) : profileCtx.moveTo(x, y); });
   profileCtx.stroke();
+  if (pinInFront) {
+    const pinX = xAt(pinDistance), pinGroundY = yAt(pinGroundHeight), pinTopY = yAt(pinGroundHeight + 3.2);
+    profileCtx.strokeStyle = '#f4f1d2'; profileCtx.lineWidth = 1.5; profileCtx.beginPath(); profileCtx.moveTo(pinX, pinGroundY); profileCtx.lineTo(pinX, pinTopY); profileCtx.stroke();
+    profileCtx.fillStyle = '#ef6461'; profileCtx.beginPath(); profileCtx.moveTo(pinX, pinTopY); profileCtx.lineTo(pinX + 10, pinTopY + 3.5); profileCtx.lineTo(pinX, pinTopY + 7); profileCtx.closePath(); profileCtx.fill();
+    profileCtx.fillStyle = '#fff4c3'; profileCtx.font = '9px ui-rounded, sans-serif'; profileCtx.fillText('PIN', Math.min(pinX + 3, W - 20), Math.max(9, pinTopY - 3));
+  }
   treeProfiles.forEach(({ tree, distance }) => {
     const groundHeight = fairwayHeight(tree) - baseHeight, x = xAt(distance);
     const trunkTop = yAt(groundHeight + tree.trunkHeight), groundY = yAt(groundHeight);
@@ -391,7 +405,15 @@ function drawTrajectoryProfile(plan) {
   profileCtx.fillStyle = '#d8f7b0'; profileCtx.font = '10px ui-rounded, sans-serif';
   profileCtx.fillText(`最高 ${apex.toFixed(1)}m`, left + 3, 13);
   profileCtx.fillText(`${yards(maxDistance)}yd`, W - 39, H - 4);
-  ui.trajectorySummary.textContent = `最高 ${apex.toFixed(1)}m${treeProfiles.length ? ` ／ 木 ${treeProfiles.length}本` : ''}`;
+  const pinStatus = !pinInFront
+    ? 'ピンは後方'
+    : Math.abs(plan.range - pinDistance) <= 1.5
+      ? 'ピン距離'
+      : plan.range < pinDistance
+        ? `ピンまで ${yards(pinDistance - plan.range)}yd 届かず`
+        : `ピンを ${yards(plan.range - pinDistance)}yd 越える`;
+  const lateralStatus = pinInFront && Math.abs(pinLateral) > 2 ? ` ／ 横ずれ ${yards(Math.abs(pinLateral))}yd` : '';
+  ui.trajectorySummary.textContent = `${pinStatus}${lateralStatus} ／ 最高 ${apex.toFixed(1)}m${treeProfiles.length ? ` ／ 木 ${treeProfiles.length}本` : ''}`;
 }
 function loadHole(index, announce = true) {
   state.holeIndex = Math.max(0, Math.min(practiceHoles.length - 1, index));
