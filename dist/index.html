@@ -61,6 +61,14 @@
           </select>
           <label for="clubDistance">飛距離</label>
           <output id="clubDistance" class="club-distance">基準を計算中</output>
+          <label for="shotShape">球筋</label>
+          <select id="shotShape" class="shot-shape">
+            <option value="straight">ストレート</option>
+            <option value="draw">ドロー</option>
+            <option value="fade">フェード</option>
+            <option value="hook">インテンショナルフック</option>
+            <option value="slice">インテンショナルスライス</option>
+          </select>
           <label for="aim">狙い <output id="aimValue">0°</output></label>
           <input id="aim" type="range" min="-28" max="28" value="0" />
           <label for="power">パワー <output id="powerValue">72%</output></label>

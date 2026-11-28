@@ -2,7 +2,7 @@ const canvas = document.querySelector('#course');
 const ctx = canvas.getContext('2d');
 
 const ui = {
-  aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), club: document.querySelector('#club'),
+  aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), clubDistance: document.querySelector('#clubDistance'),
   hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
@@ -84,10 +84,10 @@ function lieMultiplier(lie, club) {
 }
 
 // 狙い線、弾道、停止地点で必ず同じ計算を使う。
-function shotPlan(angleError = 0) {
+function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
   const lie = lieFor();
   const club = ui.club.value;
-  const angle = (Number(ui.aim.value) + angleError) * Math.PI / 180;
+  const angle = (Number(ui.aim.value) + impact.launchError) * Math.PI / 180;
   const view = cameraView();
   const power = Number(ui.power.value) / 100;
   // 短く持つほど有効な回転半径とヘッドスピードを下げ、微妙な距離を作れる。
@@ -102,11 +102,15 @@ function shotPlan(angleError = 0) {
   const range = lie === 'グリーン' && club === 'putter'
     ? dist(state.ball, world.pin) * (power / .8) * gripFactor
     : normalRange;
+  // フェース向きと軌道との差（スピン軸）が大きいほど、飛行中に横へ曲がる。
+  const shapeFactor = club === 'putter' ? 0 : Math.max(.42, Math.min(.98, clubs[club] / 205));
+  const curve = range * impact.spinAxis / 65 * shapeFactor;
+  const side = { x: direction.y, y: -direction.x };
   // パターは地面を転がるため風の影響を受けない。短いアプローチも滞空時間が短く、影響を小さくする。
   const windFactor = club === 'putter' ? 0 : 1.45 * Math.pow(Math.min(range, 220) / 220, 1.35);
   const landing = {
-    x: state.ball.x + direction.x * range + state.wind.x * windFactor,
-    y: state.ball.y + direction.y * range + state.wind.y * windFactor,
+    x: state.ball.x + direction.x * range + side.x * curve + state.wind.x * windFactor,
+    y: state.ball.y + direction.y * range + side.y * curve + state.wind.y * windFactor,
   };
   const stop = { ...landing };
   if (onGreen(landing)) {
@@ -115,7 +119,7 @@ function shotPlan(angleError = 0) {
     stop.x += downhill.x * roll * 5.25;
     stop.y += downhill.y * roll * 5.25;
   }
-  return { lie, club, range, direction, landing, stop };
+  return { lie, club, range, direction, landing, stop, curve, impact };
 }
 
 function normalize(vector) {
@@ -131,7 +135,23 @@ function accuracyWindow() {
   const experienceFactor = 1 - Number(ui.experience.value) / 100 * .75;
   return (1.2 + 10 * powerPressure) * clubFactor * experienceFactor;
 }
-function launchError() { return (nextRandom() * 2 - 1) * accuracyWindow(); }
+const shotShapePresets = {
+  straight: { face: 0, path: 0 },
+  draw: { face: 2.5, path: 5.5 },
+  fade: { face: -2.5, path: -5.5 },
+  hook: { face: 5, path: 12 },
+  slice: { face: -5, path: -12 },
+};
+function impactForShot() {
+  const isPutt = ui.club.value === 'putter';
+  const preset = isPutt ? shotShapePresets.straight : shotShapePresets[ui.shotShape.value];
+  const spread = accuracyWindow();
+  // 共通誤差を持たせることで、フェースと軌道が完全に無関係にはならない。
+  const common = (nextRandom() * 2 - 1) * spread * .3;
+  const face = preset.face + common + (nextRandom() * 2 - 1) * spread * .55;
+  const path = preset.path + common + (nextRandom() * 2 - 1) * spread * .7;
+  return { shape: isPutt ? 'straight' : ui.shotShape.value, face, path, launchError: face * .75 + path * .25, spinAxis: isPutt ? 0 : face - path };
+}
 
 // 中央の傾斜に、マウンド（正）と受け（負）を重ねる簡易的な高さマップ。
 // 座標はグリーン中心からのメートル、height は相対的な高さの強さ。
@@ -259,6 +279,7 @@ function updateUI() {
   ui.nextHole.hidden = !state.cupIn;
   ui.nextHole.textContent = state.holeIndex >= practiceHoles.length - 1 ? '3ホールを最初から' : '次のホールへ';
   ui.hit.disabled = state.animating || state.cupIn;
+  ui.shotShape.disabled = ui.club.value === 'putter';
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}° · ブレ±${accuracyWindow().toFixed(1)}°`;
   ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · 平坦80%` : `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
@@ -522,20 +543,22 @@ function hit() {
   const lie = lieFor();
   if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
   const intendedPlan = shotPlan();
-  const error = launchError();
-  const plan = shotPlan(error);
+  const impact = impactForShot();
+  const plan = shotPlan(impact);
   const target = plan.stop;
   const isPutt = intendedPlan.club === 'putter' && intendedPlan.lie === 'グリーン';
   if (isPutt) { startPutt(plan); return; }
   const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
-  const launchPoint = { x: start.x + plan.direction.x * plan.range * .45, y: start.y + plan.direction.y * plan.range * .45 };
+  const side = { x: plan.direction.y, y: -plan.direction.x };
+  // 打ち出しはフェースの向きへ、横回転の影響は飛行の後半ほど大きくする。
+  const launchPoint = { x: start.x + plan.direction.x * plan.range * .45 + side.x * plan.curve * .06, y: start.y + plan.direction.y * plan.range * .45 + side.y * plan.curve * .06 };
   const started = performance.now();
   function frame(now) {
     const t = Math.min(1, (now - started) / 850); const ease = 1 - Math.pow(1 - t, 3);
     const inv = 1 - ease;
     state.ball = { x: inv * inv * start.x + 2 * inv * ease * launchPoint.x + ease * ease * target.x, y: inv * inv * start.y + 2 * inv * ease * launchPoint.y + ease * ease * target.y - Math.sin(t * Math.PI) * 8 };
     drawCourse();
-    if (t < 1) requestAnimationFrame(frame); else finishShot(target, error);
+    if (t < 1) requestAnimationFrame(frame); else finishShot(target, impact);
   }
   requestAnimationFrame(frame);
 }
@@ -618,7 +641,7 @@ function finishPutt(result) {
   drawCourse();
 }
 
-function finishShot(target, error = 0) {
+function finishShot(target, impact = { launchError: 0, spinAxis: 0 }) {
   state.ball = target;
   // 着地後はアンカーを外す。次の描画で停止地点が画面下に来る。
   state.cameraAnchor = null;
@@ -632,8 +655,9 @@ function finishShot(target, error = 0) {
   } else if (lieFor() === '池') setMessage('池のすぐ手前。次のショットは安全に。');
   else if (lieFor() === 'バンカー') setMessage('バンカーにつかまりました。ウェッジで脱出しましょう。');
   else {
-    const directionNote = Math.abs(error) < .15 ? '' : ` 打ち出しは${error > 0 ? '右' : '左'}へ ${Math.abs(error).toFixed(1)}° ブレました。`;
-    setMessage(`${lieFor()}です。風と残り距離を読んで次の一打へ。${directionNote}`);
+    const directionNote = Math.abs(impact.launchError) < .15 ? '' : ` 打ち出しは${impact.launchError > 0 ? '右' : '左'}へ ${Math.abs(impact.launchError).toFixed(1)}°。`;
+    const curveNote = Math.abs(impact.spinAxis) < .4 ? '' : ` ${impact.spinAxis < 0 ? 'ドロー' : 'フェード'}回転がかかりました。`;
+    setMessage(`${lieFor()}です。風と残り距離を読んで次の一打へ。${directionNote}${curveNote}`);
   }
   state.animating = false; ui.hit.disabled = false; updateUI(); drawCourse();
 }
@@ -673,7 +697,7 @@ function exportPack() {
   setMessage('コースパックをこの端末に保存しました。公開サイトへは送信されません。'); updateUI();
 }
 
-[ui.aim, ui.power, ui.grip, ui.club].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
+[ui.aim, ui.power, ui.grip, ui.club, ui.shotShape].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
 ui.experience.addEventListener('input', () => { state.experience = Number(ui.experience.value); updateUI(); drawCourse(); });
 ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', advanceHole); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
