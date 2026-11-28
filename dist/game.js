@@ -130,7 +130,8 @@ function updateUI() {
 
 function drawCourse() {
   if (state.puttRolling) { drawPuttView(); return; }
-  if (onGreen()) { drawPuttingReadView(); return; }
+  // グリーン上は停止中もボール後方からピンを見る。俯瞰図には戻さない。
+  if (onGreen()) { drawPuttView(); return; }
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
   ctx.clearRect(0, 0, W, H);
