@@ -40,8 +40,10 @@ function cameraView() {
   const origin = state.cameraAnchor ?? state.ball;
   const dx = world.pin.x - origin.x;
   const dy = world.pin.y - origin.y;
-  const remaining = Math.max(.01, Math.hypot(dx, dy));
-  const forward = { x: dx / remaining, y: dy / remaining };
+  const rawRemaining = Math.hypot(dx, dy);
+  const remaining = Math.max(.01, rawRemaining);
+  // カップイン直後は方向がゼロになるため、コースの前方を仮の視線にする。
+  const forward = rawRemaining < .01 ? { x: 0, y: 1 } : { x: dx / remaining, y: dy / remaining };
   const right = { x: forward.y, y: -forward.x };
   const scale = remaining > 125 ? 2.8 : remaining > 55 ? 2.8 + (125 - remaining) * .029 : 4.83 + (55 - remaining) * .072;
   return { forward, right, scale, origin };
@@ -122,11 +124,13 @@ function updateUI() {
   ui.slopeYValue.textContent = state.slopeY === 0 ? '水平' : `${state.slopeY > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.slopeY)}`;
   ui.greenSpeedValue.textContent = ['遅い', '標準', '速い'][state.greenSpeed - 1];
   ui.courseName.textContent = state.courseTitle;
+  document.body.classList.toggle('putting-mode', onGreen() && !state.animating);
   if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
 }
 
 function drawCourse() {
   if (state.puttRolling) { drawPuttView(); return; }
+  if (onGreen()) { drawPuttingReadView(); return; }
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
   ctx.clearRect(0, 0, W, H);
@@ -155,6 +159,34 @@ function drawCourse() {
   // Ball
   const ball = project(state.ball, view); ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
   drawLabels(view);
+}
+
+function drawPuttingReadView() {
+  const W = canvas.width, H = canvas.height;
+  const view = cameraView();
+  const remaining = Math.max(.01, dist(state.ball, world.pin));
+  const scale = Math.max(12, Math.min(45, H * .36 / Math.max(6, remaining)));
+  const ballScreen = { x: W / 2, y: H * .76 };
+  const puttProject = point => {
+    const dx = point.x - state.ball.x, dy = point.y - state.ball.y;
+    return {
+      x: ballScreen.x + (dx * view.right.x + dy * view.right.y) * scale,
+      y: ballScreen.y - (dx * view.forward.x + dy * view.forward.y) * scale,
+    };
+  };
+  ctx.clearRect(0, 0, W, H);
+  const fringe = ctx.createLinearGradient(0, 0, 0, H); fringe.addColorStop(0, '#236442'); fringe.addColorStop(1, '#0a432d'); ctx.fillStyle = fringe; ctx.fillRect(0, 0, W, H);
+  const center = { x: W / 2, y: H * .5 }, rx = W * .61, ry = H * .57;
+  ctx.beginPath(); ctx.ellipse(center.x, center.y, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = '#75bb61'; ctx.fill(); ctx.strokeStyle = '#d8f5a2'; ctx.lineWidth = 4; ctx.stroke();
+  drawGreenGrid(center, rx, ry, view);
+  // 予想停止地点までのラインも、実際のショット計算と同じ値を使う。
+  const plan = shotPlan(); const stop = puttProject(plan.stop);
+  ctx.setLineDash([9, 10]); ctx.strokeStyle = '#f5ffd2cc'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ballScreen.x, ballScreen.y); ctx.lineTo(stop.x, stop.y); ctx.stroke(); ctx.setLineDash([]);
+  const pin = puttProject(world.pin);
+  ctx.strokeStyle = '#fff9d6'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(pin.x, pin.y); ctx.lineTo(pin.x, pin.y - 54); ctx.stroke();
+  ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x, pin.y - 54); ctx.lineTo(pin.x + 34, pin.y - 44); ctx.lineTo(pin.x, pin.y - 34); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ballScreen.x, ballScreen.y, 10, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#163a29'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#eaffda'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText('GREEN READING', 22, 34);
 }
 
 // パットの最中だけは、グリーンに近い低い視点でボールの転がりを見せる。

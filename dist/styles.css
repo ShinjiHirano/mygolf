@@ -33,6 +33,11 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .caddie-row { display: flex; align-items: baseline; gap: .65rem; min-height: 2.8rem; margin: 0; padding: .65rem 1rem; border-inline: 1px solid #7ba97a55; background: #052f26; color: #eaf8df; font-size: .88rem; line-height: 1.45; }
 .caddie-label { flex: 0 0 auto; border-radius: 999px; background: #bddf81; color: #153e24; padding: .15rem .45rem; font-size: .67rem; font-weight: 900; letter-spacing: .08em; }
 
+/* グリーン上はプレイ情報を残しつつ、クラブハウス的なヘッダーを外して読みに集中させる。 */
+body.putting-mode .game-shell { padding-top: 0; }
+body.putting-mode .topbar { display: none; }
+body.putting-mode .course-stage { aspect-ratio: auto; height: min(62dvh, 44rem); min-height: 26rem; }
+
 .control-deck { gap: 1rem; align-items: stretch; padding: 1rem; border: 1px solid #7ba97a55; border-top: 0; border-radius: 0 0 1rem 1rem; background: #07382d; }
 .control-group { display: grid; gap: .35rem; }
 .shot-controls { flex: 1.2; grid-template-columns: auto minmax(5rem, 1fr); align-content: center; }
