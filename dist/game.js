@@ -191,9 +191,10 @@ function greenRead(view = cameraView()) {
 
 function puttingViewProfile() {
   return [
-    { name: '低い', ballY: .85, pinY: .43, horizon: .29, perspective: .16, relief: 1.7 },
+    // 地面すれすれでは、同じ高さのボールとカップは画面上で近づく。
+    { name: '低い', ballY: .81, pinY: .66, horizon: .54, perspective: .16, relief: 1.7 },
     { name: '標準', ballY: .81, pinY: .34, horizon: .12, perspective: .45, relief: 1 },
-    { name: '高い', ballY: .76, pinY: .27, horizon: .07, perspective: 1.12, relief: .55 },
+    { name: '高い', ballY: .81, pinY: .22, horizon: .06, perspective: 1.12, relief: .55 },
   ][state.viewHeight];
 }
 
