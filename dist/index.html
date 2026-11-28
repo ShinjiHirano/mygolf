@@ -37,9 +37,19 @@
         </div>
       </section>
 
-      <p class="caddie-row" role="status"><span class="caddie-label">キャディ</span><span id="message">フェアウェイ中央を狙ってみよう。</span></p>
+      <section id="playScreen" class="mobile-screen play-screen" aria-label="プレイ画面">
+        <p class="caddie-row" role="status"><span class="caddie-label">キャディ</span><span id="message">フェアウェイ中央を狙ってみよう。</span></p>
+        <div class="play-decision" aria-label="ショットの実行">
+          <div class="ready-summary"><span id="readyClub">7 Iron</span><output id="readyDistance">飛距離を計算中</output></div>
+          <button id="hit" class="hit-button" type="button">ショット</button>
+          <button id="nextHole" class="minor-button next-hole" type="button" hidden>次のホールへ</button>
+          <button id="openPrep" class="minor-button" type="button">ショットを準備</button>
+          <button id="openSettings" class="minor-button" type="button">ラウンド設定</button>
+        </div>
+      </section>
 
-      <section class="control-deck" aria-label="ショット操作">
+      <section id="prepScreen" class="mobile-screen prep-screen" aria-label="ショットの準備" hidden>
+        <header class="screen-heading"><div><p class="eyebrow">SHOT SETUP</p><h2>ショットを準備</h2></div><button id="closePrep" class="minor-button" type="button">コースへ戻る</button></header>
         <div class="control-group shot-controls">
           <label for="club">クラブ</label>
           <select id="club">
@@ -77,22 +87,24 @@
           <input id="power" type="range" min="5" max="100" value="72" />
           <label for="grip">短く持つ <output id="gripValue">標準</output></label>
           <input id="grip" type="range" min="0" max="100" value="0" />
+        </div>
+        <section id="trajectoryPanel" class="trajectory-panel" aria-label="弾道断面">
+          <div><strong>弾道断面</strong><span id="trajectorySummary"></span></div>
+          <canvas id="trajectory" width="560" height="160" aria-label="狙い線に沿った弾道、ピン、木の高さの断面図"></canvas>
+          <p>狙い線の上下断面です。旗はピン位置、黄色の点線は予測弾道です。横風・横回転による左右のずれは含みません。</p>
+        </section>
+        <button id="prepDone" class="hit-button prep-done" type="button">コースへ戻ってショット</button>
+      </section>
+
+      <section id="settingsScreen" class="mobile-screen settings-screen" aria-label="ラウンド設定" hidden>
+        <header class="screen-heading"><div><p class="eyebrow">ROUND SETTINGS</p><h2>ラウンド設定</h2></div><button id="closeSettings" class="minor-button" type="button">コースへ戻る</button></header>
+        <div class="control-group reading-controls">
+          <label class="toggle"><input id="readGreen" type="checkbox" checked /> <span>グリーンを読む</span></label>
+          <label class="view-height" for="viewHeight"><span>目線</span><input id="viewHeight" type="range" min="0" max="2" step="0.05" value="1" /><output id="viewHeightValue">標準</output></label>
           <label for="experience">経験 <output id="experienceValue">中級 50</output></label>
           <input id="experience" type="range" min="0" max="100" value="50" />
           <label for="headSpeed">ヘッド速度 <output id="headSpeedValue">35 m/s</output></label>
           <input id="headSpeed" type="range" min="25" max="60" step="0.5" value="35" />
-        </div>
-
-        <div class="actions">
-          <button id="hit" class="hit-button" type="button">ショット</button>
-          <button id="nextHole" class="minor-button next-hole" type="button" hidden>次のホールへ</button>
-          <button id="newWind" class="minor-button" type="button">風を変える</button>
-          <button id="reset" class="minor-button" type="button">最初から</button>
-        </div>
-
-        <div class="control-group reading-controls">
-          <label class="toggle"><input id="readGreen" type="checkbox" checked /> <span>グリーンを読む</span></label>
-          <label class="view-height" for="viewHeight"><span>目線</span><input id="viewHeight" type="range" min="0" max="2" step="0.05" value="1" /><output id="viewHeightValue">標準</output></label>
           <button id="studio" class="studio-button" type="button">地形を調整</button>
           <button id="importCourse" class="minor-button" type="button">コースを読み込む</button>
           <div class="round-settings">
@@ -103,12 +115,8 @@
             <button id="startRound" class="minor-button" type="button">この設定で開始</button>
           </div>
           <output id="roundInfo" class="round-info">公式ラウンド：HOLE 01 から</output>
-          <p>狙いとパワーを決め、ショット。停止ガイドは平面基準です。傾きと芝目をどれだけ加味するかはプレイヤーが読みます。</p>
-          <section id="trajectoryPanel" class="trajectory-panel" aria-label="弾道断面">
-            <div><strong>弾道断面</strong><span id="trajectorySummary"></span></div>
-            <canvas id="trajectory" width="560" height="160" aria-label="狙い線に沿った弾道、ピン、木の高さの断面図"></canvas>
-            <p>狙い線の上下断面です。旗はピン位置、黄色の点線は予測弾道です。横風・横回転による左右のずれは含みません。</p>
-          </section>
+          <button id="newWind" class="minor-button" type="button">風を変える</button>
+          <button id="reset" class="minor-button" type="button">最初から</button>
         </div>
       </section>
     </main>
