@@ -3,7 +3,7 @@ const ctx = canvas.getContext('2d');
 
 const ui = {
   aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
-  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'), treeClearance: document.querySelector('#treeClearance'), treeClearanceLabel: document.querySelector('#treeClearanceLabel'),
+  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'), treeClearance: document.querySelector('#treeClearance'), treeClearanceLabel: document.querySelector('#treeClearanceLabel'), trajectory: document.querySelector('#trajectory'), trajectoryPanel: document.querySelector('#trajectoryPanel'), trajectorySummary: document.querySelector('#trajectorySummary'),
   hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
@@ -315,6 +315,65 @@ function fairwayHeight(point) {
   }
   return height;
 }
+
+// 狙い線の鉛直断面。左右の風・曲がりを意図的に除き、「高さ」だけを判断できる図にする。
+function drawTrajectoryProfile(plan) {
+  const panel = ui.trajectoryPanel;
+  if (onGreen()) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const canvas = ui.trajectory, profileCtx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height, start = state.ball, direction = plan.direction;
+  const treeProfiles = activeTrees().map(tree => {
+    const dx = tree.x - start.x, dy = tree.y - start.y;
+    return { tree, distance: dx * direction.x + dy * direction.y, lateral: dx * direction.y - dy * direction.x };
+  }).filter(({ tree, distance, lateral }) => distance > 0 && distance <= Math.max(35, plan.range * 1.2) && Math.abs(lateral) <= tree.canopyRadius + 1.5);
+  const maxDistance = Math.min(240, Math.max(35, plan.range * 1.12, ...treeProfiles.map(({ distance }) => distance + 7)));
+  const baseHeight = fairwayHeight(start);
+  const groundAt = distance => fairwayHeight({ x: start.x + direction.x * distance, y: start.y + direction.y * distance }) - baseHeight;
+  const groundSamples = Array.from({ length: 81 }, (_, index) => ({ distance: maxDistance * index / 80, height: groundAt(maxDistance * index / 80) }));
+  const apex = flightApex(plan);
+  const treeTops = treeProfiles.map(({ tree }) => fairwayHeight(tree) - baseHeight + tree.canopyTop);
+  const minHeight = Math.min(-2, ...groundSamples.map(sample => sample.height)) - 1;
+  const maxHeight = Math.max(4, apex, ...treeTops) + 1;
+  const left = 28, right = 9, top = 8, bottom = 18;
+  const xAt = distance => left + distance / maxDistance * (W - left - right);
+  const yAt = height => H - bottom - (height - minHeight) / (maxHeight - minHeight) * (H - top - bottom);
+  const groundZero = yAt(0);
+  profileCtx.clearRect(0, 0, W, H);
+  profileCtx.fillStyle = '#0b402f'; profileCtx.fillRect(0, 0, W, H);
+  profileCtx.strokeStyle = '#c9edaf2b'; profileCtx.lineWidth = 1;
+  [0, maxHeight * .5].forEach(height => { profileCtx.beginPath(); profileCtx.moveTo(left, yAt(height)); profileCtx.lineTo(W - right, yAt(height)); profileCtx.stroke(); });
+  profileCtx.fillStyle = '#cde9c7'; profileCtx.font = '10px ui-rounded, sans-serif'; profileCtx.fillText('0m', 3, groundZero + 3);
+  profileCtx.beginPath();
+  groundSamples.forEach((sample, index) => { const x = xAt(sample.distance), y = yAt(sample.height); index ? profileCtx.lineTo(x, y) : profileCtx.moveTo(x, y); });
+  profileCtx.lineTo(xAt(maxDistance), H - bottom); profileCtx.lineTo(left, H - bottom); profileCtx.closePath(); profileCtx.fillStyle = '#236141'; profileCtx.fill();
+  profileCtx.strokeStyle = '#98d47e'; profileCtx.lineWidth = 2; profileCtx.beginPath();
+  groundSamples.forEach((sample, index) => { const x = xAt(sample.distance), y = yAt(sample.height); index ? profileCtx.lineTo(x, y) : profileCtx.moveTo(x, y); });
+  profileCtx.stroke();
+  treeProfiles.forEach(({ tree, distance }) => {
+    const groundHeight = fairwayHeight(tree) - baseHeight, x = xAt(distance);
+    const trunkTop = yAt(groundHeight + tree.trunkHeight), groundY = yAt(groundHeight);
+    const foliageBottom = yAt(groundHeight + tree.canopyBase), foliageTop = yAt(groundHeight + tree.canopyTop);
+    const flightRatio = plan.range ? distance / plan.range : 0;
+    const ballHeight = flightRatio >= 0 && flightRatio <= 1 ? groundAt(distance) + Math.sin(flightRatio * Math.PI) * apex : -Infinity;
+    const hitsFoliage = ballHeight >= groundHeight + tree.canopyBase && ballHeight <= groundHeight + tree.canopyTop;
+    profileCtx.strokeStyle = '#704528'; profileCtx.lineWidth = 4; profileCtx.beginPath(); profileCtx.moveTo(x, groundY); profileCtx.lineTo(x, trunkTop); profileCtx.stroke();
+    profileCtx.fillStyle = hitsFoliage ? '#d8784e' : '#2e7941'; profileCtx.beginPath(); profileCtx.ellipse(x, (foliageBottom + foliageTop) / 2, 8, Math.max(6, Math.abs(foliageBottom - foliageTop) / 2), 0, 0, Math.PI * 2); profileCtx.fill();
+  });
+  if (apex > 0 && plan.range > .2) {
+    profileCtx.strokeStyle = '#ffe17d'; profileCtx.lineWidth = 2.5; profileCtx.setLineDash([5, 4]); profileCtx.beginPath();
+    for (let index = 0; index <= 60; index += 1) {
+      const ratio = index / 60, distance = plan.range * ratio;
+      const height = groundAt(distance) + Math.sin(ratio * Math.PI) * apex;
+      index ? profileCtx.lineTo(xAt(distance), yAt(height)) : profileCtx.moveTo(xAt(distance), yAt(height));
+    }
+    profileCtx.stroke(); profileCtx.setLineDash([]);
+  }
+  profileCtx.fillStyle = '#d8f7b0'; profileCtx.font = '10px ui-rounded, sans-serif';
+  profileCtx.fillText(`最高 ${apex.toFixed(1)}m`, left + 3, 13);
+  profileCtx.fillText(`${yards(maxDistance)}yd`, W - 39, H - 4);
+  ui.trajectorySummary.textContent = `最高 ${apex.toFixed(1)}m${treeProfiles.length ? ` ／ 木 ${treeProfiles.length}本` : ''}`;
+}
 function loadHole(index, announce = true) {
   state.holeIndex = Math.max(0, Math.min(practiceHoles.length - 1, index));
   const hole = currentHole();
@@ -389,6 +448,7 @@ function updateUI() {
   ui.readingSummary.textContent = `${read.slopeText} / ${read.grainText}`;
   canvas.setAttribute('aria-label', onGreen() ? 'グリーンのパッティングビュー' : 'フェアウェイのプレイヤービュー');
   document.body.classList.toggle('putting-mode', onGreen() && !state.animating);
+  drawTrajectoryProfile(selectedPlan);
   if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
 }
 

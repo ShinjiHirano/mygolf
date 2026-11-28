@@ -96,6 +96,11 @@
           <button id="studio" class="studio-button" type="button">地形を調整</button>
           <button id="importCourse" class="minor-button" type="button">コースを読み込む</button>
           <p>狙いとパワーを決め、ショット。停止ガイドは平面基準です。傾きと芝目をどれだけ加味するかはプレイヤーが読みます。</p>
+          <section id="trajectoryPanel" class="trajectory-panel" aria-label="弾道断面">
+            <div><strong>弾道断面</strong><span id="trajectorySummary"></span></div>
+            <canvas id="trajectory" width="560" height="160" aria-label="狙い線に沿った弾道と木の高さの断面図"></canvas>
+            <p>狙い線の上下断面です。横風・横回転による左右のずれは含みません。</p>
+          </section>
         </div>
       </section>
     </main>
