@@ -435,8 +435,8 @@ function drawFairwayPlayerView() {
   // ハザードは判定と同一のワールド形状を、地面に沿って遠近描画する。
   drawGroundEllipse(hazards.water, view, '#226f91', '#8ed7e7');
   drawGroundEllipse(hazards.bunker, view, '#d9c682', '#f0df9d');
-  const green = courseLevelProject(world.green, view); const greenSize = Math.max(8, 720 / (green.depth + 20));
-  ctx.fillStyle = '#85c76c'; ctx.beginPath(); ctx.ellipse(green.x, green.y, greenSize, greenSize * .32, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#e4f7af'; ctx.lineWidth = 2; ctx.stroke();
+  // グリーンも onGreen() と同じ半径を地面に投影する。
+  drawGroundEllipse({ x: world.green.x, y: world.green.y, rx: world.green.r, ry: world.green.r, rotation: 0 }, view, '#85c76c', '#e4f7af');
   const pin = courseLevelProject(world.pin, view); const flagHeight = Math.max(18, 1100 / (pin.depth + 18));
   ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = Math.max(2, 5 / (pin.depth / 14 + 1)); ctx.beginPath(); ctx.moveTo(pin.x, pin.y); ctx.lineTo(pin.x, pin.y - flagHeight); ctx.stroke();
   ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x, pin.y - flagHeight); ctx.lineTo(pin.x + flagHeight * .62, pin.y - flagHeight * .82); ctx.lineTo(pin.x, pin.y - flagHeight * .64); ctx.closePath(); ctx.fill();
