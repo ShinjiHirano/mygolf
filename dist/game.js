@@ -30,6 +30,7 @@ const state = {
   cameraAnchor: null,
   puttRolling: false,
   puttTrail: [],
+  puttResult: null,
   cupIn: false,
 };
 
@@ -85,6 +86,10 @@ function shotPlan() {
   const power = Number(ui.power.value) / 100;
   // 短く持つほど有効な回転半径とヘッドスピードを下げ、微妙な距離を作れる。
   const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
+  const direction = {
+    x: view.forward.x * Math.cos(angle) + view.right.x * Math.sin(angle),
+    y: view.forward.y * Math.cos(angle) + view.right.y * Math.sin(angle),
+  };
   const normalRange = clubs[club] * power * gripFactor * lieMultiplier(lie, club);
   // パットは「80%でピンまで」を基準にする。風は無視し、短く持つほど
   // 同じパワーでも届かなくなるため、細かい距離を作れる。
@@ -94,8 +99,8 @@ function shotPlan() {
   // パターは地面を転がるため風の影響を受けない。短いアプローチも滞空時間が短く、影響を小さくする。
   const windFactor = club === 'putter' ? 0 : 1.45 * Math.pow(Math.min(range, 220) / 220, 1.35);
   const landing = {
-    x: state.ball.x + view.forward.x * Math.cos(angle) * range + view.right.x * Math.sin(angle) * range + state.wind.x * windFactor,
-    y: state.ball.y + view.forward.y * Math.cos(angle) * range + view.right.y * Math.sin(angle) * range + state.wind.y * windFactor,
+    x: state.ball.x + direction.x * range + state.wind.x * windFactor,
+    y: state.ball.y + direction.y * range + state.wind.y * windFactor,
   };
   const stop = { ...landing };
   if (onGreen(landing)) {
@@ -103,7 +108,19 @@ function shotPlan() {
     stop.x += state.slopeX * roll;
     stop.y += state.slopeY * roll;
   }
-  return { lie, club, range, landing, stop };
+  return { lie, club, range, direction, landing, stop };
+}
+
+function normalize(vector) {
+  const length = Math.hypot(vector.x, vector.y) || 1;
+  return { x: vector.x / length, y: vector.y / length };
+}
+function segmentDistance(start, end, point) {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const lengthSq = dx * dx + dy * dy;
+  if (lengthSq === 0) return dist(start, point);
+  const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSq));
+  return Math.hypot(start.x + dx * t - point.x, start.y + dy * t - point.y);
 }
 
 function windText() {
@@ -314,16 +331,90 @@ function hit() {
   const plan = shotPlan();
   const target = plan.stop;
   const isPutt = plan.club === 'putter' && plan.lie === 'グリーン';
-  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.puttRolling = isPutt; state.puttTrail = isPutt ? [{ ...start }] : []; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage(isPutt ? 'グリーンを転がります…' : 'ボールを追っています…');
+  if (isPutt) { startPutt(plan); return; }
+  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
   const started = performance.now();
   function frame(now) {
-    const t = Math.min(1, (now - started) / (isPutt ? 1400 : 850)); const ease = 1 - Math.pow(1 - t, 3);
-    state.ball = { x: start.x + (target.x - start.x) * ease, y: start.y + (target.y - start.y) * ease - (isPutt ? 0 : Math.sin(t * Math.PI) * 8) };
-    if (isPutt) state.puttTrail.push({ ...state.ball });
+    const t = Math.min(1, (now - started) / 850); const ease = 1 - Math.pow(1 - t, 3);
+    state.ball = { x: start.x + (target.x - start.x) * ease, y: start.y + (target.y - start.y) * ease - Math.sin(t * Math.PI) * 8 };
     drawCourse();
     if (t < 1) requestAnimationFrame(frame); else finishShot(target);
   }
   requestAnimationFrame(frame);
+}
+
+function startPutt(plan) {
+  const start = { ...state.ball };
+  const rollingResistance = 1.1;
+  const initialSpeed = Math.sqrt(2 * rollingResistance * Math.max(.15, plan.range));
+  let position = { ...start };
+  let velocity = { x: plan.direction.x * initialSpeed, y: plan.direction.y * initialSpeed };
+  let lastTime;
+  let elapsed = 0;
+  let lipped = false;
+  state.cameraAnchor = { ...start };
+  state.puttRolling = true;
+  state.puttTrail = [{ ...start }];
+  state.puttResult = null;
+  state.animating = true;
+  state.strokes += 1;
+  ui.hit.disabled = true;
+  setMessage('グリーンを転がります…');
+
+  function frame(now) {
+    if (!lastTime) lastTime = now;
+    const dt = Math.min(.035, (now - lastTime) / 1000) * 1.55;
+    lastTime = now;
+    elapsed += dt;
+    const previous = { ...position };
+    const downhill = normalize({ x: state.slopeX, y: state.slopeY });
+    const grain = normalize(state.grain);
+    // 傾斜と芝目はごく弱く横へ効く。風はパットには加えない。
+    velocity.x += (downhill.x * .16 + grain.x * .035) * dt;
+    velocity.y += (downhill.y * .16 + grain.y * .035) * dt;
+    const speedBeforeFriction = Math.hypot(velocity.x, velocity.y);
+    const speed = Math.max(0, speedBeforeFriction - rollingResistance * state.greenSpeed * .72 * dt);
+    if (speedBeforeFriction > 0) { velocity.x = velocity.x / speedBeforeFriction * speed; velocity.y = velocity.y / speedBeforeFriction * speed; }
+    position.x += velocity.x * dt;
+    position.y += velocity.y * dt;
+
+    const cupDistance = segmentDistance(previous, position, world.pin);
+    if (!lipped && cupDistance < .18) {
+      if (speed < 1.4) { finishPutt({ position: { ...world.pin }, cupIn: true }); return; }
+      // 高速でカップ縁に達した球は横へ弾いて、リップアウトを見せる。
+      lipped = true;
+      const side = { x: -plan.direction.y, y: plan.direction.x };
+      position = { x: world.pin.x + side.x * .2, y: world.pin.y + side.y * .2 };
+      velocity = { x: side.x * speed * .45, y: side.y * speed * .45 };
+    }
+    state.ball = { ...position };
+    state.puttTrail.push({ ...position });
+    drawCourse();
+    if (speed > .07 && elapsed < 8) requestAnimationFrame(frame);
+    else finishPutt({ position, cupIn: false, lipped, plan });
+  }
+  requestAnimationFrame(frame);
+}
+
+function finishPutt(result) {
+  state.ball = { ...result.position };
+  state.cameraAnchor = null;
+  state.puttRolling = false;
+  state.puttTrail = [];
+  state.animating = false;
+  if (result.cupIn) {
+    state.ball = { ...world.pin };
+    state.cupIn = true;
+    setMessage('ナイスイン！ カップインです。');
+  } else {
+    const remaining = dist(state.ball, world.pin);
+    const passedCup = result.plan && ((state.ball.x - world.pin.x) * result.plan.direction.x + (state.ball.y - world.pin.y) * result.plan.direction.y) > 0;
+    if (result.lipped) setMessage('カップをかすめた！ 強すぎです。');
+    else if (passedCup) setMessage(`強すぎ！ カップを越えて残り ${yards(remaining)} yd。`);
+    else setMessage(`あと ${yards(remaining)} yd。届きませんでした。`);
+  }
+  updateUI();
+  drawCourse();
 }
 
 function finishShot(target) {
