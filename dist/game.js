@@ -6,7 +6,7 @@ const ui = {
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'),
   hit: document.querySelector('#hit'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
-  message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), greenKey: document.querySelector('#greenKey'),
+  message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
   studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
   slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), exportCourse: document.querySelector('#exportCourse'),
@@ -128,11 +128,30 @@ function puttRollingDeceleration() {
   return 1.27 - (state.greenSpeed - 1) * .22;
 }
 
-// 矢印と同じ向きなら順目、反対なら逆目。抵抗差が距離感に効く。
+// 芝が寝る向きなら順目、逆なら逆目。抵抗差が距離感に効く。
 function puttRollingResistance(direction) {
   const grain = normalize(state.grain);
   const alignment = direction.x * grain.x + direction.y * grain.y;
   return puttRollingDeceleration() * (1 - alignment * .22);
+}
+
+// 表示と物理の基準を共通にする。視線（ボール→ピン）に対して、
+// 芝目が前なら順目、手前へ向くなら逆目として読ませる。
+function greenRead(view = cameraView()) {
+  const slopeLength = Math.hypot(state.slopeX, state.slopeY);
+  const downhill = normalize({ x: state.slopeX, y: state.slopeY });
+  const slopeForward = downhill.x * view.forward.x + downhill.y * view.forward.y;
+  const slopeRight = downhill.x * view.right.x + downhill.y * view.right.y;
+  let slopeText = 'ほぼ平坦';
+  if (slopeLength > .15) {
+    if (Math.abs(slopeForward) >= Math.abs(slopeRight)) slopeText = slopeForward > 0 ? '奥へ下り' : '手前へ下り';
+    else slopeText = slopeRight > 0 ? '右へ下り' : '左へ下り';
+  }
+  const grainLength = Math.hypot(state.grain.x, state.grain.y);
+  const grain = normalize(state.grain);
+  const grainAlignment = grain.x * view.forward.x + grain.y * view.forward.y;
+  const grainText = grainLength < .15 ? '芝目なし' : grainAlignment > .35 ? '順目・速い' : grainAlignment < -.35 ? '逆目・重い' : '横目';
+  return { downhill, slopeText, grainAlignment, grainText };
 }
 
 function windText() {
@@ -164,6 +183,9 @@ function updateUI() {
   ui.grainXValue.textContent = state.grain.x === 0 ? '左右なし' : `${state.grain.x > 0 ? '右へ' : '左へ'} ${Math.abs(state.grain.x)}`;
   ui.grainYValue.textContent = state.grain.y === 0 ? '奥行きなし' : `${state.grain.y > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.grain.y)}`;
   ui.courseName.textContent = state.courseTitle;
+  const read = greenRead();
+  ui.readingSummary.textContent = `${read.slopeText} / ${read.grainText}`;
+  canvas.setAttribute('aria-label', onGreen() ? 'グリーンのパッティングビュー' : 'コースの俯瞰図');
   document.body.classList.toggle('putting-mode', onGreen() && !state.animating);
   if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
 }
@@ -244,10 +266,22 @@ function greenLevelProject(point, view) {
 function drawPuttView() {
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
+  const read = greenRead(view);
   const horizon = H * .19;
   ctx.clearRect(0, 0, W, H);
   const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#092e29'); sky.addColorStop(1, '#276544'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
-  const ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#70a95d'); ground.addColorStop(1, '#1d703f'); ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
+  // 芝目は矢印ではなく、プレイヤーから見た明暗と艶で読む。
+  // ピン方向へ寝る順目は明るく艶を出し、こちらへ向く逆目は暗くマットにする。
+  const grainLight = read.grainAlignment * 22;
+  const ground = ctx.createLinearGradient(0, horizon, 0, H);
+  ground.addColorStop(0, `rgb(${Math.round(100 + grainLight)}, ${Math.round(157 + grainLight)}, ${Math.round(84 + grainLight * .45)})`);
+  ground.addColorStop(1, `rgb(${Math.round(29 + grainLight * .55)}, ${Math.round(112 + grainLight * .55)}, ${Math.round(63 + grainLight * .35)})`);
+  ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
+  if (read.grainAlignment > .12) {
+    const sheen = ctx.createLinearGradient(0, horizon, W, H);
+    sheen.addColorStop(0, 'rgba(239,255,202,.02)'); sheen.addColorStop(.48, 'rgba(239,255,202,.13)'); sheen.addColorStop(1, 'rgba(239,255,202,.025)');
+    ctx.fillStyle = sheen; ctx.fillRect(0, horizon, W, H - horizon);
+  }
   // 奥へ収束する格子は、ボールが地面を転がっていることと距離感を伝える。
   ctx.strokeStyle = '#d8f3b566'; ctx.lineWidth = 1.5;
   [2, 4, 7, 11, 17, 25, 36, 52, 75].forEach(distance => {
@@ -259,23 +293,20 @@ function drawPuttView() {
     const far = greenLevelProject({ x: view.origin.x + view.right.x * offset + view.forward.x * 82, y: view.origin.y + view.right.y * offset + view.forward.y * 82 }, view);
     ctx.beginPath(); ctx.moveTo(near.x, near.y); ctx.lineTo(far.x, far.y); ctx.stroke();
   }
-  // 芝目は傾斜格子と別に、グリーン面を流れる矢印で表す。
-  const grainLength = Math.hypot(state.grain.x, state.grain.y) || 1;
-  const grain = { x: state.grain.x / grainLength, y: state.grain.y / grainLength };
-  ctx.strokeStyle = '#efff9aaa'; ctx.fillStyle = '#efff9a'; ctx.lineWidth = 2.5;
-  [8, 17, 29].forEach(forwardDistance => {
-    [-6, 0, 6].forEach(lateralDistance => {
-      const start = {
-        x: view.origin.x + view.forward.x * forwardDistance + view.right.x * lateralDistance,
-        y: view.origin.y + view.forward.y * forwardDistance + view.right.y * lateralDistance,
-      };
-      const end = { x: start.x + grain.x * 3, y: start.y + grain.y * 3 };
-      const from = greenLevelProject(start, view), to = greenLevelProject(end, view);
-      const angle = Math.atan2(to.y - from.y, to.x - from.x);
-      ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(to.x, to.y); ctx.lineTo(to.x - Math.cos(angle - .55) * 7, to.y - Math.sin(angle - .55) * 7); ctx.lineTo(to.x - Math.cos(angle + .55) * 7, to.y - Math.sin(angle + .55) * 7); ctx.closePath(); ctx.fill();
+  // 青矢印だけを「ボールが流れる下り方向」として使う。
+  if (state.readGreen && Math.hypot(state.slopeX, state.slopeY) > .15) {
+    ctx.strokeStyle = '#9ee7ffcc'; ctx.fillStyle = '#9ee7ff'; ctx.lineWidth = 3;
+    [8, 18, 31].forEach(forwardDistance => {
+      [-6, 6].forEach(lateralDistance => {
+        const start = { x: view.origin.x + view.forward.x * forwardDistance + view.right.x * lateralDistance, y: view.origin.y + view.forward.y * forwardDistance + view.right.y * lateralDistance };
+        const end = { x: start.x + read.downhill.x * 3, y: start.y + read.downhill.y * 3 };
+        const from = greenLevelProject(start, view), to = greenLevelProject(end, view);
+        const angle = Math.atan2(to.y - from.y, to.x - from.x);
+        ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(to.x, to.y); ctx.lineTo(to.x - Math.cos(angle - .55) * 7, to.y - Math.sin(angle - .55) * 7); ctx.lineTo(to.x - Math.cos(angle + .55) * 7, to.y - Math.sin(angle + .55) * 7); ctx.closePath(); ctx.fill();
+      });
     });
-  });
+  }
   // ピン
   const pin = greenLevelProject(world.pin, view);
   if (pin.depth > 0) {
@@ -330,7 +361,7 @@ function drawGreenGrid(g, rx, ry, view) {
     ctx.beginPath();
     for (let y = -ry; y <= ry; y += 7) { const wave = Math.sin((y / ry + i) * 2.3) * slopeY * 2 + slopeX * y / 9; const x = i * rx / 3 + wave; y === -ry ? ctx.moveTo(g.x+x,g.y+y) : ctx.lineTo(g.x+x,g.y+y); } ctx.stroke();
   }
-  const arrowX = g.x - rx * .35, arrowY = g.y + ry * .4; ctx.strokeStyle = '#fffbd5'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(arrowX,arrowY); ctx.lineTo(arrowX + slopeX * 4, arrowY - slopeY * 4); ctx.stroke(); ctx.fillStyle = '#fffbd5'; ctx.beginPath(); ctx.arc(arrowX + slopeX * 4, arrowY - slopeY * 4, 3, 0, Math.PI*2); ctx.fill(); ctx.restore();
+  const arrowX = g.x - rx * .35, arrowY = g.y + ry * .4; ctx.strokeStyle = '#9ee7ff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(arrowX,arrowY); ctx.lineTo(arrowX + slopeX * 4, arrowY - slopeY * 4); ctx.stroke(); ctx.fillStyle = '#9ee7ff'; ctx.beginPath(); ctx.arc(arrowX + slopeX * 4, arrowY - slopeY * 4, 3, 0, Math.PI*2); ctx.fill(); ctx.restore();
 }
 
 function drawLabels(view) {
