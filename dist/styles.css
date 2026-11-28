@@ -177,7 +177,7 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
 }
 
 /* 端末ごとのブラウザUIや表示倍率で高さが変わっても、残りの縦領域は常にコースに渡す。 */
-@media (max-width: 420px) {
+@media (max-width: 720px) {
   .game-shell { display: flex; flex-direction: column; }
   .topbar, .statusbar, .course-trajectory, .play-screen { flex: 0 0 auto; }
   .course-stage { flex: 1 1 auto; height: auto; min-height: 19rem; }
