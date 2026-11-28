@@ -123,6 +123,11 @@ function segmentDistance(start, end, point) {
   return Math.hypot(start.x + dx * t - point.x, start.y + dy * t - point.y);
 }
 
+// 数値が大きいほど速いグリーン。速いほど転がり抵抗は小さくなる。
+function puttRollingDeceleration() {
+  return 1.27 - (state.greenSpeed - 1) * .22;
+}
+
 function windText() {
   const x = state.wind.x, y = state.wind.y;
   const dirs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
@@ -345,8 +350,10 @@ function hit() {
 
 function startPutt(plan) {
   const start = { ...state.ball };
-  const rollingResistance = 1.1;
-  const initialSpeed = Math.sqrt(2 * rollingResistance * Math.max(.15, plan.range));
+  // 80%基準の距離と、実際に減速する値を同じ係数で結ぶ。
+  // 平坦・無芝目なら80%はピンまで、90%は必ずオーバーする。
+  const rollingDeceleration = puttRollingDeceleration();
+  const initialSpeed = Math.sqrt(2 * rollingDeceleration * Math.max(.15, plan.range));
   let position = { ...start };
   let velocity = { x: plan.direction.x * initialSpeed, y: plan.direction.y * initialSpeed };
   let lastTime;
@@ -373,7 +380,7 @@ function startPutt(plan) {
     velocity.x += (downhill.x * .16 + grain.x * .035) * dt;
     velocity.y += (downhill.y * .16 + grain.y * .035) * dt;
     const speedBeforeFriction = Math.hypot(velocity.x, velocity.y);
-    const speed = Math.max(0, speedBeforeFriction - rollingResistance * state.greenSpeed * .72 * dt);
+    const speed = Math.max(0, speedBeforeFriction - rollingDeceleration * dt);
     if (speedBeforeFriction > 0) { velocity.x = velocity.x / speedBeforeFriction * speed; velocity.y = velocity.y / speedBeforeFriction * speed; }
     position.x += velocity.x * dt;
     position.y += velocity.y * dt;
