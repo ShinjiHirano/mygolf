@@ -21,9 +21,9 @@ const hazards = {
 };
 // 公開版に同梱する架空の3ホール。ホール切替と地形差を試すためのデータ。
 const practiceHoles = [
-  { par: 4, tee: { x: 0, y: 9 }, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 }, terrain: { slopeX: 2, slopeY: 1, speed: 2, undulation: 2, grainX: -2, grainY: 4 } },
-  { par: 3, tee: { x: -6, y: 9 }, green: { x: -3, y: 116, r: 15 }, pin: { x: 1, y: 115 }, terrain: { slopeX: -2, slopeY: -1, speed: 3, undulation: 3, grainX: 3, grainY: -2 }, note: '前方の木がブラインドです。高さか左右で避けましょう。' },
-  { par: 5, tee: { x: 5, y: 9 }, green: { x: 5, y: 184, r: 16 }, pin: { x: 0, y: 183 }, terrain: { slopeX: 1, slopeY: -3, speed: 1, undulation: 1, grainX: -3, grainY: -3 } },
+  { par: 4, tee: { x: 0, y: 9 }, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 }, terrain: { slopeX: 2, slopeY: 1, speed: 2, undulation: 2, grainX: -2, grainY: 4 }, fairway: { slopeX: -.035, slopeY: .018, features: [{ x: -7, y: 64, radius: 17, height: 3.0 }, { x: 9, y: 126, radius: 24, height: -2.4 }] } },
+  { par: 3, tee: { x: -6, y: 9 }, green: { x: -3, y: 116, r: 15 }, pin: { x: 1, y: 115 }, terrain: { slopeX: -2, slopeY: -1, speed: 3, undulation: 3, grainX: 3, grainY: -2 }, fairway: { slopeX: .025, slopeY: -.018, features: [{ x: -2, y: 43, radius: 17, height: 3.8 }, { x: 10, y: 83, radius: 15, height: -2.7 }, { x: -15, y: 94, radius: 21, height: 1.6 }] }, note: '前方の木と小山がブラインドです。高さか左右で避けましょう。' },
+  { par: 5, tee: { x: 5, y: 9 }, green: { x: 5, y: 184, r: 16 }, pin: { x: 0, y: 183 }, terrain: { slopeX: 1, slopeY: -3, speed: 1, undulation: 1, grainX: -3, grainY: -3 }, fairway: { slopeX: .032, slopeY: .011, features: [{ x: 12, y: 72, radius: 24, height: -3.0 }, { x: -8, y: 136, radius: 19, height: 2.8 }] } },
 ];
 // 木は幹と樹冠を別々に持つ。Hole 2 は中央の木でブラインドになる。
 const treesByHole = [
@@ -304,6 +304,16 @@ function setMessage(text) { ui.message.textContent = text; }
 
 function currentHole() { return practiceHoles[state.holeIndex]; }
 function activeTrees() { return treesByHole[state.holeIndex] ?? []; }
+// フェアウェイも高さマップで持つ。傾斜は m/m、features は山（正）・谷（負）の相対高[m]。
+function fairwayHeight(point) {
+  const terrain = currentHole().fairway;
+  let height = terrain.slopeX * point.x + terrain.slopeY * point.y;
+  for (const feature of terrain.features) {
+    const dx = point.x - feature.x, dy = point.y - feature.y;
+    height += feature.height * Math.exp(-(dx * dx + dy * dy) / (2 * feature.radius * feature.radius));
+  }
+  return height;
+}
 function loadHole(index, announce = true) {
   state.holeIndex = Math.max(0, Math.min(practiceHoles.length - 1, index));
   const hole = currentHole();
@@ -419,7 +429,11 @@ function courseLevelProject(point, view, altitude = 0) {
   const verticalScale = (ballY - pinY) * (remaining + perspective) / remaining;
   const horizontalScale = Math.max(4, Math.min(36, 620 / (remaining + 12)));
   const safeForward = Math.max(-perspective * .6, forward);
-  const heightPixels = altitude * (1.8 + 85 / (Math.max(0, safeForward) + 30));
+  // ボール位置を基準に地面の標高差を投影する。これで、ボールは常に足元に置きつつ
+  // 前上がり／前下がり、左右の斜面、山と谷が同じ座標系で見える。
+  const groundOffset = fairwayHeight(point) - fairwayHeight(view.origin);
+  // 実寸どおりでは画面上で読みにくいため、高低差は少し強調している。
+  const heightPixels = (groundOffset + altitude) * (3.2 + 180 / (Math.max(0, safeForward) + 30));
   return {
     x: canvas.width / 2 + lateral * horizontalScale,
     y: ballY - verticalScale * safeForward / (safeForward + perspective) - heightPixels,
@@ -439,6 +453,24 @@ function drawGroundEllipse(hazard, view, fill, stroke) {
   }
   ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
+}
+
+function drawFairwayContours(view) {
+  // 山は明るく、谷は暗くした等高線。格子の歪みと組み合わせて起伏を読めるようにする。
+  currentHole().fairway.features.forEach(feature => {
+    ctx.strokeStyle = feature.height > 0 ? '#e2f7ab2e' : '#123f2d55';
+    ctx.lineWidth = 1.4;
+    [.42, .68, 1].forEach(scale => {
+      ctx.beginPath();
+      for (let step = 0; step <= 32; step += 1) {
+        const angle = step / 32 * Math.PI * 2;
+        const point = { x: feature.x + Math.cos(angle) * feature.radius * scale, y: feature.y + Math.sin(angle) * feature.radius * scale };
+        const q = courseLevelProject(point, view);
+        step === 0 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
+      }
+      ctx.stroke();
+    });
+  });
 }
 
 // 木は地面の模様ではなく、幹と高さのある樹冠として描く。
@@ -476,20 +508,30 @@ function drawFairwayPlayerView() {
   ctx.clearRect(0, 0, W, H);
   const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#082f31'); sky.addColorStop(1, '#2a6645'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
   const ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#478c52'); ground.addColorStop(1, '#114f35'); ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
+  // フェアウェイの輪郭も高さマップで投影する。格子はこの面の上に重ねて地形を読ませる。
+  const fairway = [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
+  ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#4ca65b'; ctx.fill();
   // 距離感を作る地面の格子。低い目線ではより強く収束する。
   ctx.strokeStyle = '#c9edaf38'; ctx.lineWidth = 1.5;
   [12, 25, 45, 70, 105, 145, 190, 250].forEach(distance => {
-    const left = courseLevelProject({ x: view.origin.x + view.forward.x * distance + view.right.x * -80, y: view.origin.y + view.forward.y * distance + view.right.y * -80 }, view);
-    const right = courseLevelProject({ x: view.origin.x + view.forward.x * distance + view.right.x * 80, y: view.origin.y + view.forward.y * distance + view.right.y * 80 }, view);
-    ctx.beginPath(); ctx.moveTo(left.x, left.y); ctx.lineTo(right.x, right.y); ctx.stroke();
+    ctx.beginPath();
+    for (let offset = -80; offset <= 80; offset += 4) {
+      const point = { x: view.origin.x + view.forward.x * distance + view.right.x * offset, y: view.origin.y + view.forward.y * distance + view.right.y * offset };
+      const q = courseLevelProject(point, view);
+      offset === -80 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke();
   });
   for (let offset = -48; offset <= 48; offset += 12) {
-    const near = courseLevelProject({ x: view.origin.x + view.right.x * offset + view.forward.x * 1, y: view.origin.y + view.right.y * offset + view.forward.y * 1 }, view);
-    const far = courseLevelProject({ x: view.origin.x + view.right.x * offset + view.forward.x * 260, y: view.origin.y + view.right.y * offset + view.forward.y * 260 }, view);
-    ctx.beginPath(); ctx.moveTo(near.x, near.y); ctx.lineTo(far.x, far.y); ctx.stroke();
+    ctx.beginPath();
+    for (let distance = 1; distance <= 260; distance += 3) {
+      const point = { x: view.origin.x + view.right.x * offset + view.forward.x * distance, y: view.origin.y + view.right.y * offset + view.forward.y * distance };
+      const q = courseLevelProject(point, view);
+      distance === 1 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke();
   }
-  const fairway = [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
-  ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#4ca65b'; ctx.fill();
+  drawFairwayContours(view);
   // ハザードは判定と同一のワールド形状を、地面に沿って遠近描画する。
   drawGroundEllipse(hazards.water, view, '#226f91', '#8ed7e7');
   drawGroundEllipse(hazards.bunker, view, '#d9c682', '#f0df9d');
