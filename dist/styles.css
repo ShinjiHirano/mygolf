@@ -17,6 +17,7 @@ button { cursor: pointer; }
 .topbar, .statusbar, .control-deck { display: flex; align-items: center; }
 .topbar { justify-content: space-between; gap: .5rem; margin-bottom: 1rem; }
 .topbar > div:first-child { min-width: 0; }
+.topbar-actions { display: flex; flex: 0 0 auto; align-items: center; gap: .35rem; }
 .eyebrow { margin: 0 0 .25rem; color: #b7e08a; font-size: .72rem; font-weight: 800; letter-spacing: .15em; }
 h1, h2 { margin: 0; line-height: 1; letter-spacing: -.035em; }
 h1 { font-size: clamp(1.7rem, 5vw, 2.65rem); }
@@ -24,6 +25,7 @@ h2 { font-size: 1.5rem; }
 .course-name { margin: .35rem 0 0; color: #c2dfbb; font-size: .8rem; font-weight: 700; }
 .hole-card { display: grid; gap: .2rem; min-width: 5.25rem; padding: .5rem .55rem; border: 1px solid #82bc7e66; border-radius: 1rem; background: #0b4337; text-align: center; }
 .hole-card span, .statusbar span { color: #b8d8c1; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
+.header-settings { padding: .42rem .45rem; font-size: .7rem; }
 
 .statusbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: space-between; gap: .75rem; padding: .75rem 1rem; border: 1px solid #7ba97a55; border-radius: 1rem 1rem 0 0; background: #07382d; }
 .statusbar div { flex: 1 1 0; min-width: 0; display: grid; gap: .15rem; }
@@ -63,8 +65,8 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 /* コース上で操作を完結し、ラウンド設定だけを別画面にする。 */
 .mobile-screen { border: 1px solid #7ba97a55; background: #07382d; }
 .play-screen { border-top: 0; border-radius: 0 0 1rem 1rem; overflow: hidden; }
-.play-decision { display: flex; justify-content: flex-end; gap: .45rem; padding: .45rem .7rem .65rem; background: #07382d; }
-.play-decision .next-hole { flex: 1; }
+.play-decision { background: #07382d; }
+.play-decision .next-hole { width: calc(100% - 1.4rem); margin: .45rem .7rem .65rem; }
 .settings-screen { display: grid; gap: .85rem; margin-top: 0; padding: .9rem; border-radius: 0 0 1rem 1rem; }
 .screen-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .screen-heading h2 { font-size: 1.35rem; }
@@ -129,12 +131,12 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
   .topbar { gap: .5rem; margin-bottom: .55rem; }
   .topbar > div:first-child { min-width: 0; }
   .hole-card { min-width: 5.25rem; padding: .5rem .55rem; }
+  .header-settings { padding: .38rem .4rem; font-size: .66rem; }
   .course-stage { min-height: 220px; }
   .statusbar { gap: .35rem; padding: .6rem .7rem; }
   .statusbar span { font-size: .59rem; }
   .statusbar strong { font-size: .79rem; }
   .caddie-row { min-height: 2.6rem; padding: .55rem .7rem; font-size: .76rem; }
-  .play-decision { padding: .4rem .65rem .55rem; }
   .settings-screen { padding: .75rem; }
   .course-top-controls { top: .25rem; left: .25rem; width: min(17rem, calc(100% - .5rem)); }
   .course-side-controls { top: 3.85rem; left: .15rem; }
@@ -173,7 +175,6 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
   .course-trajectory canvas { height: 4.7rem; }
   .course-trajectory p { display: none; }
   .caddie-row { min-height: 2.35rem; padding: .42rem .55rem; font-size: .7rem; }
-  .play-decision { padding: .3rem .5rem .4rem; }
 }
 
 /* 端末ごとのブラウザUIや表示倍率で高さが変わっても、残りの縦領域は常にコースに渡す。 */
