@@ -2,8 +2,8 @@ const canvas = document.querySelector('#course');
 const ctx = canvas.getContext('2d');
 
 const ui = {
-  aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
-  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), clubDistance: document.querySelector('#clubDistance'),
+  aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
+  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'),
   hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
@@ -20,15 +20,20 @@ const practiceHoles = [
   { par: 3, tee: { x: -6, y: 9 }, green: { x: -3, y: 116, r: 15 }, pin: { x: 1, y: 115 }, terrain: { slopeX: -2, slopeY: -1, speed: 3, undulation: 3, grainX: 3, grainY: -2 } },
   { par: 5, tee: { x: 5, y: 9 }, green: { x: 5, y: 184, r: 16 }, pin: { x: 0, y: 183 }, terrain: { slopeX: 1, slopeY: -3, speed: 1, undulation: 1, grainX: -3, grainY: -3 } },
 ];
-// 数値はゲーム内メートル。番手差を作り、細かな距離はパワーと短く持つ操作で詰める。
+// 数値はヘッドスピード40m/s・100%時のゲーム内メートル。番手差を作り、細かな距離はパワーと短く持つ操作で詰める。
 const clubs = {
   driver: 215, wood3: 190, wood5: 175, hybrid: 160,
   iron4: 150, iron5: 140, iron6: 130, iron7: 120, iron8: 110, iron9: 100,
   pw: 85, gw: 70, sw: 52, lw: 38, putter: 20,
 };
+const clubLofts = {
+  driver: 10.5, wood3: 15, wood5: 19, hybrid: 22,
+  iron4: 24, iron5: 27, iron6: 30, iron7: 34, iron8: 38, iron9: 42,
+  pw: 46, gw: 51, sw: 56, lw: 60, putter: 3,
+};
 const state = {
   ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, holeIndex: 0, animating: false,
-  slopeX: 2, slopeY: 1, greenSpeed: 2, undulation: 2, readGreen: true, viewHeight: 1, experience: 50, seed: 4,
+  slopeX: 2, slopeY: 1, greenSpeed: 2, undulation: 2, readGreen: true, viewHeight: 1, experience: 50, headSpeed: 35, seed: 4,
   // 芝目は傾斜とは別のベクトルとして保持し、コース工房で編集できる。
   grain: { x: -2, y: 4 },
   courseTitle: '福岡・丘陵モデルコース',
@@ -84,6 +89,14 @@ function lieMultiplier(lie, club) {
   return 1;
 }
 
+// 距離表は40m/sを基準にする。実測値に寄せた緩やかな係数で、怪物級の速度も扱える。
+function headSpeedFactor() { return Math.max(.55, Math.min(1.65, 1 + (state.headSpeed - 40) * .03)); }
+function flightApex(plan) {
+  const loft = clubLofts[plan.club] ?? 30;
+  const speedEffect = .82 + headSpeedFactor() * .18;
+  return Math.min(38, Math.max(3, plan.range * (.052 + loft / 410) * speedEffect));
+}
+
 // 狙い線、弾道、停止地点で必ず同じ計算を使う。
 function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
   const lie = lieFor();
@@ -97,7 +110,7 @@ function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
     x: view.forward.x * Math.cos(angle) + view.right.x * Math.sin(angle),
     y: view.forward.y * Math.cos(angle) + view.right.y * Math.sin(angle),
   };
-  const normalRange = clubs[club] * power * gripFactor * lieMultiplier(lie, club);
+  const normalRange = clubs[club] * headSpeedFactor() * power * gripFactor * lieMultiplier(lie, club);
   // パットは「80%でピンまで」を基準にする。風は無視し、短く持つほど
   // 同じパワーでも届かなくなるため、細かい距離を作れる。
   const range = lie === 'グリーン' && club === 'putter'
@@ -285,12 +298,14 @@ function updateUI() {
   ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · 平坦80%` : `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
   ui.experienceValue.textContent = `${state.experience < 30 ? '見習い' : state.experience < 70 ? '中級' : '熟練'} ${state.experience}`;
+  ui.headSpeedValue.textContent = `${state.headSpeed.toFixed(1)} m/s`;
   if (onGreen() && ui.club.value === 'putter') ui.clubDistance.textContent = '平坦時: パワー80%でピン';
   else {
     const power = Number(ui.power.value) / 100;
     const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
-    const current = clubs[ui.club.value] * power * gripFactor * lieMultiplier(lieFor(), ui.club.value);
-    ui.clubDistance.textContent = `100% ${yards(clubs[ui.club.value])}yd · 現在 ${yards(current)}yd`;
+    const base = clubs[ui.club.value] * headSpeedFactor();
+    const current = base * power * gripFactor * lieMultiplier(lieFor(), ui.club.value);
+    ui.clubDistance.textContent = `100% ${yards(base)}yd · 現在 ${yards(current)}yd`;
   }
   ui.greenKey.hidden = !state.readGreen || dist(state.ball, world.green) >= 70;
   const aimLimit = onGreen() ? 80 : 45;
@@ -625,7 +640,7 @@ function hit() {
     const t = Math.min(1, (now - started) / 850); const ease = 1 - Math.pow(1 - t, 3);
     const inv = 1 - ease;
     state.ball = { x: inv * inv * start.x + 2 * inv * ease * launchPoint.x + ease * ease * target.x, y: inv * inv * start.y + 2 * inv * ease * launchPoint.y + ease * ease * target.y };
-    state.flightHeight = Math.sin(t * Math.PI) * Math.min(32, plan.range * .17);
+    state.flightHeight = Math.sin(t * Math.PI) * flightApex(plan);
     drawCourse();
     if (t < 1) requestAnimationFrame(frame); else finishShot(target, impact);
   }
@@ -771,6 +786,7 @@ function exportPack() {
 
 [ui.aim, ui.power, ui.grip, ui.club, ui.shotShape].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
 ui.experience.addEventListener('input', () => { state.experience = Number(ui.experience.value); updateUI(); drawCourse(); });
+ui.headSpeed.addEventListener('input', () => { state.headSpeed = Number(ui.headSpeed.value); updateUI(); drawCourse(); });
 ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', advanceHole); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
 ui.viewHeight.addEventListener('input', () => { state.viewHeight = Number(ui.viewHeight.value); updateUI(); drawCourse(); });
