@@ -3,7 +3,7 @@ const ctx = canvas.getContext('2d');
 
 const ui = {
   aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), club: document.querySelector('#club'),
-  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'),
+  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), clubDistance: document.querySelector('#clubDistance'),
   hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
@@ -252,6 +252,13 @@ function updateUI() {
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
   ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · 平坦80%` : `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
+  if (onGreen() && ui.club.value === 'putter') ui.clubDistance.textContent = '平坦時: パワー80%でピン';
+  else {
+    const power = Number(ui.power.value) / 100;
+    const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
+    const current = clubs[ui.club.value] * power * gripFactor * lieMultiplier(lieFor(), ui.club.value);
+    ui.clubDistance.textContent = `100% ${yards(clubs[ui.club.value])}yd · 現在 ${yards(current)}yd`;
+  }
   ui.greenKey.hidden = !state.readGreen || dist(state.ball, world.green) >= 70;
   const aimLimit = onGreen() ? 80 : 45;
   ui.aim.min = -aimLimit;
