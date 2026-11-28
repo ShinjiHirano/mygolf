@@ -146,6 +146,11 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
 
 @media (max-width: 420px) { .hole-card { min-width: auto; } .topbar { align-items: flex-start; } }
 
+/* 375 × 667 前後では、画面下の余白よりコースビューへ高さを配分する。 */
+@media (max-width: 420px) and (max-height: 720px) {
+  .course-stage { height: 48dvh; min-height: 19rem; aspect-ratio: auto; }
+}
+
 /* Motorola M13 相当（物理解像度 720 × 1600、CSS 上は概ね 360 × 800）の縦持ち。 */
 @media (max-width: 390px) and (min-height: 650px) {
   .game-shell { padding: max(.5rem, env(safe-area-inset-top)) .5rem max(.5rem, env(safe-area-inset-bottom)); }
