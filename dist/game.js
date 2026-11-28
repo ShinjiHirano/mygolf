@@ -397,10 +397,23 @@ function drawPuttView() {
   // プレイヤー視点でも、狙いを変えた結果がどちらへ出るか確認できる。
   if (!state.puttRolling && !state.cupIn) {
     const plan = shotPlan(); const aimed = greenLevelProject(plan.stop, view);
+    // 狙い角を変えても距離の半径は変わらないことを、停止半径の弧で示す。
+    // ピン正面の透視投影では横向きの一打が短く見えやすいため、この基準線を置く。
+    ctx.setLineDash([3, 7]); ctx.strokeStyle = '#ffe27a88'; ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let degrees = -84; degrees <= 84; degrees += 4) {
+      const angle = degrees * Math.PI / 180;
+      const point = {
+        x: state.ball.x + (view.forward.x * Math.cos(angle) + view.right.x * Math.sin(angle)) * plan.range,
+        y: state.ball.y + (view.forward.y * Math.cos(angle) + view.right.y * Math.sin(angle)) * plan.range,
+      };
+      const q = greenLevelProject(point, view);
+      degrees === -84 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke(); ctx.setLineDash([]);
     ctx.setLineDash([8, 9]); ctx.strokeStyle = '#f6ffd3cc'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(aimed.x, aimed.y); ctx.stroke(); ctx.setLineDash([]);
     // ○は平坦・無芝目として計算した停止目安。カップは旗元の楕円で別に描く。
     ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(aimed.x, aimed.y, 8, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = '#fff0a5'; ctx.font = '700 12px ui-rounded, sans-serif'; ctx.fillText('停止目安', aimed.x + 11, aimed.y - 10);
+    ctx.fillStyle = '#fff0a5'; ctx.font = '700 12px ui-rounded, sans-serif'; ctx.fillText(`停止目安 ${plan.range.toFixed(1)}m`, aimed.x + 11, aimed.y - 10);
   }
   // ここまでの転がり跡。空中軌道は描かない。
   if (state.puttTrail.length > 1) {
