@@ -294,18 +294,25 @@ function greenLevelProject(point, view) {
   const dy = point.y - view.origin.y;
   const lateral = dx * view.right.x + dy * view.right.y;
   const forward = dx * view.forward.x + dy * view.forward.y;
-  const depth = Math.max(.5, forward);
-  const scale = 540 / (depth + 12);
+  const remaining = Math.max(.3, dist(view.origin, world.pin));
+  // パットでは、残り距離が短くてもボール→ピン間を画面いっぱいに使う。
+  // これによりピンを上から約1/3、ボールを下部へ置き、奥の無関係な面を減らす。
+  const ballY = canvas.height * .81;
+  const pinY = canvas.height * .34;
+  const perspective = Math.max(1.8, Math.min(11, remaining * .45));
+  const verticalScale = (ballY - pinY) * (remaining + perspective) / remaining;
+  const horizontalScale = Math.max(19, Math.min(62, 650 / (remaining + 10)));
+  const safeForward = Math.max(-perspective * .7, forward);
   // 高さマップの山は少し上へ、受けは少し下へ。ワイヤーフレームの歪みとして読ませる。
   const elevation = greenHeight(point);
-  const elevationPixels = elevation * Math.min(29, 500 / (depth + 12));
-  return { x: canvas.width / 2 + lateral * scale, y: canvas.height * .19 + 5400 / (depth + 12) - elevationPixels, depth };
+  const elevationPixels = elevation * Math.min(26, 440 / (Math.max(0, safeForward) + 14));
+  return { x: canvas.width / 2 + lateral * horizontalScale, y: ballY - verticalScale * safeForward / (safeForward + perspective) - elevationPixels, depth: Math.max(.5, forward) };
 }
 function drawPuttView() {
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
   const read = greenRead(view);
-  const horizon = H * .19;
+  const horizon = H * .12;
   ctx.clearRect(0, 0, W, H);
   const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#092e29'); sky.addColorStop(1, '#276544'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
   // 芝目は矢印ではなく、プレイヤーから見た明暗と艶で読む。
