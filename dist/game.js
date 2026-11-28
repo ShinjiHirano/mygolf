@@ -2,8 +2,8 @@ const canvas = document.querySelector('#course');
 const ctx = canvas.getContext('2d');
 
 const ui = {
-  aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), club: document.querySelector('#club'),
-  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), clubDistance: document.querySelector('#clubDistance'),
+  aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), club: document.querySelector('#club'),
+  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), clubDistance: document.querySelector('#clubDistance'),
   hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
@@ -28,7 +28,7 @@ const clubs = {
 };
 const state = {
   ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, holeIndex: 0, animating: false,
-  slopeX: 2, slopeY: 1, greenSpeed: 2, undulation: 2, readGreen: true, viewHeight: 1, seed: 4,
+  slopeX: 2, slopeY: 1, greenSpeed: 2, undulation: 2, readGreen: true, viewHeight: 1, experience: 50, seed: 4,
   // 芝目は傾斜とは別のベクトルとして保持し、コース工房で編集できる。
   grain: { x: -2, y: 4 },
   courseTitle: '福岡・丘陵モデルコース',
@@ -84,10 +84,10 @@ function lieMultiplier(lie, club) {
 }
 
 // 狙い線、弾道、停止地点で必ず同じ計算を使う。
-function shotPlan() {
+function shotPlan(angleError = 0) {
   const lie = lieFor();
   const club = ui.club.value;
-  const angle = Number(ui.aim.value) * Math.PI / 180;
+  const angle = (Number(ui.aim.value) + angleError) * Math.PI / 180;
   const view = cameraView();
   const power = Number(ui.power.value) / 100;
   // 短く持つほど有効な回転半径とヘッドスピードを下げ、微妙な距離を作れる。
@@ -122,6 +122,16 @@ function normalize(vector) {
   const length = Math.hypot(vector.x, vector.y) || 1;
   return { x: vector.x / length, y: vector.y / length };
 }
+
+function nextRandom() { state.seed = (state.seed * 9301 + 49297) % 233280; return state.seed / 233280; }
+// フルショットほど力みでブレる。経験値はこの打ち出し誤差を小さくする。
+function accuracyWindow() {
+  const powerPressure = Math.max(0, (Number(ui.power.value) - 80) / 20);
+  const clubFactor = ui.club.value === 'putter' ? .35 : 1;
+  const experienceFactor = 1 - Number(ui.experience.value) / 100 * .75;
+  return (1.2 + 10 * powerPressure) * clubFactor * experienceFactor;
+}
+function launchError() { return (nextRandom() * 2 - 1) * accuracyWindow(); }
 
 // 中央の傾斜に、マウンド（正）と受け（負）を重ねる簡易的な高さマップ。
 // 座標はグリーン中心からのメートル、height は相対的な高さの強さ。
@@ -249,9 +259,10 @@ function updateUI() {
   ui.nextHole.hidden = !state.cupIn;
   ui.nextHole.textContent = state.holeIndex >= practiceHoles.length - 1 ? '3ホールを最初から' : '次のホールへ';
   ui.hit.disabled = state.animating || state.cupIn;
-  ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
+  ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}° · ブレ±${accuracyWindow().toFixed(1)}°`;
   ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · 平坦80%` : `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
+  ui.experienceValue.textContent = `${state.experience < 30 ? '見習い' : state.experience < 70 ? '中級' : '熟練'} ${state.experience}`;
   if (onGreen() && ui.club.value === 'putter') ui.clubDistance.textContent = '平坦時: パワー80%でピン';
   else {
     const power = Number(ui.power.value) / 100;
@@ -510,17 +521,21 @@ function hit() {
   if (state.animating || state.cupIn) return;
   const lie = lieFor();
   if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
-  const plan = shotPlan();
+  const intendedPlan = shotPlan();
+  const error = launchError();
+  const plan = shotPlan(error);
   const target = plan.stop;
-  const isPutt = plan.club === 'putter' && plan.lie === 'グリーン';
+  const isPutt = intendedPlan.club === 'putter' && intendedPlan.lie === 'グリーン';
   if (isPutt) { startPutt(plan); return; }
   const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
+  const launchPoint = { x: start.x + plan.direction.x * plan.range * .45, y: start.y + plan.direction.y * plan.range * .45 };
   const started = performance.now();
   function frame(now) {
     const t = Math.min(1, (now - started) / 850); const ease = 1 - Math.pow(1 - t, 3);
-    state.ball = { x: start.x + (target.x - start.x) * ease, y: start.y + (target.y - start.y) * ease - Math.sin(t * Math.PI) * 8 };
+    const inv = 1 - ease;
+    state.ball = { x: inv * inv * start.x + 2 * inv * ease * launchPoint.x + ease * ease * target.x, y: inv * inv * start.y + 2 * inv * ease * launchPoint.y + ease * ease * target.y - Math.sin(t * Math.PI) * 8 };
     drawCourse();
-    if (t < 1) requestAnimationFrame(frame); else finishShot(target);
+    if (t < 1) requestAnimationFrame(frame); else finishShot(target, error);
   }
   requestAnimationFrame(frame);
 }
@@ -603,7 +618,7 @@ function finishPutt(result) {
   drawCourse();
 }
 
-function finishShot(target) {
+function finishShot(target, error = 0) {
   state.ball = target;
   // 着地後はアンカーを外す。次の描画で停止地点が画面下に来る。
   state.cameraAnchor = null;
@@ -616,7 +631,10 @@ function finishShot(target) {
     else setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
   } else if (lieFor() === '池') setMessage('池のすぐ手前。次のショットは安全に。');
   else if (lieFor() === 'バンカー') setMessage('バンカーにつかまりました。ウェッジで脱出しましょう。');
-  else setMessage(`${lieFor()}です。風と残り距離を読んで次の一打へ。`);
+  else {
+    const directionNote = Math.abs(error) < .15 ? '' : ` 打ち出しは${error > 0 ? '右' : '左'}へ ${Math.abs(error).toFixed(1)}° ブレました。`;
+    setMessage(`${lieFor()}です。風と残り距離を読んで次の一打へ。${directionNote}`);
+  }
   state.animating = false; ui.hit.disabled = false; updateUI(); drawCourse();
 }
 
@@ -656,6 +674,7 @@ function exportPack() {
 }
 
 [ui.aim, ui.power, ui.grip, ui.club].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
+ui.experience.addEventListener('input', () => { state.experience = Number(ui.experience.value); updateUI(); drawCourse(); });
 ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', advanceHole); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
 ui.viewHeight.addEventListener('input', () => { state.viewHeight = Number(ui.viewHeight.value); updateUI(); drawCourse(); });
