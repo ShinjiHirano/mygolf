@@ -168,14 +168,6 @@ function puttRollingResistance(direction) {
   return puttRollingDeceleration() * (1 - alignment * .22);
 }
 
-function puttPowerGuide(plan) {
-  const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
-  const downhill = greenDownhillForce(state.ball);
-  const alongLine = downhill.x * plan.direction.x + downhill.y * plan.direction.y;
-  const effectiveResistance = Math.max(.15, puttRollingResistance(plan.direction) - alongLine);
-  return 80 * effectiveResistance / puttRollingDeceleration() / gripFactor;
-}
-
 // 表示と物理の基準を共通にする。視線（ボール→ピン）に対して、
 // 芝目が前なら順目、手前へ向くなら逆目として読ませる。
 function greenRead(view = cameraView()) {
@@ -213,10 +205,7 @@ function updateUI() {
   ui.strokes.textContent = state.strokes;
   ui.hit.disabled = state.animating || state.cupIn;
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
-  if (onGreen() && ui.club.value === 'putter') {
-    const guide = puttPowerGuide(shotPlan());
-    ui.powerValue.textContent = `${ui.power.value}% · 平坦80% / 目安 ${guide > 100 ? '100%+' : `${Math.round(guide)}%`}`;
-  } else ui.powerValue.textContent = `${ui.power.value}%`;
+  ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · 平坦80%` : `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
   ui.greenKey.hidden = !state.readGreen || dist(state.ball, world.green) >= 70;
   const aimLimit = onGreen() ? 80 : 45;
@@ -396,24 +385,24 @@ function drawPuttView() {
   const radius = Math.max(4, 12 - ball.depth / 12);
   // プレイヤー視点でも、狙いを変えた結果がどちらへ出るか確認できる。
   if (!state.puttRolling && !state.cupIn) {
-    const plan = shotPlan(); const aimed = greenLevelProject(plan.stop, view);
-    // 狙い角を変えても距離の半径は変わらないことを、停止半径の弧で示す。
-    // ピン正面の透視投影では横向きの一打が短く見えやすいため、この基準線を置く。
+    const plan = shotPlan();
+    // 停止ガイドは平面基準の2Dオーバーレイ。傾斜・芝目・起伏は一切混ぜない。
+    // ピンまでの画面距離を80%基準の半径にし、狙い角を変えても必ず同一半径を保つ。
+    const pinDistance = Math.max(.15, dist(state.ball, world.pin));
+    const referenceRadius = Math.hypot(pin.x - ball.x, pin.y - ball.y) * plan.range / pinDistance;
+    const aimAngle = Number(ui.aim.value) * Math.PI / 180;
+    const aimed = { x: ball.x + Math.sin(aimAngle) * referenceRadius, y: ball.y - Math.cos(aimAngle) * referenceRadius };
     ctx.setLineDash([3, 7]); ctx.strokeStyle = '#ffe27a88'; ctx.lineWidth = 1.5; ctx.beginPath();
     for (let degrees = -84; degrees <= 84; degrees += 4) {
       const angle = degrees * Math.PI / 180;
-      const point = {
-        x: state.ball.x + (view.forward.x * Math.cos(angle) + view.right.x * Math.sin(angle)) * plan.range,
-        y: state.ball.y + (view.forward.y * Math.cos(angle) + view.right.y * Math.sin(angle)) * plan.range,
-      };
-      const q = greenLevelProject(point, view);
+      const q = { x: ball.x + Math.sin(angle) * referenceRadius, y: ball.y - Math.cos(angle) * referenceRadius };
       degrees === -84 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
     }
     ctx.stroke(); ctx.setLineDash([]);
     ctx.setLineDash([8, 9]); ctx.strokeStyle = '#f6ffd3cc'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(aimed.x, aimed.y); ctx.stroke(); ctx.setLineDash([]);
     // ○は平坦・無芝目として計算した停止目安。カップは旗元の楕円で別に描く。
     ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(aimed.x, aimed.y, 8, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = '#fff0a5'; ctx.font = '700 12px ui-rounded, sans-serif'; ctx.fillText(`停止目安 ${plan.range.toFixed(1)}m`, aimed.x + 11, aimed.y - 10);
+    ctx.fillStyle = '#fff0a5'; ctx.font = '700 12px ui-rounded, sans-serif'; ctx.fillText(`平面停止目安 ${plan.range.toFixed(1)}m`, aimed.x + 11, aimed.y - 10);
   }
   // ここまでの転がり跡。空中軌道は描かない。
   if (state.puttTrail.length > 1) {
