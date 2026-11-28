@@ -19,6 +19,8 @@ const state = {
   ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, animating: false,
   slopeX: 2, slopeY: 1, greenSpeed: 2, readGreen: true, seed: 4,
   courseTitle: '福岡・丘陵モデルコース',
+  // 飛球中だけ、打つ前の位置をカメラの基準に保つ。
+  cameraAnchor: null,
 };
 
 function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
@@ -28,17 +30,18 @@ function onGreen(p = state.ball) { return dist(p, world.green) < world.green.r; 
 // カメラは常にボールを画面下に置き、ピンを画面の正面に置く。
 // ピンを越えた場合も forward が反転するため、プレイヤーは自然に振り返れる。
 function cameraView() {
-  const dx = world.pin.x - state.ball.x;
-  const dy = world.pin.y - state.ball.y;
+  const origin = state.cameraAnchor ?? state.ball;
+  const dx = world.pin.x - origin.x;
+  const dy = world.pin.y - origin.y;
   const remaining = Math.max(.01, Math.hypot(dx, dy));
   const forward = { x: dx / remaining, y: dy / remaining };
   const right = { x: forward.y, y: -forward.x };
   const scale = remaining > 125 ? 2.8 : remaining > 55 ? 2.8 + (125 - remaining) * .029 : 4.83 + (55 - remaining) * .072;
-  return { forward, right, scale };
+  return { forward, right, scale, origin };
 }
 function project(point, view = cameraView()) {
-  const dx = point.x - state.ball.x;
-  const dy = point.y - state.ball.y;
+  const dx = point.x - view.origin.x;
+  const dy = point.y - view.origin.y;
   return {
     x: canvas.width / 2 + (dx * view.right.x + dy * view.right.y) * view.scale,
     y: canvas.height - 42 - (dx * view.forward.x + dy * view.forward.y) * view.scale,
@@ -144,7 +147,7 @@ function hit() {
   if (lie === 'バンカー') range *= .48;
   if (lie === 'グリーン' && ui.club.value !== 'putter') range *= .5;
   const target = { x: state.ball.x + view.forward.x * Math.cos(angle) * range + view.right.x * Math.sin(angle) * range + state.wind.x * .85, y: state.ball.y + view.forward.y * Math.cos(angle) * range + view.right.y * Math.sin(angle) * range + state.wind.y * .55 };
-  const start = { ...state.ball }; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
+  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
   const started = performance.now();
   function frame(now) {
     const t = Math.min(1, (now - started) / 850); const ease = 1 - Math.pow(1 - t, 3);
@@ -157,6 +160,8 @@ function hit() {
 
 function finishShot(target) {
   state.ball = target;
+  // 着地後はアンカーを外す。次の描画で停止地点が画面下に来る。
+  state.cameraAnchor = null;
   if (onGreen()) {
     const roll = (state.greenSpeed - 1) * .65;
     state.ball.x += state.slopeX * roll; state.ball.y += state.slopeY * roll;
@@ -169,7 +174,7 @@ function finishShot(target) {
   state.animating = false; ui.hit.disabled = false; updateUI(); drawCourse();
 }
 
-function reset() { state.ball = {x:0,y:9}; state.strokes = 0; state.animating = false; setMessage('フェアウェイ中央を狙ってみよう。'); updateUI(); drawCourse(); }
+function reset() { state.ball = {x:0,y:9}; state.cameraAnchor = null; state.strokes = 0; state.animating = false; setMessage('フェアウェイ中央を狙ってみよう。'); updateUI(); drawCourse(); }
 function newWind() { state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.x = ((state.seed / 233280) * 2 - 1) * 5; state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.y = ((state.seed / 233280) * 2 - 1) * 5; setMessage(`風が変わりました。${windText()} を読んでください。`); updateUI(); drawCourse(); }
 
 function coursePack() {
