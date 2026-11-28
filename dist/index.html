@@ -44,14 +44,27 @@
           <label for="club">クラブ</label>
           <select id="club">
             <option value="driver">Driver</option>
-            <option value="iron" selected>7 Iron</option>
-            <option value="wedge">Wedge</option>
+            <option value="wood3">3 Wood</option>
+            <option value="wood5">5 Wood</option>
+            <option value="hybrid">Hybrid</option>
+            <option value="iron4">4 Iron</option>
+            <option value="iron5">5 Iron</option>
+            <option value="iron6">6 Iron</option>
+            <option value="iron7" selected>7 Iron</option>
+            <option value="iron8">8 Iron</option>
+            <option value="iron9">9 Iron</option>
+            <option value="pw">PW</option>
+            <option value="gw">GW</option>
+            <option value="sw">SW</option>
+            <option value="lw">LW</option>
             <option value="putter">Putter</option>
           </select>
           <label for="aim">狙い <output id="aimValue">0°</output></label>
           <input id="aim" type="range" min="-28" max="28" value="0" />
           <label for="power">パワー <output id="powerValue">72%</output></label>
-          <input id="power" type="range" min="25" max="100" value="72" />
+          <input id="power" type="range" min="5" max="100" value="72" />
+          <label for="grip">短く持つ <output id="gripValue">標準</output></label>
+          <input id="grip" type="range" min="0" max="100" value="0" />
         </div>
 
         <div class="actions">

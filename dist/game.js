@@ -2,8 +2,8 @@ const canvas = document.querySelector('#course');
 const ctx = canvas.getContext('2d');
 
 const ui = {
-  aim: document.querySelector('#aim'), power: document.querySelector('#power'), club: document.querySelector('#club'),
-  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'),
+  aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), club: document.querySelector('#club'),
+  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'),
   hit: document.querySelector('#hit'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), greenKey: document.querySelector('#greenKey'),
@@ -14,7 +14,12 @@ const ui = {
 };
 
 const world = { w: 100, h: 195, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 } };
-const clubs = { driver: 202, iron: 145, wedge: 85, putter: 26 };
+// 数値はゲーム内メートル。番手差を作り、細かな距離はパワーと短く持つ操作で詰める。
+const clubs = {
+  driver: 215, wood3: 190, wood5: 175, hybrid: 160,
+  iron4: 150, iron5: 140, iron6: 130, iron7: 120, iron8: 110, iron9: 100,
+  pw: 85, gw: 70, sw: 52, lw: 38, putter: 20,
+};
 const state = {
   ball: { x: 0, y: 9 }, wind: { x: 1.7, y: -2.7 }, strokes: 0, animating: false,
   slopeX: 2, slopeY: 1, greenSpeed: 2, readGreen: true, seed: 4,
@@ -57,6 +62,38 @@ function lieFor(p = state.ball) {
   return p.y < 18 ? 'ティー' : 'フェアウェイ';
 }
 
+function lieMultiplier(lie, club) {
+  if (lie === 'ラフ') return .78;
+  if (lie === 'バンカー') return .48;
+  if (lie === 'グリーン' && club !== 'putter') return .5;
+  return 1;
+}
+
+// 狙い線、弾道、停止地点で必ず同じ計算を使う。
+function shotPlan() {
+  const lie = lieFor();
+  const club = ui.club.value;
+  const angle = Number(ui.aim.value) * Math.PI / 180;
+  const view = cameraView();
+  const power = Number(ui.power.value) / 100;
+  // 短く持つほど有効な回転半径とヘッドスピードを下げ、微妙な距離を作れる。
+  const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
+  const range = clubs[club] * power * gripFactor * lieMultiplier(lie, club);
+  // パターは地面を転がるため風の影響を受けない。短いアプローチも滞空時間が短く、影響を小さくする。
+  const windFactor = club === 'putter' ? 0 : 1.45 * Math.pow(Math.min(range, 220) / 220, 1.35);
+  const landing = {
+    x: state.ball.x + view.forward.x * Math.cos(angle) * range + view.right.x * Math.sin(angle) * range + state.wind.x * windFactor,
+    y: state.ball.y + view.forward.y * Math.cos(angle) * range + view.right.y * Math.sin(angle) * range + state.wind.y * windFactor,
+  };
+  const stop = { ...landing };
+  if (onGreen(landing)) {
+    const roll = (state.greenSpeed - 1) * .42 * (.3 + Math.min(1, range / 12));
+    stop.x += state.slopeX * roll;
+    stop.y += state.slopeY * roll;
+  }
+  return { lie, club, range, landing, stop };
+}
+
 function windText() {
   const x = state.wind.x, y = state.wind.y;
   const dirs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
@@ -73,6 +110,7 @@ function updateUI() {
   ui.strokes.textContent = state.strokes;
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}°`;
   ui.powerValue.textContent = `${ui.power.value}%`;
+  ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
   ui.greenKey.hidden = !state.readGreen || dist(state.ball, world.green) >= 70;
   const aimLimit = onGreen() ? 80 : 45;
   ui.aim.min = -aimLimit;
@@ -109,8 +147,8 @@ function drawCourse() {
   const pin = map(world.pin.x, world.pin.y); ctx.strokeStyle = '#fff8d8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(pin.x,pin.y); ctx.lineTo(pin.x,pin.y-48); ctx.stroke(); ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x,pin.y-48); ctx.lineTo(pin.x+32,pin.y-39); ctx.lineTo(pin.x,pin.y-29); ctx.closePath(); ctx.fill();
   // Tee marker
   const tee = map(0, 9); ctx.fillStyle = '#fff1c6'; ctx.beginPath(); ctx.arc(tee.x-11,tee.y,6,0,Math.PI*2); ctx.arc(tee.x+11,tee.y,6,0,Math.PI*2); ctx.fill();
-  // Aiming line
-  if (!state.animating) { const a = Number(ui.aim.value) * Math.PI / 180; const p = Number(ui.power.value) / 100 * clubs[ui.club.value] * .9; const end = { x: state.ball.x + view.forward.x * Math.cos(a) * p + view.right.x * Math.sin(a) * p, y: state.ball.y + view.forward.y * Math.cos(a) * p + view.right.y * Math.sin(a) * p }; const s = project(state.ball, view), e = project(end, view); ctx.setLineDash([9, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.lineTo(e.x,e.y); ctx.stroke(); ctx.setLineDash([]); }
+  // 狙い線は風・ライ・グリーンの転がりまで含めた予想停止地点を示す。
+  if (!state.animating) { const plan = shotPlan(); const s = project(state.ball, view), e = project(plan.stop, view); ctx.setLineDash([9, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.lineTo(e.x,e.y); ctx.stroke(); ctx.setLineDash([]); }
   // Ball
   const ball = project(state.ball, view); ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
   drawLabels(view);
@@ -139,14 +177,8 @@ function hit() {
   if (state.animating) return;
   const lie = lieFor();
   if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
-  const angle = Number(ui.aim.value) * Math.PI / 180;
-  const view = cameraView();
-  const power = Number(ui.power.value) / 100;
-  let range = clubs[ui.club.value] * power;
-  if (lie === 'ラフ') range *= .78;
-  if (lie === 'バンカー') range *= .48;
-  if (lie === 'グリーン' && ui.club.value !== 'putter') range *= .5;
-  const target = { x: state.ball.x + view.forward.x * Math.cos(angle) * range + view.right.x * Math.sin(angle) * range + state.wind.x * .85, y: state.ball.y + view.forward.y * Math.cos(angle) * range + view.right.y * Math.sin(angle) * range + state.wind.y * .55 };
+  const plan = shotPlan();
+  const target = plan.stop;
   const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
   const started = performance.now();
   function frame(now) {
@@ -163,8 +195,6 @@ function finishShot(target) {
   // 着地後はアンカーを外す。次の描画で停止地点が画面下に来る。
   state.cameraAnchor = null;
   if (onGreen()) {
-    const roll = (state.greenSpeed - 1) * .65;
-    state.ball.x += state.slopeX * roll; state.ball.y += state.slopeY * roll;
     const toPin = dist(state.ball, world.pin);
     if (toPin < 1.8) { state.ball = { ...world.pin }; setMessage('ナイスイン！ カップインです。'); }
     else setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
@@ -206,7 +236,7 @@ function exportPack() {
   setMessage('コースパックをこの端末に保存しました。公開サイトへは送信されません。'); updateUI();
 }
 
-[ui.aim, ui.power, ui.club].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
+[ui.aim, ui.power, ui.grip, ui.club].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
 ui.hit.addEventListener('click', hit); ui.reset.addEventListener('click', reset); ui.newWind.addEventListener('click', newWind);
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
 ui.studio.addEventListener('click', () => ui.dialog.showModal());
