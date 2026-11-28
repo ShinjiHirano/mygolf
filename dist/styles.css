@@ -184,4 +184,5 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
   .game-shell { display: flex; flex-direction: column; height: 100dvh; min-height: 100dvh; }
   .topbar, .statusbar, .course-trajectory, .play-screen { flex: 0 0 auto; }
   .course-stage { flex: 1 1 auto; height: auto; min-height: 19rem; }
+  .course-vertical-control input[type="range"] { height: clamp(6.25rem, 20dvh, 8rem); }
 }
