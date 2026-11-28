@@ -3,7 +3,7 @@ const ctx = canvas.getContext('2d');
 
 const ui = {
   aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
-  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'),
+  aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'), treeClearance: document.querySelector('#treeClearance'), treeClearanceLabel: document.querySelector('#treeClearanceLabel'),
   hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
@@ -132,6 +132,7 @@ function lieMultiplier(lie, club) {
 // 距離表は40m/sを基準にする。実測値に寄せた緩やかな係数で、怪物級の速度も扱える。
 function headSpeedFactor() { return Math.max(.55, Math.min(1.65, 1 + (state.headSpeed - 40) * .03)); }
 function flightApex(plan) {
+  if (plan.club === 'putter') return 0;
   const loft = clubLofts[plan.club] ?? 30;
   const speedEffect = .82 + headSpeedFactor() * .18;
   return Math.min(38, Math.max(3, plan.range * (.052 + loft / 410) * speedEffect));
@@ -350,13 +351,26 @@ function updateUI() {
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
   ui.experienceValue.textContent = `${state.experience < 30 ? '見習い' : state.experience < 70 ? '中級' : '熟練'} ${state.experience}`;
   ui.headSpeedValue.textContent = `${state.headSpeed.toFixed(1)} m/s`;
+  const selectedPlan = shotPlan();
   if (onGreen() && ui.club.value === 'putter') ui.clubDistance.textContent = '平坦時: パワー80%でピン';
   else {
     const power = Number(ui.power.value) / 100;
     const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
     const base = clubs[ui.club.value] * headSpeedFactor();
     const current = base * power * gripFactor * lieMultiplier(lieFor(), ui.club.value);
-    ui.clubDistance.textContent = `100% ${yards(base)}yd · 現在 ${yards(current)}yd`;
+    ui.clubDistance.textContent = `100% ${yards(base)}yd · 現在 ${yards(current)}yd · 最高点 ${flightApex(selectedPlan).toFixed(1)}m`;
+  }
+  const forwardTrees = activeTrees().filter(tree => {
+    const view = cameraView();
+    return (tree.x - state.ball.x) * view.forward.x + (tree.y - state.ball.y) * view.forward.y > 0;
+  });
+  ui.treeClearance.hidden = forwardTrees.length === 0;
+  ui.treeClearanceLabel.hidden = forwardTrees.length === 0;
+  if (forwardTrees.length) {
+    const trunkTop = Math.max(...forwardTrees.map(tree => tree.trunkHeight));
+    const foliageBottom = Math.min(...forwardTrees.map(tree => tree.canopyBase));
+    const foliageTop = Math.max(...forwardTrees.map(tree => tree.canopyTop));
+    ui.treeClearance.textContent = `幹 0–${trunkTop.toFixed(1)}m ／ 葉 ${foliageBottom.toFixed(1)}–${foliageTop.toFixed(1)}m`;
   }
   ui.greenKey.hidden = !state.readGreen || dist(state.ball, world.green) >= 70;
   const aimLimit = onGreen() ? 80 : 45;
