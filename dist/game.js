@@ -352,8 +352,10 @@ function layoutCourseControls() {
   if (ui.courseStage.offsetParent === null) return;
   const stage = ui.courseStage.getBoundingClientRect();
   const topControls = ui.courseTopControls.getBoundingClientRect();
-  const topControlsBottom = Math.max(0, topControls.bottom - stage.top);
-  ui.courseSideControls.style.setProperty('--top-controls-bottom', `${topControlsBottom}px`);
+  // グリーン読みに切り替わった時は凡例の下から始め、目線ゲージとも重ねない。
+  const greenKeyBottom = ui.greenKey.hidden ? 0 : ui.greenKey.getBoundingClientRect().bottom;
+  const topControlsBottom = Math.max(0, topControls.bottom - stage.top, greenKeyBottom - stage.top);
+  ui.courseStage.style.setProperty('--top-controls-bottom', `${topControlsBottom}px`);
 }
 function updateRoundModeControls() {
   const practice = ui.roundMode.value === 'practice';
