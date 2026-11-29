@@ -1,6 +1,18 @@
 const canvas = document.querySelector('#course');
 const ctx = canvas.getContext('2d');
 
+// Canvas の内部アスペクト比を表示領域へ合わせる。横方向の基準幅は維持し、
+// 高さだけを画面比率に合わせるので、コースの縮尺を保ちながら円を歪ませない。
+function resizeCourseCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return;
+  const width = 1200;
+  const height = Math.round(width * rect.height / rect.width);
+  if (canvas.width === width && canvas.height === height) return;
+  canvas.width = width;
+  canvas.height = height;
+}
+
 const ui = {
   aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'), treeClearance: document.querySelector('#treeClearance'), treeClearanceLabel: document.querySelector('#treeClearanceLabel'), trajectory: document.querySelector('#trajectory'), trajectoryPanel: document.querySelector('#trajectoryPanel'), trajectorySummary: document.querySelector('#trajectorySummary'),
@@ -69,7 +81,7 @@ function showScreen(name) {
   ui.settingsScreen.hidden = name !== 'settings';
   document.body.dataset.screen = name;
   window.scrollTo(0, 0);
-  requestAnimationFrame(layoutCourseControls);
+  requestAnimationFrame(() => { layoutCourseControls(); drawCourse(); });
 }
 function inHazard(point, hazard) {
   const cos = Math.cos(hazard.rotation), sin = Math.sin(hazard.rotation);
@@ -570,6 +582,7 @@ function updateUI() {
 }
 
 function drawCourse() {
+  resizeCourseCanvas();
   if (state.puttRolling) { drawPuttView(); return; }
   // グリーン上は停止中もボール後方からピンを見る。俯瞰図には戻さない。
   if (onGreen()) { drawPuttView(); return; }
@@ -1151,7 +1164,7 @@ ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', adv
 ui.reset.addEventListener('click', () => { reset(); showScreen('play'); });
 ui.openSettings.addEventListener('click', () => showScreen('settings'));
 ui.closeSettings.addEventListener('click', () => showScreen('play'));
-window.addEventListener('resize', layoutCourseControls);
+window.addEventListener('resize', () => { layoutCourseControls(); drawCourse(); });
 ui.roundMode.addEventListener('change', updateRoundModeControls);
 ui.startRound.addEventListener('click', () => { startSelectedRound(); showScreen('play'); });
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
