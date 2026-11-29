@@ -165,10 +165,11 @@ function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
     y: view.forward.y * Math.cos(angle) + view.right.y * Math.sin(angle),
   };
   const normalRange = clubs[club] * headSpeedFactor() * power * gripFactor * lieMultiplier(lie, club);
-  // パットは「80%でピンまで」を基準にする。風は無視し、短く持つほど
-  // 同じパワーでも届かなくなるため、細かい距離を作れる。
+  // パットは 50% を平坦時の基準タッチにする。強い側は少なくとも
+  // 20m（約22yd）まで伸ばし、長いパットでは残り距離の2倍まで打てる。
+  // 前半は細かく、後半だけ伸びを強めるため、基準タッチ付近を調整しやすい。
   const range = lie === 'グリーン' && club === 'putter'
-    ? dist(state.ball, world.pin) * (power / .8) * gripFactor
+    ? putterRange(dist(state.ball, world.pin), power) * gripFactor
     : normalRange;
   // フェース向きと軌道との差（スピン軸）が大きいほど、飛行中に横へ曲がる。
   const shapeFactor = club === 'putter' ? 0 : Math.max(.42, Math.min(.98, clubs[club] / 205));
@@ -193,6 +194,15 @@ function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
 function normalize(vector) {
   const length = Math.hypot(vector.x, vector.y) || 1;
   return { x: vector.x / length, y: vector.y / length };
+}
+
+function putterRange(remaining, power) {
+  const ratio = Math.max(0, Math.min(1, power));
+  if (ratio <= .5) return remaining * ratio * 2;
+  const maxRange = Math.max(clubs.putter, remaining * 2);
+  const upper = ratio - .5;
+  // 50% で remaining、傾きも連続したまま 100% で maxRange へ届く。
+  return remaining + remaining * 2 * upper + 4 * (maxRange - remaining * 2) * upper * upper;
 }
 
 function nextRandom() { state.seed = (state.seed * 9301 + 49297) % 233280; return state.seed / 233280; }
@@ -887,7 +897,7 @@ function drawPuttView() {
   if (!state.puttRolling && !state.cupIn) {
     const plan = shotPlan();
     // 停止ガイドは平面基準の2Dオーバーレイ。傾斜・芝目・起伏は一切混ぜない。
-    // ピンまでの画面距離を80%基準の半径にし、狙い角を変えても必ず同一半径を保つ。
+    // 現在のパワーでの画面距離を半径にし、狙い角を変えても必ず同一半径を保つ。
     const pinDistance = Math.max(.15, dist(state.ball, world.pin));
     const referenceRadius = Math.hypot(pin.x - ball.x, pin.y - ball.y) * plan.range / pinDistance;
     const aimAngle = Number(ui.aim.value) * Math.PI / 180;
@@ -988,8 +998,8 @@ function hit() {
 
 function startPutt(plan) {
   const start = { ...state.ball };
-  // 80%基準の距離と、実際に減速する値を同じ係数で結ぶ。
-  // 平坦・無芝目なら80%はピンまで、90%は必ずオーバーする。
+  // パワーから求めた距離と、実際に減速する値を同じ係数で結ぶ。
+  // 平坦・無芝目なら50%はピンまで、以降はロングパットの領域へ伸びる。
   const rollingDeceleration = puttRollingDeceleration();
   const initialSpeed = Math.sqrt(2 * rollingDeceleration * Math.max(.15, plan.range));
   let position = { ...start };
@@ -1077,7 +1087,7 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
     const part = treeHit.part === 'trunk' ? '幹' : '葉';
     setMessage(`木の${part}に当たって落ちました。低くくぐるか、樹冠を越える高さを選びましょう。`);
   } else if (onGreen()) {
-    if (ui.club.value !== 'putter') { ui.club.value = 'putter'; ui.power.value = 80; ui.grip.value = 0; }
+    if (ui.club.value !== 'putter') { ui.club.value = 'putter'; ui.power.value = 50; ui.grip.value = 0; }
     const toPin = dist(state.ball, world.pin);
     if (toPin < 1.8) { state.ball = { ...world.pin }; state.cupIn = true; setMessage('ナイスイン！ カップインです。'); }
     else setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);

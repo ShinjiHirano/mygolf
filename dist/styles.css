@@ -55,6 +55,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .course-vertical-control output { color: #d8f7b0; font-size: .48rem; }
 .course-vertical-control input { grid-column: 2; grid-row: 1 / span 3; width: 1.15rem; height: 5.1rem; margin: 0; writing-mode: vertical-lr; direction: rtl; appearance: slider-vertical; -webkit-appearance: slider-vertical; }
 .course-vertical-control span, .course-vertical-control output { grid-column: 1; }
+.course-vertical-control[for="power"]::before { position: absolute; top: 50%; right: .08rem; z-index: 1; width: .5rem; height: .12rem; content: ""; pointer-events: none; border-radius: 999px; background: #f8ffcf; box-shadow: 0 0 .25rem #c8f078aa; }
 .course-vertical-control[for="power"]::after { position: absolute; top: .65rem; right: .15rem; bottom: .65rem; width: .35rem; content: ""; pointer-events: none; background: repeating-linear-gradient(to bottom, transparent 0 19%, #eaffd799 19% 20%); }
 .course-aim-control { position: absolute; right: 5.5rem; bottom: .32rem; left: .45rem; display: grid; gap: .1rem; padding: .2rem .35rem; border: 1px solid #83b87a77; border-radius: .5rem; background: #052f26d9; color: #eaffd7; font-size: .58rem; font-weight: 800; }
 .course-aim-control output { color: #d8f7b0; }
