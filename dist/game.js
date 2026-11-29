@@ -73,6 +73,8 @@ const state = {
   cupIn: false,
   cupSuspense: false,
   cupCelebrationStart: 0,
+  puttMiss: false,
+  puttMissStart: 0,
   roundMode: 'official',
   practiceHoleIndex: 1,
 };
@@ -497,7 +499,7 @@ function loadHole(index, announce = true) {
   const hole = currentHole();
   Object.assign(world.green, hole.green); Object.assign(world.pin, hole.pin);
   state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null; state.flightHeight = 0;
-  state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.cupIn = false; state.cupSuspense = false; state.cupCelebrationStart = 0; state.animating = false;
+  state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.cupIn = false; state.cupSuspense = false; state.cupCelebrationStart = 0; state.puttMiss = false; state.puttMissStart = 0; state.animating = false;
   state.slopeX = hole.terrain.slopeX; state.slopeY = hole.terrain.slopeY; state.greenSpeed = hole.terrain.speed;
   state.undulation = hole.terrain.undulation; state.grain = { x: hole.terrain.grainX, y: hole.terrain.grainY };
   ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
@@ -579,7 +581,7 @@ function updateUI() {
   const read = greenRead();
   ui.readingSummary.textContent = `${read.slopeText} / ${read.grainText}`;
   canvas.setAttribute('aria-label', onGreen() ? 'グリーンのパッティングビュー' : 'フェアウェイのプレイヤービュー');
-  document.body.classList.toggle('putting-mode', onGreen() && (!state.animating || state.cupIn));
+  document.body.classList.toggle('putting-mode', onGreen() && (!state.animating || state.cupIn || state.puttMiss));
   drawTrajectoryProfile(selectedPlan);
   if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
   layoutCourseControls();
@@ -589,7 +591,7 @@ function drawCourse() {
   resizeCourseCanvas();
   if (state.puttRolling) { drawPuttView(); return; }
   // グリーン上は停止中もボール後方からピンを見る。俯瞰図には戻さない。
-  if (onGreen() && (!state.animating || state.cupIn)) { drawPuttView(); return; }
+  if (onGreen() && (!state.animating || state.cupIn || state.puttMiss)) { drawPuttView(); return; }
   drawFairwayPlayerView();
 }
 
@@ -952,6 +954,12 @@ function drawPuttView() {
     ctx.strokeStyle = '#0b3a28bb'; ctx.strokeText('入るか…？', canvas.width / 2, canvas.height * .24);
     ctx.fillStyle = '#f5ffb8'; ctx.fillText('入るか…？', canvas.width / 2, canvas.height * .24); ctx.restore();
   }
+  if (state.puttMiss) {
+    const progress = Math.min(1, (performance.now() - state.puttMissStart) / 180);
+    ctx.save(); ctx.globalAlpha = progress; ctx.textAlign = 'center'; ctx.font = '900 40px ui-rounded, sans-serif'; ctx.lineWidth = 8;
+    ctx.strokeStyle = '#0b3a28bb'; ctx.strokeText('惜しい！', canvas.width / 2, canvas.height * .24);
+    ctx.fillStyle = '#ffe47b'; ctx.fillText('惜しい！', canvas.width / 2, canvas.height * .24); ctx.restore();
+  }
   ctx.fillStyle = '#efffe2'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText('PUTTING VIEW', 22, 34);
 }
 
@@ -1100,12 +1108,15 @@ function startPutt(plan) {
   let elapsed = 0;
   let lipped = false;
   let suspense = false;
+  let cupCloseup = false;
   state.cameraAnchor = { ...start };
   state.flightHeight = 0;
   state.puttRolling = true;
   state.puttTrail = [{ ...start }];
   state.puttResult = null;
   state.cupSuspense = false;
+  state.puttMiss = false;
+  state.puttMissStart = 0;
   state.animating = true;
   state.strokes += 1;
   ui.hit.disabled = true;
@@ -1121,6 +1132,12 @@ function startPutt(plan) {
     const movingTowardCup = velocity.x * toCup.x + velocity.y * toCup.y > 0;
     const currentDirection = currentSpeed ? { x: velocity.x / currentSpeed, y: velocity.y / currentSpeed } : plan.direction;
     const likelyToReachCup = currentSpeed * currentSpeed / (2 * puttRollingResistance(currentDirection)) >= distanceToCup * .92;
+    // カップ付近へ来たら、入る・外れるに関係なくカップを中心に寄る。
+    // これで通過やリップアウトの最後までを、遠景にせず確認できる。
+    if (!cupCloseup && distanceToCup < 3.2 && movingTowardCup) {
+      state.cameraAnchor = { x: world.pin.x - plan.direction.x * 2.6, y: world.pin.y - plan.direction.y * 2.6 };
+      cupCloseup = true;
+    }
     // カップ際の弱い球だけ、物理時間と演出を同時にゆっくりにする。
     // 強すぎる球はこの間を作らず、そのままリップアウトさせる。
     if (!suspense && !lipped && distanceToCup < .8 && movingTowardCup && likelyToReachCup && currentSpeed < 1.55) {
@@ -1155,19 +1172,19 @@ function startPutt(plan) {
     state.puttTrail.push({ ...position });
     drawCourse();
     if (speed > .07 && elapsed < 8) requestAnimationFrame(frame);
-    else finishPutt({ position, cupIn: false, lipped, plan, start });
+    else finishPutt({ position, cupIn: false, lipped, plan, start, cupCloseup });
   }
   requestAnimationFrame(frame);
 }
 
 function finishPutt(result) {
   state.ball = { ...result.position };
-  state.cameraAnchor = null;
   state.flightHeight = 0;
   state.puttRolling = false;
   state.puttTrail = [];
   state.cupSuspense = false;
   if (result.cupIn) {
+    state.cameraAnchor = null;
     state.ball = { ...world.pin };
     state.cupIn = true;
     state.cupCelebrationStart = performance.now();
@@ -1183,17 +1200,35 @@ function finishPutt(result) {
     return;
   } else {
     state.cupCelebrationStart = 0;
-    state.animating = false;
+    // 近い外れは直前からの寄りを保つ。大きくショートしたときも、停止球と
+    // カップが同じ画面に入るボール基準の寄りへ切り替える。
+    if (!result.cupCloseup) state.cameraAnchor = { ...result.position };
+    state.puttMiss = true;
+    state.puttMissStart = performance.now();
+    state.animating = true;
     const remaining = dist(state.ball, world.pin);
     const passedCup = result.plan && ((state.ball.x - world.pin.x) * result.plan.direction.x + (state.ball.y - world.pin.y) * result.plan.direction.y) > 0;
     const reachedLine = result.start && dist(result.start, state.ball) >= dist(result.start, world.pin) * .9;
-    if (result.lipped) setMessage('カップをかすめた！ 強すぎです。');
-    else if (passedCup) setMessage(`強すぎ！ カップを越えて残り ${yards(remaining)} yd。`);
-    else if (reachedLine) setMessage(`ラインを外れて残り ${yards(remaining)} yd。傾きと芝目を読み直しましょう。`);
-    else setMessage(`あと ${yards(remaining)} yd。届きませんでした。`);
+    if (result.lipped) setMessage('惜しい！ カップをかすめた、強すぎです。');
+    else if (passedCup) setMessage(`惜しい！ カップを越えて残り ${yards(remaining)} yd。`);
+    else if (reachedLine) setMessage(`惜しい！ ラインを外れて残り ${yards(remaining)} yd。`);
+    else setMessage(`残念！ あと ${yards(remaining)} yd、届きませんでした。`);
+    updateUI();
+    function holdMiss(now) {
+      drawCourse();
+      if (now - state.puttMissStart < 1050) requestAnimationFrame(holdMiss);
+      else {
+        state.puttMiss = false;
+        state.puttMissStart = 0;
+        state.cameraAnchor = null;
+        state.animating = false;
+        updateUI();
+        drawCourse();
+      }
+    }
+    requestAnimationFrame(holdMiss);
+    return;
   }
-  updateUI();
-  drawCourse();
 }
 
 function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = null) {
