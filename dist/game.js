@@ -69,6 +69,8 @@ const state = {
   puttTrail: [],
   approachRolling: false,
   approachTrail: [],
+  groundRolling: false,
+  groundTrail: [],
   puttResult: null,
   cupIn: false,
   cupSuspense: false,
@@ -169,6 +171,17 @@ function flightApex(plan) {
   return Math.min(38, Math.max(3, plan.range * (.09 + loft / 180) * speedEffect));
 }
 
+// キャリー後のランは、低ロフトほど前へ進み、高ロフトほどその場に止まる簡易モデル。
+// ラフやバンカーでは芝・砂に食われ、風は着地した球には作用させない。
+function landingRollDistance(club, range, lie) {
+  if (club === 'putter') return 0;
+  const loft = clubLofts[club] ?? 45;
+  const lowLoft = Math.max(0, Math.min(1, (60 - loft) / 50));
+  const surfaceFactor = { 'ティー': .82, 'フェアウェイ': .95, 'ラフ': .38, 'バンカー': .12, 'グリーン': .5 }[lie] ?? .8;
+  const ratio = .01 + .12 * lowLoft * lowLoft;
+  return Math.max(.25, Math.min(28, range * ratio * surfaceFactor));
+}
+
 // 狙い線、弾道、停止地点で必ず同じ計算を使う。
 function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
   const lie = lieFor();
@@ -199,14 +212,9 @@ function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
     x: state.ball.x + direction.x * range + side.x * curve + state.wind.x * windFactor,
     y: state.ball.y + direction.y * range + side.y * curve + state.wind.y * windFactor,
   };
-  const stop = { ...landing };
-  if (onGreen(landing)) {
-    const roll = (state.greenSpeed - 1) * .42 * (.3 + Math.min(1, range / 12));
-    const downhill = greenDownhillForce(landing);
-    stop.x += downhill.x * roll * 5.25;
-    stop.y += downhill.y * roll * 5.25;
-  }
-  return { lie, club, range, direction, landing, stop, curve, impact };
+  const rollDistance = landingRollDistance(club, range, lie);
+  const stop = { x: landing.x + direction.x * rollDistance, y: landing.y + direction.y * rollDistance };
+  return { lie, club, range, direction, landing, stop, rollDistance, curve, impact };
 }
 
 function normalize(vector) {
@@ -499,7 +507,7 @@ function loadHole(index, announce = true) {
   const hole = currentHole();
   Object.assign(world.green, hole.green); Object.assign(world.pin, hole.pin);
   state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null; state.flightHeight = 0;
-  state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.cupIn = false; state.cupSuspense = false; state.cupCelebrationStart = 0; state.puttMiss = false; state.puttMissStart = 0; state.animating = false;
+  state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.groundRolling = false; state.groundTrail = []; state.cupIn = false; state.cupSuspense = false; state.cupCelebrationStart = 0; state.puttMiss = false; state.puttMissStart = 0; state.animating = false;
   state.slopeX = hole.terrain.slopeX; state.slopeY = hole.terrain.slopeY; state.greenSpeed = hole.terrain.speed;
   state.undulation = hole.terrain.undulation; state.grain = { x: hole.terrain.grainX, y: hole.terrain.grainY };
   ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
@@ -551,7 +559,7 @@ function updateUI() {
     const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
     const base = clubs[ui.club.value] * headSpeedFactor();
     const current = base * power * gripFactor * lieMultiplier(lieFor(), ui.club.value);
-    ui.clubDistance.textContent = `100% ${yards(base)}yd · 現在 ${yards(current)}yd · 最高点 ${flightApex(selectedPlan).toFixed(1)}m`;
+    ui.clubDistance.textContent = `100% ${yards(base)}yd · キャリー ${yards(selectedPlan.range)}yd + ラン ${yards(selectedPlan.rollDistance)}yd · 最高点 ${flightApex(selectedPlan).toFixed(1)}m`;
   }
   const forwardTrees = activeTrees().filter(tree => {
     const view = cameraView();
@@ -754,9 +762,10 @@ function drawFairwayPlayerView() {
     const plan = shotPlan(), ball = courseLevelProject(state.ball, view), target = courseLevelProject(plan.stop, view);
     ctx.setLineDash([8, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(target.x, target.y); ctx.stroke(); ctx.setLineDash([]);
   }
-  if (state.approachTrail.length > 1) {
+  const rollTrail = state.groundRolling ? state.groundTrail : state.approachTrail;
+  if (rollTrail.length > 1) {
     ctx.strokeStyle = '#fff5a8cc'; ctx.lineWidth = 3; ctx.setLineDash([6, 7]); ctx.beginPath();
-    state.approachTrail.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
+    rollTrail.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
     ctx.stroke(); ctx.setLineDash([]);
   }
   drawTrees(view);
@@ -764,7 +773,7 @@ function drawFairwayPlayerView() {
   const ballRadius = Math.max(4, 12 - ball.depth / 24);
   ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
   if (state.flightHeight > 0) { ctx.fillStyle = '#092e2266'; ctx.beginPath(); ctx.ellipse(ball.x, courseLevelProject(state.ball, view).y + 4, ballRadius * 1.2, ballRadius * .34, 0, 0, Math.PI * 2); ctx.fill(); }
-  ctx.fillStyle = '#efffe2'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText(state.approachRolling ? 'GREEN ROLL' : state.animating ? 'BALL FLIGHT' : 'PLAYER VIEW', 22, 34);
+  ctx.fillStyle = '#efffe2'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText(state.approachRolling ? 'GREEN ROLL' : state.groundRolling ? 'RUN OUT' : state.animating ? 'BALL FLIGHT' : 'PLAYER VIEW', 22, 34);
 }
 
 function drawPuttingReadView() {
@@ -1044,6 +1053,10 @@ function hit() {
       state.flightHeight = 0;
       drawCourse();
       window.setTimeout(() => startApproachRoll(plan, impact), 130);
+    } else if (plan.rollDistance > .15) {
+      state.flightHeight = 0;
+      drawCourse();
+      window.setTimeout(() => startGroundRoll(plan, impact), 90);
     } else finishShot(target, impact);
   }
   requestAnimationFrame(frame);
@@ -1053,8 +1066,7 @@ function hit() {
 // 距離が大きい／ロフトが立つほどリリースは伸びるが、グリーン外へ転がり出ることもある。
 function startApproachRoll(plan, impact) {
   const start = { ...state.ball };
-  const loft = clubLofts[plan.club] ?? 50;
-  const release = Math.max(.45, Math.min(6.5, plan.range * (.025 + Math.max(0, 58 - loft) * .0015) * (1 + (state.greenSpeed - 1) * .18)));
+  const release = Math.max(.35, Math.min(6.5, plan.rollDistance * (1 + (state.greenSpeed - 1) * .18)));
   const rollingDeceleration = puttRollingDeceleration();
   // 打ち手の位置では遠すぎるため、着地点の少し後ろへ固定カメラを置く。
   // ボールそのものには追従させず、転がる軌跡とカップの位置関係を見せる。
@@ -1088,6 +1100,30 @@ function startApproachRoll(plan, impact) {
     drawCourse();
     if (onGreen(position) && speed > .08 && elapsed < 5) requestAnimationFrame(frame);
     else finishShot(position, impact);
+  }
+  requestAnimationFrame(frame);
+}
+
+// フェアウェイなどの着地後も、ロフトから決めたランを短いアニメーションで見せる。
+function startGroundRoll(plan, impact) {
+  const start = { ...state.ball };
+  const duration = Math.min(850, 250 + plan.rollDistance * 26);
+  const started = performance.now();
+  state.groundRolling = true;
+  state.groundTrail = [{ ...start }];
+  setMessage(`着地。${yards(plan.rollDistance)} yd のランを見せます…`);
+  function frame(now) {
+    const t = Math.min(1, (now - started) / duration);
+    // 着地直後は勢いよく、止まる直前はゆっくり転がる。
+    const ease = 1 - Math.pow(1 - t, 2.4);
+    state.ball = {
+      x: start.x + (plan.stop.x - start.x) * ease,
+      y: start.y + (plan.stop.y - start.y) * ease,
+    };
+    state.groundTrail.push({ ...state.ball });
+    drawCourse();
+    if (t < 1) requestAnimationFrame(frame);
+    else finishShot(plan.stop, impact);
   }
   requestAnimationFrame(frame);
 }
@@ -1240,6 +1276,8 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
   state.puttTrail = [];
   state.approachRolling = false;
   state.approachTrail = [];
+  state.groundRolling = false;
+  state.groundTrail = [];
   if (treeHit) {
     const part = treeHit.part === 'trunk' ? '幹' : '葉';
     setMessage(`木の${part}に当たって落ちました。低くくぐるか、樹冠を越える高さを選びましょう。`);
