@@ -1392,6 +1392,30 @@ function drawPuttGreenGrid(view) {
   ctx.restore();
 }
 
+// 下り情報は複数地点で出すが、線ではなく「始点の丸 + 太い胴体 + 大きな矢尻」にして、
+// 矢尻の向きが下りであることを低い目線でも読み取れるようにする。
+function drawDownhillArrow(from, to, strength) {
+  const angle = Math.atan2(to.y - from.y, to.x - from.x);
+  const headLength = 13 + strength * 6;
+  const headWidth = 8 + strength * 4;
+  ctx.save();
+  ctx.lineCap = 'round';
+  // 暗い縁取りを先に描き、明るい芝・白い格子の上でも矢印を埋もれさせない。
+  ctx.strokeStyle = '#073c4dcc'; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+  ctx.strokeStyle = '#8fe9ff'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
+  ctx.fillStyle = '#073c4d'; ctx.beginPath(); ctx.arc(from.x, from.y, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#d0f6ff'; ctx.beginPath(); ctx.arc(from.x, from.y, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(to.x, to.y);
+  ctx.lineTo(to.x - Math.cos(angle - .52) * headLength, to.y - Math.sin(angle - .52) * headLength);
+  ctx.lineTo(to.x - Math.cos(angle + .52) * headLength, to.y - Math.sin(angle + .52) * headLength);
+  ctx.closePath(); ctx.fillStyle = '#073c4d'; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(to.x, to.y);
+  ctx.lineTo(to.x - Math.cos(angle - .52) * (headLength - 3), to.y - Math.sin(angle - .52) * (headLength - 3));
+  ctx.lineTo(to.x - Math.cos(angle + .52) * (headLength - 3), to.y - Math.sin(angle + .52) * (headLength - 3));
+  ctx.closePath(); ctx.fillStyle = '#9eeeff'; ctx.fill();
+  ctx.restore();
+}
+
 function drawPuttView() {
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
@@ -1413,9 +1437,8 @@ function drawPuttView() {
     ctx.fillStyle = sheen; ctx.fillRect(0, 0, W, H);
   }
   drawPuttGreenGrid(view);
-  // 青矢印だけを「ボールが流れる下り方向」として使う。
+  // 青矢印だけを「ボールが流れる下り方向」として使う。矢印の長さは局所的な傾斜の強さ。
   if (state.readGreen) {
-    ctx.strokeStyle = '#9ee7ffcc'; ctx.fillStyle = '#9ee7ff'; ctx.lineWidth = 3;
     const remaining = dist(view.origin, world.pin);
     // 短いパットでは、従来の 8m 先では矢印がすべてピン奥へ消える。
     // ボールとカップの間に読める大きさで配置する。
@@ -1428,12 +1451,12 @@ function drawPuttView() {
         const downhill = greenDownhillForce(start);
         if (Math.hypot(downhill.x, downhill.y) < .008) return;
         const direction = normalize(downhill);
-        const end = { x: start.x + direction.x * arrowLength, y: start.y + direction.y * arrowLength };
+        const strength = Math.min(1, Math.hypot(downhill.x, downhill.y) / .06);
+        const localLength = arrowLength * (.82 + strength * .58);
+        const end = { x: start.x + direction.x * localLength, y: start.y + direction.y * localLength };
         if (!isGreenSurface(start, .1) || !isGreenSurface(end, .1)) return;
         const from = greenLevelProject(start, view), to = greenLevelProject(end, view);
-        const angle = Math.atan2(to.y - from.y, to.x - from.x);
-        ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(to.x, to.y); ctx.lineTo(to.x - Math.cos(angle - .55) * 7, to.y - Math.sin(angle - .55) * 7); ctx.lineTo(to.x - Math.cos(angle + .55) * 7, to.y - Math.sin(angle + .55) * 7); ctx.closePath(); ctx.fill();
+        drawDownhillArrow(from, to, strength);
       });
     });
   }
