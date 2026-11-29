@@ -25,7 +25,7 @@ const ui = {
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
   scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'), savedCourses: document.querySelector('#savedCourses'), loadSavedCourse: document.querySelector('#loadSavedCourse'), deleteSavedCourse: document.querySelector('#deleteSavedCourse'), courseLibraryInfo: document.querySelector('#courseLibraryInfo'), resumeRound: document.querySelector('#resumeRound'), roundResumeInfo: document.querySelector('#roundResumeInfo'),
-  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), doglegStrengthValue: document.querySelector('#doglegStrengthValue'), elevationStrengthValue: document.querySelector('#elevationStrengthValue'), hillValue: document.querySelector('#hillValue'), valleyValue: document.querySelector('#valleyValue'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
+  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), doglegStrengthValue: document.querySelector('#doglegStrengthValue'), elevationStrengthValue: document.querySelector('#elevationStrengthValue'), hillValue: document.querySelector('#hillValue'), valleyValue: document.querySelector('#valleyValue'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
 
@@ -235,6 +235,59 @@ function drawLayoutPreview() {
   previewContext.fillStyle = '#d8f7b0'; previewContext.beginPath(); previewContext.arc(green.x, green.y, generated.green.r * scaleX, 0, Math.PI * 2); previewContext.fill();
   previewContext.fillStyle = '#ecf8e2'; previewContext.fillRect(tee.x - 10, tee.y - 4, 20, 8);
   previewContext.strokeStyle = '#fff'; previewContext.lineWidth = 3; previewContext.beginPath(); previewContext.moveTo(green.x, green.y); previewContext.lineTo(green.x, green.y - 22); previewContext.stroke();
+  drawLayoutProfile(generated);
+}
+
+function generatedFairwayHeight(hole, point) {
+  let height = hole.fairway.slopeX * point.x + hole.fairway.slopeY * point.y;
+  for (const feature of hole.fairway.features) {
+    const dx = point.x - feature.x, dy = point.y - feature.y;
+    height += feature.height * Math.exp(-(dx * dx + dy * dy) / (2 * feature.radius * feature.radius));
+  }
+  return height;
+}
+
+function drawLayoutProfile(hole) {
+  const profile = ui.layoutProfile;
+  const profileContext = profile.getContext('2d');
+  const width = profile.width, height = profile.height;
+  const padding = { left: 46, right: 34, top: 25, bottom: 34 };
+  const samples = Array.from({ length: 81 }, (_, index) => {
+    const progress = index / 80;
+    const point = { x: hole.doglegX * Math.sin(progress * Math.PI / 2), y: hole.green.y * progress };
+    return { progress, height: generatedFairwayHeight(hole, point) };
+  });
+  const low = Math.min(...samples.map(sample => sample.height));
+  const high = Math.max(...samples.map(sample => sample.height));
+  const spread = Math.max(2, high - low);
+  const minHeight = low - spread * .18, maxHeight = high + spread * .18;
+  const graphWidth = width - padding.left - padding.right, graphHeight = height - padding.top - padding.bottom;
+  const xFor = progress => padding.left + progress * graphWidth;
+  const yFor = value => padding.top + (maxHeight - value) / (maxHeight - minHeight) * graphHeight;
+  profileContext.clearRect(0, 0, width, height);
+  profileContext.fillStyle = '#0b402f'; profileContext.fillRect(0, 0, width, height);
+  profileContext.strokeStyle = '#c9edaf2d'; profileContext.lineWidth = 1;
+  for (let line = 0; line <= 4; line += 1) {
+    const y = padding.top + graphHeight * line / 4;
+    profileContext.beginPath(); profileContext.moveTo(padding.left, y); profileContext.lineTo(width - padding.right, y); profileContext.stroke();
+  }
+  profileContext.beginPath(); samples.forEach((sample, index) => {
+    const x = xFor(sample.progress), y = yFor(sample.height);
+    index ? profileContext.lineTo(x, y) : profileContext.moveTo(x, y);
+  });
+  profileContext.lineTo(xFor(1), height - padding.bottom); profileContext.lineTo(xFor(0), height - padding.bottom); profileContext.closePath();
+  const fill = profileContext.createLinearGradient(0, padding.top, 0, height - padding.bottom); fill.addColorStop(0, '#c3f36f99'); fill.addColorStop(1, '#306f4ccc'); profileContext.fillStyle = fill; profileContext.fill();
+  profileContext.beginPath(); samples.forEach((sample, index) => {
+    const x = xFor(sample.progress), y = yFor(sample.height);
+    index ? profileContext.lineTo(x, y) : profileContext.moveTo(x, y);
+  });
+  profileContext.strokeStyle = '#e9ffd7'; profileContext.lineWidth = 4; profileContext.stroke();
+  const start = samples[0].height, finish = samples[samples.length - 1].height, difference = finish - start;
+  profileContext.fillStyle = '#eaffd7'; profileContext.font = '700 16px system-ui'; profileContext.textAlign = 'center';
+  profileContext.fillText('ティー', xFor(0), height - 10); profileContext.fillText('グリーン', xFor(1), height - 10);
+  profileContext.fillStyle = '#b8d8c1'; profileContext.textAlign = 'right'; profileContext.font = '600 13px system-ui';
+  profileContext.fillText(`${maxHeight.toFixed(1)} m`, padding.left - 8, yFor(maxHeight) + 5); profileContext.fillText(`${minHeight.toFixed(1)} m`, padding.left - 8, yFor(minHeight) + 5);
+  ui.layoutProfileSummary.textContent = `グリーンまで ${difference >= 0 ? '+' : ''}${difference.toFixed(1)} m　最高差 ${(high - low).toFixed(1)} m`;
 }
 
 function renderLayoutEditor() {

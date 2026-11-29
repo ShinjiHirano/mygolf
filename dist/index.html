@@ -200,6 +200,11 @@
         <label class="layout-hole-picker" for="layoutHole">編集するホール <select id="layoutHole" aria-label="編集するホール"></select></label>
         <canvas id="layoutPreview" width="800" height="440" aria-label="編集中コースのレイアウトプレビュー"></canvas>
         <p id="layoutPreviewSummary" class="layout-preview-summary"></p>
+        <section class="layout-profile-section" aria-labelledby="layoutProfileTitle">
+          <div><h3 id="layoutProfileTitle">高低差の断面</h3><output id="layoutProfileSummary"></output></div>
+          <canvas id="layoutProfile" width="800" height="250" aria-label="ティーからグリーンまでの高低差断面図"></canvas>
+          <p>ティーからグリーンへ進む中心線に沿った地面の高さです。山と谷は局所的な起伏として表示します。</p>
+        </section>
         <section class="layout-controls" aria-label="ホールの特徴">
           <div class="layout-control-row">
             <span>進行方向</span>
