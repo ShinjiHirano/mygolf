@@ -678,6 +678,7 @@ function wedgeBackspin(club, power, gripFactor, lie) {
 function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
   const lie = lieFor();
   const club = ui.club.value;
+  const directDriver = directDriverAdjustment(lie, club);
   const angle = (Number(ui.aim.value) + impact.launchError) * Math.PI / 180;
   const view = cameraView();
   const power = Number(ui.power.value) / 100;
@@ -687,7 +688,7 @@ function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
     x: view.forward.x * Math.cos(angle) + view.right.x * Math.sin(angle),
     y: view.forward.y * Math.cos(angle) + view.right.y * Math.sin(angle),
   };
-  const normalRange = clubs[club] * headSpeedFactor() * power * gripFactor * lieMultiplier(lie, club);
+  const normalRange = clubs[club] * headSpeedFactor() * power * gripFactor * lieMultiplier(lie, club) * directDriver.carryFactor;
   // パットは 50% を平坦時の基準タッチにする。強い側は少なくとも
   // 20m（約22yd）まで伸ばし、長いパットでは残り距離の2倍まで打てる。
   // 前半は細かく、後半だけ伸びを強めるため、基準タッチ付近を調整しやすい。
@@ -707,7 +708,7 @@ function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
   const rollDistance = landingRollDistance(club, range, lie);
   const backspin = wedgeBackspin(club, power, gripFactor, lie);
   const stop = { x: landing.x + direction.x * rollDistance, y: landing.y + direction.y * rollDistance };
-  return { lie, club, range, direction, landing, stop, rollDistance, backspin, curve, impact };
+  return { lie, club, range, direction, landing, stop, rollDistance, backspin, curve, impact, directDriver };
 }
 
 function normalize(vector) {
@@ -733,7 +734,7 @@ function accuracyWindow() {
   const swingError = .9 + underswing * .55 + Math.pow(overswing, 1.45) * 9.8;
   const clubFactor = ui.club.value === 'putter' ? .35 : 1;
   const experienceFactor = 1 - Number(ui.experience.value) / 100 * .75;
-  return swingError * clubFactor * experienceFactor;
+  return swingError * clubFactor * experienceFactor * directDriverAdjustment().accuracyFactor;
 }
 const shotShapePresets = {
   straight: { face: 0, path: 0 },
@@ -945,6 +946,31 @@ function fairwayHeight(point) {
   return height;
 }
 
+// ティーではなく地面の芝から打つ Driver は、払い打ちの難しさを持たせる。
+// 足元の高さを前後・左右 1m で測る。右打ちの「左足下がり」は、狙い方向（左足側）が低い前後傾斜。
+function directDriverAdjustment(lie = lieFor(), club = ui.club.value) {
+  if (lie !== 'フェアウェイ' || club !== 'driver') {
+    return { active: false, carryFactor: 1, accuracyFactor: 1, lieLabel: '' };
+  }
+  const view = cameraView();
+  const point = state.ball;
+  const sample = (axis, distance) => fairwayHeight({ x: point.x + axis.x * distance, y: point.y + axis.y * distance });
+  const rightRise = (sample(view.right, 1) - sample(view.right, -1)) / 2;
+  const forwardRise = (sample(view.forward, 1) - sample(view.forward, -1)) / 2;
+  const sideTilt = Math.min(1, Math.abs(rightRise) / .12);
+  const frontBackTilt = Math.min(1, Math.abs(forwardRise) / .12);
+  const leftFootDown = forwardRise < -.018;
+  const leftFootUp = forwardRise > .018;
+  const severity = Math.min(1, sideTilt * .72 + frontBackTilt * .28);
+  return {
+    active: true,
+    // 平坦でもティーより芯を食いにくい。傾斜が強いほどキャリーと方向性を失う。
+    carryFactor: .92 - severity * .12,
+    accuracyFactor: 1.55 + severity * .85,
+    lieLabel: leftFootDown ? '左足下がり' : leftFootUp ? '左足上がり' : sideTilt > .2 || frontBackTilt > .2 ? '傾斜地' : '平らなライ',
+  };
+}
+
 // 狙い線の鉛直断面。左右の風・曲がりを意図的に除き、「高さ」だけを判断できる図にする。
 function drawTrajectoryProfile(plan) {
   const panel = ui.trajectoryPanel;
@@ -1084,12 +1110,10 @@ function updateUI() {
   const showClubDistance = !(onGreen() && ui.club.value === 'putter');
   ui.clubDistance.hidden = !showClubDistance;
   if (showClubDistance) {
-    const power = Number(ui.power.value) / 100;
-    const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
     const base = clubs[ui.club.value] * headSpeedFactor();
-    const current = base * power * gripFactor * lieMultiplier(lieFor(), ui.club.value);
     const spinNote = selectedPlan.backspin >= .18 ? ' · バックスピン' : '';
-    ui.clubDistance.textContent = `100% ${yards(base)}yd · キャリー ${yards(selectedPlan.range)}yd + ラン ${yards(selectedPlan.rollDistance)}yd · 最高点 ${flightApex(selectedPlan).toFixed(1)}m${spinNote}`;
+    const directDriverNote = selectedPlan.directDriver.active ? ` · 直ドラ: ${selectedPlan.directDriver.lieLabel}（方向性↓）` : '';
+    ui.clubDistance.textContent = `100% ${yards(base)}yd · キャリー ${yards(selectedPlan.range)}yd + ラン ${yards(selectedPlan.rollDistance)}yd · 最高点 ${flightApex(selectedPlan).toFixed(1)}m${spinNote}${directDriverNote}`;
   }
   const forwardTrees = activeTrees().filter(tree => {
     const view = cameraView();
