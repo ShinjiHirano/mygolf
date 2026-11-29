@@ -71,6 +71,8 @@ const state = {
   approachTrail: [],
   puttResult: null,
   cupIn: false,
+  cupSuspense: false,
+  cupCelebrationStart: 0,
   roundMode: 'official',
   practiceHoleIndex: 1,
 };
@@ -495,7 +497,7 @@ function loadHole(index, announce = true) {
   const hole = currentHole();
   Object.assign(world.green, hole.green); Object.assign(world.pin, hole.pin);
   state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null; state.flightHeight = 0;
-  state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.cupIn = false; state.animating = false;
+  state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.cupIn = false; state.cupSuspense = false; state.cupCelebrationStart = 0; state.animating = false;
   state.slopeX = hole.terrain.slopeX; state.slopeY = hole.terrain.slopeY; state.greenSpeed = hole.terrain.speed;
   state.undulation = hole.terrain.undulation; state.grain = { x: hole.terrain.grainX, y: hole.terrain.grainY };
   ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
@@ -577,7 +579,7 @@ function updateUI() {
   const read = greenRead();
   ui.readingSummary.textContent = `${read.slopeText} / ${read.grainText}`;
   canvas.setAttribute('aria-label', onGreen() ? 'グリーンのパッティングビュー' : 'フェアウェイのプレイヤービュー');
-  document.body.classList.toggle('putting-mode', onGreen() && !state.animating);
+  document.body.classList.toggle('putting-mode', onGreen() && (!state.animating || state.cupIn));
   drawTrajectoryProfile(selectedPlan);
   if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
   layoutCourseControls();
@@ -587,7 +589,7 @@ function drawCourse() {
   resizeCourseCanvas();
   if (state.puttRolling) { drawPuttView(); return; }
   // グリーン上は停止中もボール後方からピンを見る。俯瞰図には戻さない。
-  if (onGreen() && !state.animating) { drawPuttView(); return; }
+  if (onGreen() && (!state.animating || state.cupIn)) { drawPuttView(); return; }
   drawFairwayPlayerView();
 }
 
@@ -945,21 +947,37 @@ function drawPuttView() {
     ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y - radius * .35, radius, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#123d2a66'; ctx.beginPath(); ctx.ellipse(ball.x + radius * .25, ball.y + radius * .35, radius * .9, radius * .28, 0, 0, Math.PI * 2); ctx.fill();
   }
+  if (state.cupSuspense && !state.cupIn) {
+    ctx.save(); ctx.textAlign = 'center'; ctx.font = '900 36px ui-rounded, sans-serif'; ctx.lineWidth = 8;
+    ctx.strokeStyle = '#0b3a28bb'; ctx.strokeText('入るか…？', canvas.width / 2, canvas.height * .24);
+    ctx.fillStyle = '#f5ffb8'; ctx.fillText('入るか…？', canvas.width / 2, canvas.height * .24); ctx.restore();
+  }
   ctx.fillStyle = '#efffe2'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText('PUTTING VIEW', 22, 34);
 }
 
 function drawCupCelebration(pin) {
-  // ボールはカップへ消し、暗い穴と紙吹雪で結果を即座に認識できるようにする。
+  // 最後のひと転がりからカップへ沈むまでを見せ、その後に祝福を広げる。
+  const elapsed = Math.max(0, performance.now() - state.cupCelebrationStart);
+  const dropProgress = Math.min(1, elapsed / 360);
+  const celebrateProgress = Math.max(0, Math.min(1, (elapsed - 280) / 620));
   ctx.fillStyle = '#09291c'; ctx.beginPath(); ctx.ellipse(pin.x, pin.y + 3, 17, 7, 0, 0, Math.PI * 2); ctx.fill();
+  if (dropProgress < 1) {
+    const ballRadius = 11 * (1 - dropProgress * .58);
+    const ballY = pin.y - 26 + dropProgress * 29;
+    ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(pin.x, ballY, ballRadius, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#123d2a66'; ctx.beginPath(); ctx.ellipse(pin.x + ballRadius * .25, ballY + ballRadius * .35, ballRadius * .9, ballRadius * .28, 0, 0, Math.PI * 2); ctx.fill();
+  }
   const colors = ['#f8dc54', '#f07080', '#9cdbff', '#d8f78e', '#f5b0ed'];
   for (let i = 0; i < 30; i += 1) {
     const angle = i * 2.4;
-    const radius = 40 + (i % 6) * 22;
+    const radius = (40 + (i % 6) * 22) * celebrateProgress;
     const x = pin.x + Math.cos(angle) * radius;
     const y = pin.y - 66 + Math.sin(angle) * radius * .6;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.fillStyle = colors[i % colors.length]; ctx.fillRect(-4, -7, 8, 14); ctx.restore();
+    ctx.save(); ctx.globalAlpha = celebrateProgress; ctx.translate(x, y); ctx.rotate(angle + celebrateProgress * 2); ctx.fillStyle = colors[i % colors.length]; ctx.fillRect(-4, -7, 8, 14); ctx.restore();
   }
-  ctx.save(); ctx.textAlign = 'center'; ctx.font = '900 42px ui-rounded, sans-serif'; ctx.lineWidth = 8; ctx.strokeStyle = '#0b3a28bb'; ctx.strokeText('CUP IN!', canvas.width / 2, canvas.height * .27); ctx.fillStyle = '#f5ffb8'; ctx.fillText('CUP IN!', canvas.width / 2, canvas.height * .27); ctx.restore();
+  if (celebrateProgress > 0) {
+    ctx.save(); ctx.globalAlpha = celebrateProgress; ctx.textAlign = 'center'; ctx.font = `900 ${30 + celebrateProgress * 12}px ui-rounded, sans-serif`; ctx.lineWidth = 8; ctx.strokeStyle = '#0b3a28bb'; ctx.strokeText('CUP IN!', canvas.width / 2, canvas.height * .27); ctx.fillStyle = '#f5ffb8'; ctx.fillText('CUP IN!', canvas.width / 2, canvas.height * .27); ctx.restore();
+  }
 }
 
 function drawGreenGrid(g, rx, ry, view) {
@@ -1081,11 +1099,13 @@ function startPutt(plan) {
   let lastTime;
   let elapsed = 0;
   let lipped = false;
+  let suspense = false;
   state.cameraAnchor = { ...start };
   state.flightHeight = 0;
   state.puttRolling = true;
   state.puttTrail = [{ ...start }];
   state.puttResult = null;
+  state.cupSuspense = false;
   state.animating = true;
   state.strokes += 1;
   ui.hit.disabled = true;
@@ -1093,8 +1113,22 @@ function startPutt(plan) {
 
   function frame(now) {
     if (!lastTime) lastTime = now;
-    const dt = Math.min(.035, (now - lastTime) / 1000) * animationRate;
+    const rawDt = Math.min(.035, (now - lastTime) / 1000);
     lastTime = now;
+    const toCup = { x: world.pin.x - position.x, y: world.pin.y - position.y };
+    const distanceToCup = Math.hypot(toCup.x, toCup.y);
+    const currentSpeed = Math.hypot(velocity.x, velocity.y);
+    const movingTowardCup = velocity.x * toCup.x + velocity.y * toCup.y > 0;
+    const currentDirection = currentSpeed ? { x: velocity.x / currentSpeed, y: velocity.y / currentSpeed } : plan.direction;
+    const likelyToReachCup = currentSpeed * currentSpeed / (2 * puttRollingResistance(currentDirection)) >= distanceToCup * .92;
+    // カップ際の弱い球だけ、物理時間と演出を同時にゆっくりにする。
+    // 強すぎる球はこの間を作らず、そのままリップアウトさせる。
+    if (!suspense && !lipped && distanceToCup < .8 && movingTowardCup && likelyToReachCup && currentSpeed < 1.55) {
+      suspense = true;
+      state.cupSuspense = true;
+      setMessage('入るか…？');
+    }
+    const dt = rawDt * animationRate * (suspense ? .22 : 1);
     elapsed += dt;
     const previous = { ...position };
     const downhill = greenDownhillForce(position);
@@ -1132,12 +1166,24 @@ function finishPutt(result) {
   state.flightHeight = 0;
   state.puttRolling = false;
   state.puttTrail = [];
-  state.animating = false;
+  state.cupSuspense = false;
   if (result.cupIn) {
     state.ball = { ...world.pin };
     state.cupIn = true;
-    setMessage('ナイスイン！ カップインです。');
+    state.cupCelebrationStart = performance.now();
+    state.animating = true;
+    setMessage('入ったー！ カップインです！');
+    updateUI();
+    function celebrate(now) {
+      drawCourse();
+      if (now - state.cupCelebrationStart < 1200) requestAnimationFrame(celebrate);
+      else { state.animating = false; updateUI(); drawCourse(); }
+    }
+    requestAnimationFrame(celebrate);
+    return;
   } else {
+    state.cupCelebrationStart = 0;
+    state.animating = false;
     const remaining = dist(state.ball, world.pin);
     const passedCup = result.plan && ((state.ball.x - world.pin.x) * result.plan.direction.x + (state.ball.y - world.pin.y) * result.plan.direction.y) > 0;
     const reachedLine = result.start && dist(result.start, state.ball) >= dist(result.start, world.pin) * .9;
