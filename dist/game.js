@@ -511,13 +511,14 @@ function updateUI() {
   ui.hit.disabled = state.animating || state.cupIn;
   ui.shotShape.disabled = ui.club.value === 'putter';
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}° · ブレ±${accuracyWindow().toFixed(1)}°`;
-  ui.powerValue.textContent = onGreen() && ui.club.value === 'putter' ? `${ui.power.value}% · 平坦80%` : `${ui.power.value}%`;
+  ui.powerValue.textContent = `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
   ui.experienceValue.textContent = `${state.experience < 30 ? '見習い' : state.experience < 70 ? '中級' : '熟練'} ${state.experience}`;
   ui.headSpeedValue.textContent = `${state.headSpeed.toFixed(1)} m/s`;
   const selectedPlan = shotPlan();
-  if (onGreen() && ui.club.value === 'putter') ui.clubDistance.textContent = '平坦時: パワー80%でピン';
-  else {
+  const showClubDistance = !(onGreen() && ui.club.value === 'putter');
+  ui.clubDistance.hidden = !showClubDistance;
+  if (showClubDistance) {
     const power = Number(ui.power.value) / 100;
     const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
     const base = clubs[ui.club.value] * headSpeedFactor();
