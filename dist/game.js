@@ -1072,6 +1072,10 @@ function startPutt(plan) {
   // 平坦・無芝目なら50%はピンまで、以降はロングパットの領域へ伸びる。
   const rollingDeceleration = puttRollingDeceleration();
   const initialSpeed = Math.sqrt(2 * rollingDeceleration * Math.max(.15, plan.range));
+  // 距離だけでなく、見た目のテンポも打力に結ぶ。短く持つほど有効な力は落ち、
+  // ソフトタッチはゆっくり、強いタッチは勢いよく転がって見える。
+  const effectiveForce = Number(ui.power.value) / 100 * (1 - Number(ui.grip.value) / 100 * .68);
+  const animationRate = .45 + effectiveForce * 2.2;
   let position = { ...start };
   let velocity = { x: plan.direction.x * initialSpeed, y: plan.direction.y * initialSpeed };
   let lastTime;
@@ -1089,7 +1093,7 @@ function startPutt(plan) {
 
   function frame(now) {
     if (!lastTime) lastTime = now;
-    const dt = Math.min(.035, (now - lastTime) / 1000) * 1.55;
+    const dt = Math.min(.035, (now - lastTime) / 1000) * animationRate;
     lastTime = now;
     elapsed += dt;
     const previous = { ...position };
