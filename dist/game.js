@@ -4,7 +4,7 @@ const ctx = canvas.getContext('2d');
 const ui = {
   aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'), treeClearance: document.querySelector('#treeClearance'), treeClearanceLabel: document.querySelector('#treeClearanceLabel'), trajectory: document.querySelector('#trajectory'), trajectoryPanel: document.querySelector('#trajectoryPanel'), trajectorySummary: document.querySelector('#trajectorySummary'),
-  hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), newWind: document.querySelector('#newWind'), roundMode: document.querySelector('#roundMode'), practiceHole: document.querySelector('#practiceHole'), practiceHoleLabel: document.querySelector('#practiceHoleLabel'), startRound: document.querySelector('#startRound'), roundInfo: document.querySelector('#roundInfo'),
+  hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), roundMode: document.querySelector('#roundMode'), practiceHole: document.querySelector('#practiceHole'), practiceHoleLabel: document.querySelector('#practiceHoleLabel'), practiceWindControls: document.querySelector('#practiceWindControls'), practiceWindDirection: document.querySelector('#practiceWindDirection'), practiceWindStrength: document.querySelector('#practiceWindStrength'), startRound: document.querySelector('#startRound'), roundInfo: document.querySelector('#roundInfo'),
   playScreen: document.querySelector('#playScreen'), settingsScreen: document.querySelector('#settingsScreen'), openSettings: document.querySelector('#openSettings'), closeSettings: document.querySelector('#closeSettings'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
@@ -314,11 +314,33 @@ function puttingViewProfile() {
 
 function windText() {
   const x = state.wind.x, y = state.wind.y;
+  const strength = Math.hypot(x, y);
+  if (strength < .05) return '風なし';
   const dirs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
   const index = (Math.round(Math.atan2(x, y) / (Math.PI / 4)) + 8) % 8;
-  return `${dirs[index]} ${Math.hypot(x, y).toFixed(1)} m/s`;
+  return `${dirs[index]} ${strength.toFixed(1)} m/s`;
 }
 function setMessage(text) { ui.message.textContent = text; }
+
+// 公式ラウンドではホールごとに、方角と強さの両方を抽選する。
+function randomizeOfficialWind() {
+  const angle = nextRandom() * Math.PI * 2;
+  // 無風にはせず、読める範囲の 1.2〜6.0 m/s にする。
+  const strength = 1.2 + nextRandom() * 4.8;
+  state.wind = { x: Math.sin(angle) * strength, y: Math.cos(angle) * strength };
+}
+
+// 練習の「右から」はボールを左へ流す風。方向は常に現在のピン方向基準。
+function applyPracticeWind() {
+  const strength = { calm: 0, light: 2.2, strong: 5.8 }[ui.practiceWindStrength.value] ?? 0;
+  const view = cameraView();
+  const direction = ui.practiceWindDirection.value;
+  const vector = direction === 'against' ? { x: -view.forward.x, y: -view.forward.y }
+    : direction === 'following' ? view.forward
+      : direction === 'fromRight' ? { x: -view.right.x, y: -view.right.y }
+        : view.right;
+  state.wind = { x: vector.x * strength, y: vector.y * strength };
+}
 
 function currentHole() { return practiceHoles[state.holeIndex]; }
 function activeTrees() { return treesByHole[state.holeIndex] ?? []; }
@@ -326,15 +348,18 @@ function updateRoundModeControls() {
   const practice = ui.roundMode.value === 'practice';
   ui.practiceHole.hidden = !practice;
   ui.practiceHoleLabel.hidden = !practice;
+  ui.practiceWindControls.hidden = !practice;
 }
 function startSelectedRound() {
   state.roundMode = ui.roundMode.value;
   state.practiceHoleIndex = Number(ui.practiceHole.value);
   const holeIndex = state.roundMode === 'practice' ? state.practiceHoleIndex : 0;
+  if (state.roundMode === 'official') randomizeOfficialWind();
   loadHole(holeIndex, false);
+  if (state.roundMode === 'practice') applyPracticeWind();
   setMessage(state.roundMode === 'practice'
-    ? `HOLE ${String(holeIndex + 1).padStart(2, '0')} の練習を始めます。カップイン後も同じホールを繰り返せます。`
-    : '公式ラウンド開始。3ホールを通してプレイします。');
+    ? `HOLE ${String(holeIndex + 1).padStart(2, '0')} の練習を始めます。${windText()} に固定しました。`
+    : `公式ラウンド開始。${windText()} です。ホールごとに風が変わります。`);
   updateUI(); drawCourse();
 }
 // フェアウェイも高さマップで持つ。傾斜は m/m、features は山（正）・谷（負）の相対高[m]。
@@ -448,8 +473,13 @@ function advanceHole() {
     setMessage(`HOLE ${String(state.practiceHoleIndex + 1).padStart(2, '0')} をもう一度。狙いを変えて試しましょう。`);
     return;
   }
-  if (state.holeIndex >= practiceHoles.length - 1) { loadHole(0); setMessage('3ホールを終了しました。HOLE 01からもう一度どうぞ。'); }
-  else loadHole(state.holeIndex + 1);
+  const wasFinalHole = state.holeIndex >= practiceHoles.length - 1;
+  const nextHoleIndex = wasFinalHole ? 0 : state.holeIndex + 1;
+  randomizeOfficialWind();
+  loadHole(nextHoleIndex, false);
+  setMessage(wasFinalHole
+    ? `3ホールを終了しました。HOLE 01からもう一度。${windText()} です。`
+    : `HOLE ${String(nextHoleIndex + 1).padStart(2, '0')}。${windText()} に変わりました。`);
 }
 
 function updateUI() {
@@ -463,8 +493,8 @@ function updateUI() {
   ui.nextHole.hidden = !state.cupIn;
   ui.nextHole.textContent = state.roundMode === 'practice' ? '同じホールをもう一度' : state.holeIndex >= practiceHoles.length - 1 ? '3ホールを最初から' : '次のホールへ';
   ui.roundInfo.textContent = state.roundMode === 'practice'
-    ? `練習ラウンド：HOLE ${String(state.practiceHoleIndex + 1).padStart(2, '0')} を繰り返し`
-    : '公式ラウンド：3ホールを順番にプレイ';
+    ? `練習ラウンド：HOLE ${String(state.practiceHoleIndex + 1).padStart(2, '0')} ／ 設定した風で反復`
+    : '公式ラウンド：3ホールを順番にプレイ ／ 各ホールでランダム風';
   ui.hit.disabled = state.animating || state.cupIn;
   ui.shotShape.disabled = ui.club.value === 'putter';
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}° · ブレ±${accuracyWindow().toFixed(1)}°`;
@@ -1048,11 +1078,14 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
 
 function reset() {
   const holeIndex = state.roundMode === 'practice' ? state.practiceHoleIndex : 0;
+  if (state.roundMode === 'official') randomizeOfficialWind();
   loadHole(holeIndex, false);
-  setMessage(state.roundMode === 'practice' ? `HOLE ${String(holeIndex + 1).padStart(2, '0')} の練習をやり直します。` : '公式ラウンドをHOLE 01から始めます。');
+  if (state.roundMode === 'practice') applyPracticeWind();
+  setMessage(state.roundMode === 'practice'
+    ? `HOLE ${String(holeIndex + 1).padStart(2, '0')} の練習をやり直します。${windText()} に固定しています。`
+    : `公式ラウンドをHOLE 01から始めます。${windText()} です。`);
   updateUI();
 }
-function newWind() { state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.x = ((state.seed / 233280) * 2 - 1) * 5; state.seed = (state.seed * 9301 + 49297) % 233280; state.wind.y = ((state.seed / 233280) * 2 - 1) * 5; setMessage(`風が変わりました。${windText()} を読んでください。`); updateUI(); drawCourse(); }
 
 function coursePack() {
   return {
@@ -1091,7 +1124,6 @@ ui.experience.addEventListener('input', () => { state.experience = Number(ui.exp
 ui.headSpeed.addEventListener('input', () => { state.headSpeed = Number(ui.headSpeed.value); updateUI(); drawCourse(); });
 ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', advanceHole);
 ui.reset.addEventListener('click', () => { reset(); showScreen('play'); });
-ui.newWind.addEventListener('click', () => { newWind(); showScreen('play'); });
 ui.openSettings.addEventListener('click', () => showScreen('settings'));
 ui.closeSettings.addEventListener('click', () => showScreen('play'));
 ui.roundMode.addEventListener('change', updateRoundModeControls);
@@ -1113,4 +1145,5 @@ ui.courseFile.addEventListener('change', async () => {
   ui.courseFile.value = '';
 });
 updateRoundModeControls();
+randomizeOfficialWind();
 loadHole(0);

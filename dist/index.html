@@ -87,10 +87,16 @@
             <select id="roundMode"><option value="official">公式ラウンド</option><option value="practice">練習ラウンド</option></select>
             <label id="practiceHoleLabel" for="practiceHole" hidden>練習ホール</label>
             <select id="practiceHole" hidden><option value="0">HOLE 01</option><option value="1" selected>HOLE 02</option><option value="2">HOLE 03</option></select>
+            <div id="practiceWindControls" class="practice-wind-settings" hidden>
+              <span>練習の風</span>
+              <label for="practiceWindDirection">方向</label>
+              <select id="practiceWindDirection"><option value="against">アゲインスト</option><option value="following">フォロー</option><option value="fromRight">右から</option><option value="fromLeft">左から</option></select>
+              <label for="practiceWindStrength">強さ</label>
+              <select id="practiceWindStrength"><option value="calm">風なし</option><option value="light" selected>弱い風</option><option value="strong">強風</option></select>
+            </div>
             <button id="startRound" class="minor-button" type="button">この設定で開始</button>
           </div>
           <output id="roundInfo" class="round-info">公式ラウンド：HOLE 01 から</output>
-          <button id="newWind" class="minor-button" type="button">風を変える</button>
           <button id="reset" class="minor-button" type="button">最初から</button>
         </div>
       </section>

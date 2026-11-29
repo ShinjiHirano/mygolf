@@ -107,6 +107,8 @@ input[type="range"] { accent-color: #c0ef72; width: 100%; }
 .reading-controls p { max-width: 18rem; margin: .2rem 0 0; color: #b8d8c1; font-size: .74rem; line-height: 1.45; }
 .round-settings { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .55rem; align-items: center; margin-top: .2rem; color: #cde9c7; font-size: .78rem; }
 .round-settings label { white-space: nowrap; }
+.practice-wind-settings { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .55rem; align-items: center; padding: .45rem; border: 1px solid #83b87a66; border-radius: .55rem; background: #062f26; }
+.practice-wind-settings > span { grid-column: 1 / -1; color: #d8f7b0; font-size: .72rem; font-weight: 800; }
 .round-settings #startRound { grid-column: 1 / -1; }
 .round-info { color: #d8f7b0; font-size: .72rem; font-weight: 700; }
 .trajectory-panel { display: grid; gap: .3rem; margin-top: .35rem; padding: .45rem; border: 1px solid #83b87a66; border-radius: .55rem; background: #062f26; }
