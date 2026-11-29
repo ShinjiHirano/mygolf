@@ -756,6 +756,12 @@ function impactForShot() {
 // グリーンの傾きは 1 ステップ = 1.2 %。初期値 (右 2 / 奥 1) でも
 // 合成 2.7 % 程度に収め、パット面として読める範囲にする。
 const GREEN_SLOPE_PER_STEP = .012;
+// 物理的なカップ半径に近い、ゲーム上の中心許容。1.8m の「OK距離」を
+// カップイン扱いにしないため、アプローチとパットで共通に使う。
+const CUP_CAPTURE_RADIUS = .07;
+const CUP_CAPTURE_MAX_SPEED = 1.05;
+// 距離表示が 0yd になる範囲（0.5yd 未満）は、次の操作を強いず自動タップインにする。
+const TAP_IN_DISTANCE = .5 / 1.094;
 // 局所起伏の値は形状の強さで、実際の高低差は最大でも数 cm にする。
 const GREEN_FEATURE_HEIGHT_SCALE = .10;
 
@@ -796,6 +802,25 @@ function segmentDistance(start, end, point) {
   if (lengthSq === 0) return dist(start, point);
   const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSq));
   return Math.hypot(start.x + dx * t - point.x, start.y + dy * t - point.y);
+}
+
+function finishTapInIfEligible() {
+  if (!onGreen() || state.cupIn || dist(state.ball, world.pin) >= TAP_IN_DISTANCE) return false;
+  state.ball = { ...world.pin };
+  state.cupIn = true;
+  state.cameraAnchor = null;
+  state.animating = false;
+  state.puttRolling = false;
+  state.approachRolling = false;
+  state.groundRolling = false;
+  state.puttTrail = [];
+  state.approachTrail = [];
+  state.groundTrail = [];
+  state.strokes += 1;
+  recordHoleScore();
+  setMessage('OK。残り 0yd をタップイン（+1打）しました。');
+  updateUI(); drawCourse();
+  return true;
 }
 
 // 数値が大きいほど速いグリーン。速いほど転がり抵抗は小さくなる。
@@ -1636,6 +1661,7 @@ function startApproachRoll(plan, impact) {
     const dt = Math.min(.035, (now - lastTime) / 1000) * 1.25;
     lastTime = now;
     elapsed += dt;
+    const previous = { ...position };
     const downhill = greenDownhillForce(position);
     velocity.x += downhill.x * dt;
     velocity.y += downhill.y * dt;
@@ -1652,6 +1678,13 @@ function startApproachRoll(plan, impact) {
     if (speedBeforeFriction > 0) { velocity.x = velocity.x / speedBeforeFriction * speed; velocity.y = velocity.y / speedBeforeFriction * speed; }
     position.x += velocity.x * dt;
     position.y += velocity.y * dt;
+    // アプローチも「近くに止まったから入る」ではなく、カップを小さな許容範囲で
+    // 適正速度のまま通過したときだけ入る。チップインは滅多に起きないご褒美にする。
+    if (segmentDistance(previous, position, world.pin) < CUP_CAPTURE_RADIUS && speed < CUP_CAPTURE_MAX_SPEED) {
+      state.approachRolling = false; state.approachTrail = [];
+      finishPutt({ position: { ...world.pin }, cupIn: true, approach: true });
+      return;
+    }
     state.ball = { ...position };
     state.approachTrail.push({ ...position });
     drawCourse();
@@ -1754,8 +1787,8 @@ function startPutt(plan) {
     position.y += velocity.y * dt;
 
     const cupDistance = segmentDistance(previous, position, world.pin);
-    if (!lipped && cupDistance < .18) {
-      if (speed < 1.4) { finishPutt({ position: { ...world.pin }, cupIn: true }); return; }
+    if (!lipped && cupDistance < CUP_CAPTURE_RADIUS) {
+      if (speed < CUP_CAPTURE_MAX_SPEED) { finishPutt({ position: { ...world.pin }, cupIn: true }); return; }
       // 高速でカップ縁に達した球は横へ弾いて、リップアウトを見せる。
       lipped = true;
       const side = { x: -plan.direction.y, y: plan.direction.x };
@@ -1784,7 +1817,7 @@ function finishPutt(result) {
     recordHoleScore();
     state.cupCelebrationStart = performance.now();
     state.animating = true;
-    setMessage('入ったー！ カップインです！');
+    setMessage(result.approach ? 'チップイン！ カップインです！' : '入ったー！ カップインです！');
     updateUI();
     function celebrate(now) {
       drawCourse();
@@ -1794,6 +1827,7 @@ function finishPutt(result) {
     requestAnimationFrame(celebrate);
     return;
   } else {
+    if (finishTapInIfEligible()) return;
     state.cupCelebrationStart = 0;
     // 近い外れは直前からの寄りを保つ。大きくショートしたときも、停止球と
     // カップが同じ画面に入るボール基準の寄りへ切り替える。
@@ -1843,8 +1877,8 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
   } else if (onGreen()) {
     if (ui.club.value !== 'putter') { ui.club.value = 'putter'; ui.power.value = 50; ui.grip.value = 0; }
     const toPin = dist(state.ball, world.pin);
-    if (toPin < 1.8) { state.ball = { ...world.pin }; state.cupIn = true; recordHoleScore(); setMessage('ナイスイン！ カップインです。'); }
-    else setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
+    if (finishTapInIfEligible()) return;
+    setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
   } else if (lieFor() === '池') setMessage('池のすぐ手前。次のショットは安全に。');
   else if (lieFor() === 'バンカー') setMessage('バンカーにつかまりました。ウェッジで脱出しましょう。');
   else {
