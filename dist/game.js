@@ -1130,21 +1130,21 @@ function drawOverheadCourse() {
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
   ctx.clearRect(0, 0, W, H);
-  const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#105438'); bg.addColorStop(1, '#0b3726'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#39764c'); bg.addColorStop(1, '#1c5138'); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   // Rough stripes
-  for (let y = 0; y < 195; y += 13) { const a = map(-50, y + 6), b = map(50, y - 6); ctx.fillStyle = y % 26 ? '#175f3d' : '#1a6542'; ctx.fillRect(0, b.y, W, a.y - b.y + 2); }
+  for (let y = 0; y < 195; y += 13) { const a = map(-50, y + 6), b = map(50, y - 6); ctx.fillStyle = y % 26 ? '#39764c' : '#326b46'; ctx.fillRect(0, b.y, W, a.y - b.y + 2); }
   // Fairway ribbon
   const fw = fairwayOutline();
-  ctx.beginPath(); fw.forEach((p, i) => { const q = map(p.x, p.y); i ? ctx.lineTo(q.x,q.y) : ctx.moveTo(q.x,q.y); }); ctx.closePath(); ctx.fillStyle = '#3f9c58'; ctx.fill();
+  ctx.beginPath(); fw.forEach((p, i) => { const q = map(p.x, p.y); i ? ctx.lineTo(q.x,q.y) : ctx.moveTo(q.x,q.y); }); ctx.closePath(); ctx.fillStyle = '#62b969'; ctx.fill();
   // Mown fairway lines
-  ctx.save(); ctx.clip(); for (let y = 15; y < 165; y += 20) { const a = map(-25,y), b = map(25,y); ctx.strokeStyle = '#5eaf62'; ctx.lineWidth = 13; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); } ctx.restore();
+  ctx.save(); ctx.clip(); for (let y = 15; y < 165; y += 20) { const a = map(-25,y), b = map(25,y); ctx.strokeStyle = '#82cf76'; ctx.lineWidth = 13; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); } ctx.restore();
   // Water
   const water = map(25, 87); ctx.fillStyle = '#226b85'; ctx.beginPath(); ctx.ellipse(water.x, water.y, 75, 48, -.3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#80cbe2'; ctx.lineWidth = 4; ctx.stroke();
   // Bunker
   const bunker = map(-22, 152); ctx.fillStyle = '#d8c482'; ctx.beginPath(); ctx.ellipse(bunker.x, bunker.y, 63, 24, -.2, 0, Math.PI * 2); ctx.fill();
   // Green
   const g = project(world.green, view); const rx = world.green.r * view.scale, ry = world.green.r * view.scale * .52;
-  ctx.beginPath(); ctx.ellipse(g.x,g.y,rx,ry,0,0,Math.PI*2); ctx.fillStyle = '#7bbf65'; ctx.fill(); ctx.strokeStyle = '#d6f19d'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(g.x,g.y,rx,ry,0,0,Math.PI*2); ctx.fillStyle = '#a6da72'; ctx.fill(); ctx.strokeStyle = '#edffd0'; ctx.lineWidth = 3; ctx.stroke();
   if (state.readGreen && dist(state.ball, world.green) < 70) drawGreenGrid(g, rx, ry, view);
   // Pin
   const pin = map(world.pin.x, world.pin.y); ctx.strokeStyle = '#fff8d8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(pin.x,pin.y); ctx.lineTo(pin.x,pin.y-48); ctx.stroke(); ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x,pin.y-48); ctx.lineTo(pin.x+32,pin.y-39); ctx.lineTo(pin.x,pin.y-29); ctx.closePath(); ctx.fill();
@@ -1227,12 +1227,12 @@ function drawTree(tree, view) {
   const crownHeight = Math.max(crownWidth * .65, Math.abs(crownBase.y - crownTop.y) + crownWidth * .35);
   const trunkWidth = Math.max(2, Math.min(12, tree.trunkRadius * 145 / (ground.depth + 24)));
   ctx.strokeStyle = '#654229'; ctx.lineWidth = trunkWidth; ctx.beginPath(); ctx.moveTo(ground.x, ground.y); ctx.lineTo(trunkTop.x, trunkTop.y); ctx.stroke();
-  ctx.fillStyle = '#1d4f30'; ctx.beginPath(); ctx.ellipse(crownCenter.x, crownCenter.y, crownWidth * .88, crownHeight * .48, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#2c6d3b';
+  ctx.fillStyle = '#123d31'; ctx.beginPath(); ctx.ellipse(crownCenter.x, crownCenter.y, crownWidth * .88, crownHeight * .48, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1d5b3d';
   [[-.38, .06, .52], [.02, -.19, .59], [.4, .1, .48], [-.08, .22, .6]].forEach(([x, y, size]) => {
     ctx.beginPath(); ctx.ellipse(crownCenter.x + crownWidth * x, crownCenter.y + crownHeight * y, crownWidth * size, crownHeight * size * .72, 0, 0, Math.PI * 2); ctx.fill();
   });
-  ctx.strokeStyle = '#78a85b99'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(crownCenter.x, crownCenter.y, crownWidth * .88, crownHeight * .48, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#5d956499'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.ellipse(crownCenter.x, crownCenter.y, crownWidth * .88, crownHeight * .48, 0, 0, Math.PI * 2); ctx.stroke();
 }
 
 function drawTrees(view) {
@@ -1247,11 +1247,11 @@ function drawFairwayPlayerView() {
   const profile = puttingViewProfile();
   const horizon = H * profile.horizon;
   ctx.clearRect(0, 0, W, H);
-  const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#082f31'); sky.addColorStop(1, '#2a6645'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
-  const ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#478c52'); ground.addColorStop(1, '#114f35'); ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#277da9'); sky.addColorStop(1, '#a7d9e3'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
+  const ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#4d8d59'); ground.addColorStop(1, '#245a3d'); ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
   // フェアウェイの輪郭も高さマップで投影する。格子はこの面の上に重ねて地形を読ませる。
   const fairway = fairwayOutline();
-  ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#4ca65b'; ctx.fill();
+  ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#63bb6b'; ctx.fill();
   // 距離感を作る地面の格子。低い目線ではより強く収束する。
   ctx.strokeStyle = '#c9edaf38'; ctx.lineWidth = 1.5;
   [12, 25, 45, 70, 105, 145, 190, 250].forEach(distance => {
@@ -1274,10 +1274,10 @@ function drawFairwayPlayerView() {
   }
   drawFairwayContours(view);
   // ハザードは判定と同一のワールド形状を、地面に沿って遠近描画する。
-  if (hazards.water) drawGroundEllipse(hazards.water, view, '#226f91', '#8ed7e7');
+  if (hazards.water) drawGroundEllipse(hazards.water, view, '#2d83b3', '#a6e0ef');
   if (hazards.bunker) drawGroundEllipse(hazards.bunker, view, '#d9c682', '#f0df9d');
   // グリーンも onGreen() と同じ半径を地面に投影する。
-  drawGroundEllipse({ x: world.green.x, y: world.green.y, rx: world.green.r, ry: world.green.r, rotation: 0 }, view, '#85c76c', '#e4f7af');
+  drawGroundEllipse({ x: world.green.x, y: world.green.y, rx: world.green.r, ry: world.green.r, rotation: 0 }, view, '#a6da72', '#edffd0');
   const pin = courseLevelProject(world.pin, view); const flagHeight = Math.max(18, 1100 / (pin.depth + 18));
   ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = Math.max(2, 5 / (pin.depth / 14 + 1)); ctx.beginPath(); ctx.moveTo(pin.x, pin.y); ctx.lineTo(pin.x, pin.y - flagHeight); ctx.stroke();
   ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x, pin.y - flagHeight); ctx.lineTo(pin.x + flagHeight * .62, pin.y - flagHeight * .82); ctx.lineTo(pin.x, pin.y - flagHeight * .64); ctx.closePath(); ctx.fill();
