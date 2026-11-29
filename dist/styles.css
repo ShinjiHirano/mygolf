@@ -50,7 +50,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .course-top-controls .club-distance { grid-column: 1 / -1; color: #d8f7b0; font-size: .58rem; }
 .course-top-controls .tree-label { color: #ffd98a; font-size: .58rem; }
 .course-top-controls .tree-clearance { grid-column: 2; color: #ffd98a; font-size: .58rem; }
-.course-side-controls { position: absolute; top: 4.05rem; bottom: 3.4rem; left: .25rem; display: flex; align-items: center; gap: .1rem; }
+.course-side-controls { position: absolute; bottom: 3.4rem; left: .25rem; display: flex; align-items: flex-end; gap: .1rem; }
 .course-vertical-control { display: grid; grid-template-columns: auto 1.15rem; grid-template-rows: auto auto 1fr; align-items: center; justify-items: center; gap: .08rem; padding: .22rem .1rem; border: 1px solid #83b87a77; border-radius: .5rem; background: #052f26d9; color: #eaffd7; font-size: .52rem; font-weight: 800; }
 .course-vertical-control output { color: #d8f7b0; font-size: .48rem; }
 .course-vertical-control input { grid-column: 2; grid-row: 1 / span 3; width: 1.15rem; height: 5.1rem; margin: 0; writing-mode: vertical-lr; direction: rtl; appearance: slider-vertical; -webkit-appearance: slider-vertical; }
@@ -143,7 +143,7 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
   .caddie-row { min-height: 2.6rem; padding: .55rem .7rem; font-size: .76rem; }
   .settings-screen { padding: .75rem; }
   .course-top-controls { top: .25rem; left: .25rem; width: min(17rem, calc(100% - .5rem)); }
-  .course-side-controls { top: 3.85rem; left: .15rem; }
+  .course-side-controls { bottom: 3.4rem; left: .15rem; }
   .course-vertical-control input { height: 4.6rem; }
   .course-view-height { right: .25rem; bottom: 3.35rem; }
   .course-view-height input { height: 5.2rem; }
@@ -169,7 +169,7 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
   .course-stage { min-height: 13.75rem; }
   .course-top-controls { width: min(16.3rem, calc(100% - .5rem)); }
   .course-top-controls select { font-size: .66rem; }
-  .course-side-controls { top: 3.65rem; bottom: 3.15rem; }
+  .course-side-controls { bottom: 3.15rem; }
   .course-vertical-control input { height: 4.15rem; }
   .course-view-height { bottom: 3.1rem; }
   .course-view-height input { height: 4.65rem; }
@@ -186,7 +186,11 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
   .game-shell { display: flex; flex-direction: column; height: 100dvh; min-height: 100dvh; }
   .topbar, .statusbar, .course-trajectory, .play-screen { flex: 0 0 auto; }
   .course-stage { flex: 1 1 auto; height: auto; min-height: 19rem; }
-  .course-side-controls { align-items: stretch; }
-  .course-vertical-control { height: min(100%, 13rem); }
-  .course-vertical-control input[type="range"] { align-self: stretch; height: 100% !important; min-height: 10rem; max-height: 13rem; }
+  .course-side-controls { align-items: flex-end; }
+  .course-vertical-control { height: auto; }
+  .course-vertical-control input[type="range"] { align-self: center; height: 4.6rem !important; min-height: 0; max-height: none; }
+}
+
+@media (max-width: 390px) and (min-height: 650px) {
+  .course-vertical-control input[type="range"] { height: 4.15rem !important; }
 }
