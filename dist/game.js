@@ -29,22 +29,139 @@ const ui = {
 
 const world = { w: 100, h: 195, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 } };
 // 描画とライ判定で共有するハザード形状。見えている場所だけがハザードになる。
-const hazards = {
+const bundledHazards = {
   water: { x: 25, y: 87, rx: 14, ry: 16, rotation: -.3 },
   bunker: { x: -22, y: 152, rx: 15, ry: 8, rotation: -.2 },
 };
+let hazards = bundledHazards;
 // 公開版に同梱する架空の3ホール。ホール切替と地形差を試すためのデータ。
-const practiceHoles = [
+const bundledHoles = [
   { par: 4, tee: { x: 0, y: 9 }, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 }, terrain: { slopeX: 2, slopeY: 1, speed: 2, undulation: 2, grainX: -2, grainY: 4 }, fairway: { slopeX: -.035, slopeY: .018, features: [{ x: -7, y: 64, radius: 17, height: 3.0 }, { x: 9, y: 126, radius: 24, height: -2.4 }] } },
   { par: 3, tee: { x: -6, y: 9 }, green: { x: -3, y: 116, r: 15 }, pin: { x: 1, y: 115 }, terrain: { slopeX: -2, slopeY: -1, speed: 3, undulation: 3, grainX: 3, grainY: -2 }, fairway: { slopeX: .025, slopeY: -.018, features: [{ x: -2, y: 43, radius: 17, height: 3.8 }, { x: 10, y: 83, radius: 15, height: -2.7 }, { x: -15, y: 94, radius: 21, height: 1.6 }] }, note: '前方の木と小山がブラインドです。高さか左右で避けましょう。' },
   { par: 5, tee: { x: 5, y: 9 }, green: { x: 5, y: 184, r: 16 }, pin: { x: 0, y: 183 }, terrain: { slopeX: 1, slopeY: -3, speed: 1, undulation: 1, grainX: -3, grainY: -3 }, fairway: { slopeX: .032, slopeY: .011, features: [{ x: 12, y: 72, radius: 24, height: -3.0 }, { x: -8, y: 136, radius: 19, height: 2.8 }] } },
 ];
 // 木は幹と樹冠を別々に持つ。Hole 2 は中央の木でブラインドになる。
-const treesByHole = [
+const bundledTreesByHole = [
   [{ x: -26, y: 61, trunkRadius: 1.1, trunkHeight: 2.4, canopyRadius: 5.2, canopyBase: 3, canopyTop: 13 }, { x: 26, y: 112, trunkRadius: 1.1, trunkHeight: 2.5, canopyRadius: 5.5, canopyBase: 3, canopyTop: 14 }],
   [{ x: -2, y: 61, trunkRadius: 1.2, trunkHeight: 2.5, canopyRadius: 6.3, canopyBase: 3, canopyTop: 13 }, { x: 7, y: 67, trunkRadius: 1.1, trunkHeight: 2.4, canopyRadius: 5.4, canopyBase: 3, canopyTop: 12 }, { x: -12, y: 70, trunkRadius: 1.1, trunkHeight: 2.3, canopyRadius: 5.1, canopyBase: 3, canopyTop: 12 }],
   [{ x: -18, y: 91, trunkRadius: 1.2, trunkHeight: 2.5, canopyRadius: 5.8, canopyBase: 3, canopyTop: 14 }, { x: 20, y: 132, trunkRadius: 1.1, trunkHeight: 2.4, canopyRadius: 5.2, canopyBase: 3, canopyTop: 13 }],
 ];
+let courseHoles = bundledHoles;
+let treesByHole = bundledTreesByHole;
+
+const COURSE_BRIEF_FORMAT = 'fairway-atelier-course-brief';
+const COURSE_BRIEF_VERSION = 1;
+
+function cloneHazards(source) {
+  return Object.fromEntries(Object.entries(source).map(([name, hazard]) => [name, hazard ? { ...hazard } : null]));
+}
+
+// 同じ seed と諸元からは必ず同じ架空コースを組み立てる。実在レイアウトを
+// 復元しないため、入力に含まれない配置・起伏・ピン位置はここで創作する。
+function seededRandom(seed) {
+  let value = seed >>> 0;
+  return () => {
+    value += 0x6D2B79F5;
+    let result = value;
+    result = Math.imul(result ^ result >>> 15, result | 1);
+    result ^= result + Math.imul(result ^ result >>> 7, result | 61);
+    return ((result ^ result >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function validateCourseBrief(pack) {
+  const fail = message => { throw new Error(`コース諸元が不正です: ${message}`); };
+  if (pack?.format !== COURSE_BRIEF_FORMAT || pack?.version !== COURSE_BRIEF_VERSION) fail('format または version');
+  if (typeof pack.title !== 'string' || !pack.title.trim() || pack.title.length > 80) fail('title');
+  if (pack.rights?.visibility !== 'local-only' || typeof pack.rights.sourceNote !== 'string' || !pack.rights.sourceNote.trim()) fail('rights');
+  if (!Number.isInteger(pack.generator?.seed) || pack.generator.seed < 0 || pack.generator.seed > 0xFFFFFFFF) fail('generator.seed');
+  if (!['hills', 'parkland', 'coastal'].includes(pack.generator.style)) fail('generator.style');
+  if (!Array.isArray(pack.holes) || pack.holes.length < 1 || pack.holes.length > 18) fail('holes');
+  const doglegs = ['none', 'left', 'right'];
+  const elevations = ['level', 'uphill', 'downhill'];
+  const hazardNames = ['water-left', 'water-right', 'bunker-left', 'bunker-right'];
+  const treeDensities = ['none', 'low', 'medium', 'high'];
+  const greenCharacters = ['flat', 'subtle', 'two-tier', 'bold'];
+  pack.holes.forEach((hole, index) => {
+    if (!hole || hole.number !== index + 1) fail(`holes[${index}].number`);
+    if (!Number.isInteger(hole.par) || hole.par < 3 || hole.par > 5) fail(`holes[${index}].par`);
+    if (!Number.isFinite(hole.lengthYd) || hole.lengthYd < 80 || hole.lengthYd > 700) fail(`holes[${index}].lengthYd`);
+    if (hole.dogleg !== undefined && !doglegs.includes(hole.dogleg)) fail(`holes[${index}].dogleg`);
+    if (hole.elevation !== undefined && !elevations.includes(hole.elevation)) fail(`holes[${index}].elevation`);
+    if (hole.treeDensity !== undefined && !treeDensities.includes(hole.treeDensity)) fail(`holes[${index}].treeDensity`);
+    if (hole.greenCharacter !== undefined && !greenCharacters.includes(hole.greenCharacter)) fail(`holes[${index}].greenCharacter`);
+    if (hole.hazards !== undefined && (!Array.isArray(hole.hazards) || hole.hazards.some(hazard => !hazardNames.includes(hazard)))) fail(`holes[${index}].hazards`);
+  });
+}
+
+function generatorNote(hole) {
+  return `${hole.lengthYd}yd・Par ${hole.par} の諸元から生成した架空ホールです。`;
+}
+
+function buildHoleFromBrief(briefHole, random, style) {
+  const lengthM = briefHole.lengthYd * 0.9144;
+  const dogleg = briefHole.dogleg ?? (random() < .34 ? (random() < .5 ? 'left' : 'right') : 'none');
+  const doglegX = dogleg === 'none' ? 0 : (dogleg === 'left' ? -1 : 1) * Math.min(42, 16 + lengthM * (.035 + random() * .025));
+  const greenY = Math.sqrt(Math.max(1, lengthM * lengthM - doglegX * doglegX));
+  const greenX = doglegX;
+  const elevation = briefHole.elevation ?? ['level', 'uphill', 'downhill'][Math.floor(random() * 3)];
+  const elevationSign = elevation === 'uphill' ? 1 : elevation === 'downhill' ? -1 : 0;
+  const greenCharacter = briefHole.greenCharacter ?? ['subtle', 'two-tier', 'bold'][Math.floor(random() * 3)];
+  const undulation = { flat: 0, subtle: 1, 'two-tier': 2, bold: 3 }[greenCharacter];
+  const hazardInput = briefHole.hazards ?? (random() < .72 ? [random() < .5 ? 'bunker-left' : 'bunker-right'] : []);
+  const hasWater = hazardInput.some(hazard => hazard.startsWith('water-'));
+  const hasBunker = hazardInput.some(hazard => hazard.startsWith('bunker-')) || !hasWater;
+  const waterSide = hazardInput.find(hazard => hazard.startsWith('water-'))?.endsWith('left') ? -1 : 1;
+  const bunkerSide = hazardInput.find(hazard => hazard.startsWith('bunker-'))?.endsWith('right') ? 1 : -1;
+  const featureY = lengthM * (.34 + random() * .34);
+  const featureRadius = Math.max(18, Math.min(42, lengthM * .105));
+  const terrainFactor = { hills: 1.25, parkland: .82, coastal: .55 }[style];
+  const slopeY = (elevationSign * (.010 + random() * .012) + (random() - .5) * .008) * terrainFactor;
+  const treeDensity = briefHole.treeDensity ?? (lengthM > 330 ? 'medium' : 'low');
+  const treeCount = { none: 0, low: 2, medium: 5, high: 8 }[treeDensity];
+  const trees = Array.from({ length: treeCount }, (_, index) => {
+    const progress = .16 + (index + random()) / Math.max(1, treeCount) * .70;
+    const side = index % 2 ? 1 : -1;
+    const centerX = doglegX * Math.sin(progress * Math.PI / 2);
+    return {
+      x: centerX + side * (24 + random() * 24), y: greenY * progress,
+      trunkRadius: 1 + random() * .25, trunkHeight: 2.2 + random() * .5,
+      canopyRadius: 4.7 + random() * 1.4, canopyBase: 2.8 + random() * .6, canopyTop: 11.5 + random() * 3,
+    };
+  });
+  const greenRadius = 13 + random() * 4;
+  return {
+    par: briefHole.par, lengthYd: briefHole.lengthYd, generated: true, doglegX,
+    tee: { x: 0, y: 0 }, green: { x: greenX, y: greenY, r: greenRadius },
+    // lengthYd と初期の「残り」表示を一致させるため、生成時のピンはグリーン中心に置く。
+    pin: { x: greenX, y: greenY },
+    terrain: { slopeX: Math.round((random() - .5) * 6), slopeY: elevationSign * 2 + Math.round((random() - .5) * 2), speed: 1 + Math.floor(random() * 3), undulation, grainX: Math.round((random() - .5) * 8), grainY: Math.round((random() - .5) * 8) },
+    fairway: { slopeX: (random() - .5) * .035 * terrainFactor, slopeY, features: [{ x: doglegX * .45 + (random() - .5) * 20, y: featureY, radius: featureRadius, height: (elevationSign * 2.6 + (random() - .5) * 4.4) * terrainFactor }] },
+    hazards: {
+      water: hasWater ? { x: doglegX * .52 + waterSide * (22 + random() * 10), y: greenY * (.42 + random() * .2), rx: 10 + random() * 7, ry: 12 + random() * 9, rotation: (random() - .5) * .8 } : null,
+      bunker: hasBunker ? { x: greenX + bunkerSide * (greenRadius + 7 + random() * 7), y: greenY - (8 + random() * 17), rx: 8 + random() * 6, ry: 4 + random() * 4, rotation: (random() - .5) * .8 } : null,
+    },
+    trees, note: generatorNote(briefHole),
+  };
+}
+
+function buildCourseFromBrief(brief) {
+  validateCourseBrief(brief);
+  const random = seededRandom(brief.generator.seed);
+  const holes = brief.holes.map(hole => buildHoleFromBrief(hole, random, brief.generator.style));
+  return { title: brief.title.trim().slice(0, 40), holes, trees: holes.map(hole => hole.trees) };
+}
+
+function setPracticeHoleOptions() {
+  ui.practiceHole.replaceChildren();
+  courseHoles.forEach((hole, index) => {
+    const option = document.createElement('option');
+    option.value = String(index); option.textContent = `HOLE ${String(index + 1).padStart(2, '0')} ・ Par ${hole.par}`;
+    ui.practiceHole.append(option);
+  });
+  state.practiceHoleIndex = Math.min(state.practiceHoleIndex, courseHoles.length - 1);
+  ui.practiceHole.value = String(state.practiceHoleIndex);
+}
 // 数値はヘッドスピード40m/s・100%時のゲーム内メートル。番手差を作り、細かな距離はパワーと短く持つ操作で詰める。
 const clubs = {
   driver: 215, wood3: 190, wood5: 175, hybrid: 160,
@@ -92,6 +209,7 @@ function showScreen(name) {
   requestAnimationFrame(() => { layoutCourseControls(); drawCourse(); });
 }
 function inHazard(point, hazard) {
+  if (!hazard) return false;
   const cos = Math.cos(hazard.rotation), sin = Math.sin(hazard.rotation);
   const dx = point.x - hazard.x, dy = point.y - hazard.y;
   const x = dx * cos + dy * sin, y = -dx * sin + dy * cos;
@@ -149,8 +267,8 @@ function lieFor(p = state.ball) {
   if (onGreen(p)) return 'グリーン';
   if (inHazard(p, hazards.bunker)) return 'バンカー';
   if (inHazard(p, hazards.water)) return '池';
-  if (Math.abs(p.x) > 25 || p.y < 0 || p.y > 190) return 'ラフ';
-  return p.y < 18 ? 'ティー' : 'フェアウェイ';
+  if (Math.abs(p.x) > Math.max(45, world.w / 2) || p.y < -12 || p.y > world.h + 12) return 'ラフ';
+  return dist(p, currentHole().tee) < 18 ? 'ティー' : 'フェアウェイ';
 }
 
 function lieMultiplier(lie, club) {
@@ -405,7 +523,7 @@ function applyPracticeWind() {
   state.wind = { x: vector.x * strength, y: vector.y * strength };
 }
 
-function currentHole() { return practiceHoles[state.holeIndex]; }
+function currentHole() { return courseHoles[state.holeIndex]; }
 function activeTrees() { return treesByHole[state.holeIndex] ?? []; }
 // 上部パネルは情報量で高さが変わるため、実測した下端を縦スライダーの
 // 上限に使う。残りの縦幅だけをゲージに渡すので、重ならず短くもならない。
@@ -528,9 +646,12 @@ function drawTrajectoryProfile(plan) {
   ui.trajectorySummary.textContent = `${pinStatus}${lateralStatus} ／ 最高 ${apex.toFixed(1)}m${treeProfiles.length ? ` ／ 木 ${treeProfiles.length}本` : ''}`;
 }
 function loadHole(index, announce = true) {
-  state.holeIndex = Math.max(0, Math.min(practiceHoles.length - 1, index));
+  state.holeIndex = Math.max(0, Math.min(courseHoles.length - 1, index));
   const hole = currentHole();
   Object.assign(world.green, hole.green); Object.assign(world.pin, hole.pin);
+  world.h = Math.max(195, hole.green.y + 28);
+  world.w = Math.max(100, Math.abs(hole.green.x) * 2 + 100);
+  hazards = hole.hazards ? cloneHazards(hole.hazards) : cloneHazards(bundledHazards);
   state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null; state.flightHeight = 0;
   state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.groundRolling = false; state.groundTrail = []; state.cupIn = false; state.cupSuspense = false; state.cupCelebrationStart = 0; state.puttMiss = false; state.puttMissStart = 0; state.animating = false;
   state.slopeX = hole.terrain.slopeX; state.slopeY = hole.terrain.slopeY; state.greenSpeed = hole.terrain.speed;
@@ -547,12 +668,12 @@ function advanceHole() {
     setMessage(`HOLE ${String(state.practiceHoleIndex + 1).padStart(2, '0')} をもう一度。狙いを変えて試しましょう。`);
     return;
   }
-  const wasFinalHole = state.holeIndex >= practiceHoles.length - 1;
+  const wasFinalHole = state.holeIndex >= courseHoles.length - 1;
   const nextHoleIndex = wasFinalHole ? 0 : state.holeIndex + 1;
   randomizeOfficialWind();
   loadHole(nextHoleIndex, false);
   setMessage(wasFinalHole
-    ? `3ホールを終了しました。HOLE 01からもう一度。${windText()} です。`
+    ? `${courseHoles.length}ホールを終了しました。HOLE 01からもう一度。${windText()} です。`
     : `HOLE ${String(nextHoleIndex + 1).padStart(2, '0')}。${windText()} に変わりました。`);
 }
 
@@ -562,13 +683,13 @@ function updateUI() {
   ui.lie.textContent = lieFor();
   ui.wind.textContent = windText();
   ui.strokes.textContent = state.strokes;
-  ui.holeNumber.textContent = `HOLE ${String(state.holeIndex + 1).padStart(2, '0')} / ${String(practiceHoles.length).padStart(2, '0')}`;
+  ui.holeNumber.textContent = `HOLE ${String(state.holeIndex + 1).padStart(2, '0')} / ${String(courseHoles.length).padStart(2, '0')}`;
   ui.holePar.textContent = `Par ${currentHole().par}`;
   ui.nextHole.hidden = !state.cupIn;
-  ui.nextHole.textContent = state.roundMode === 'practice' ? '同じホールをもう一度' : state.holeIndex >= practiceHoles.length - 1 ? '3ホールを最初から' : '次のホールへ';
+  ui.nextHole.textContent = state.roundMode === 'practice' ? '同じホールをもう一度' : state.holeIndex >= courseHoles.length - 1 ? `${courseHoles.length}ホールを最初から` : '次のホールへ';
   ui.roundInfo.textContent = state.roundMode === 'practice'
     ? `練習ラウンド：HOLE ${String(state.practiceHoleIndex + 1).padStart(2, '0')} ／ 設定した風で反復`
-    : '公式ラウンド：3ホールを順番にプレイ ／ 各ホールでランダム風';
+    : `公式ラウンド：${courseHoles.length}ホールを順番にプレイ ／ 各ホールでランダム風`;
   ui.hit.disabled = state.animating || state.cupIn;
   ui.shotShape.disabled = ui.club.value === 'putter';
   ui.aimValue.textContent = `${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}° · ブレ±${accuracyWindow().toFixed(1)}°`;
@@ -629,6 +750,23 @@ function drawCourse() {
   drawFairwayPlayerView();
 }
 
+function fairwayOutline() {
+  const hole = currentHole();
+  if (!hole.generated) return [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
+  const left = [], right = [];
+  for (let index = 0; index <= 9; index += 1) {
+    const progress = index / 9;
+    const center = { x: hole.green.x * Math.sin(progress * Math.PI / 2), y: hole.green.y * progress };
+    const tangent = { x: hole.green.x * Math.cos(progress * Math.PI / 2) * Math.PI / 2, y: hole.green.y };
+    const magnitude = Math.hypot(tangent.x, tangent.y);
+    const normal = { x: tangent.y / magnitude, y: -tangent.x / magnitude };
+    const width = 18 + Math.sin(progress * Math.PI) * 8;
+    left.push({ x: center.x + normal.x * width, y: center.y + normal.y * width });
+    right.push({ x: center.x - normal.x * width, y: center.y - normal.y * width });
+  }
+  return [...left, ...right.reverse()];
+}
+
 function drawOverheadCourse() {
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
@@ -637,7 +775,7 @@ function drawOverheadCourse() {
   // Rough stripes
   for (let y = 0; y < 195; y += 13) { const a = map(-50, y + 6), b = map(50, y - 6); ctx.fillStyle = y % 26 ? '#175f3d' : '#1a6542'; ctx.fillRect(0, b.y, W, a.y - b.y + 2); }
   // Fairway ribbon
-  const fw = [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
+  const fw = fairwayOutline();
   ctx.beginPath(); fw.forEach((p, i) => { const q = map(p.x, p.y); i ? ctx.lineTo(q.x,q.y) : ctx.moveTo(q.x,q.y); }); ctx.closePath(); ctx.fillStyle = '#3f9c58'; ctx.fill();
   // Mown fairway lines
   ctx.save(); ctx.clip(); for (let y = 15; y < 165; y += 20) { const a = map(-25,y), b = map(25,y); ctx.strokeStyle = '#5eaf62'; ctx.lineWidth = 13; ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); } ctx.restore();
@@ -753,7 +891,7 @@ function drawFairwayPlayerView() {
   const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#082f31'); sky.addColorStop(1, '#2a6645'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
   const ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#478c52'); ground.addColorStop(1, '#114f35'); ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
   // フェアウェイの輪郭も高さマップで投影する。格子はこの面の上に重ねて地形を読ませる。
-  const fairway = [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
+  const fairway = fairwayOutline();
   ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#4ca65b'; ctx.fill();
   // 距離感を作る地面の格子。低い目線ではより強く収束する。
   ctx.strokeStyle = '#c9edaf38'; ctx.lineWidth = 1.5;
@@ -777,8 +915,8 @@ function drawFairwayPlayerView() {
   }
   drawFairwayContours(view);
   // ハザードは判定と同一のワールド形状を、地面に沿って遠近描画する。
-  drawGroundEllipse(hazards.water, view, '#226f91', '#8ed7e7');
-  drawGroundEllipse(hazards.bunker, view, '#d9c682', '#f0df9d');
+  if (hazards.water) drawGroundEllipse(hazards.water, view, '#226f91', '#8ed7e7');
+  if (hazards.bunker) drawGroundEllipse(hazards.bunker, view, '#d9c682', '#f0df9d');
   // グリーンも onGreen() と同じ半径を地面に投影する。
   drawGroundEllipse({ x: world.green.x, y: world.green.y, rx: world.green.r, ry: world.green.r, rotation: 0 }, view, '#85c76c', '#e4f7af');
   const pin = courseLevelProject(world.pin, view); const flagHeight = Math.max(18, 1100 / (pin.depth + 18));
@@ -1352,6 +1490,18 @@ function coursePack() {
 }
 function isNumberIn(value, min, max) { return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max; }
 function importPack(pack) {
+  if (pack?.format === COURSE_BRIEF_FORMAT) {
+    const generated = buildCourseFromBrief(pack);
+    courseHoles = generated.holes;
+    treesByHole = generated.trees;
+    state.courseTitle = generated.title;
+    state.practiceHoleIndex = 0;
+    setPracticeHoleOptions();
+    loadHole(0, false);
+    setMessage(`「${state.courseTitle}」を ${courseHoles.length} ホールの架空コースとして創造しました。データは送信されません。`);
+    updateUI(); drawCourse();
+    return;
+  }
   const green = pack?.hole?.green;
   if (pack?.format !== 'fairway-atelier-course' || pack?.version !== 1 || typeof pack?.title !== 'string' || !green ||
       !isNumberIn(green.slopeX, -5, 5) || !isNumberIn(green.slopeY, -5, 5) || !isNumberIn(green.speed, 1, 3) ||
@@ -1401,6 +1551,7 @@ ui.courseFile.addEventListener('change', async () => {
   catch (error) { setMessage(`読み込めませんでした: ${error.message}`); }
   ui.courseFile.value = '';
 });
+setPracticeHoleOptions();
 updateRoundModeControls();
 randomizeOfficialWind();
 loadHole(0);
