@@ -1030,6 +1030,10 @@ function startApproachRoll(plan, impact) {
   const loft = clubLofts[plan.club] ?? 50;
   const release = Math.max(.45, Math.min(6.5, plan.range * (.025 + Math.max(0, 58 - loft) * .0015) * (1 + (state.greenSpeed - 1) * .18)));
   const rollingDeceleration = puttRollingDeceleration();
+  // 打ち手の位置では遠すぎるため、着地点の少し後ろへ固定カメラを置く。
+  // ボールそのものには追従させず、転がる軌跡とカップの位置関係を見せる。
+  const zoomBack = Math.min(11, Math.max(5, dist(start, world.pin) * .65 + 3));
+  state.cameraAnchor = { x: start.x - plan.direction.x * zoomBack, y: start.y - plan.direction.y * zoomBack };
   let position = { ...start };
   let velocity = { x: plan.direction.x * Math.sqrt(2 * rollingDeceleration * release), y: plan.direction.y * Math.sqrt(2 * rollingDeceleration * release) };
   let lastTime;
