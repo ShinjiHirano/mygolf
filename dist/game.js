@@ -14,7 +14,7 @@ function resizeCourseCanvas() {
 }
 
 const ui = {
-  aim: document.querySelector('#aim'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
+  aim: document.querySelector('#aim'), aimLeft: document.querySelector('#aimLeft'), aimRight: document.querySelector('#aimRight'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'), treeClearance: document.querySelector('#treeClearance'), treeClearanceLabel: document.querySelector('#treeClearanceLabel'), trajectory: document.querySelector('#trajectory'), trajectoryPanel: document.querySelector('#trajectoryPanel'), trajectorySummary: document.querySelector('#trajectorySummary'),
   hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), roundMode: document.querySelector('#roundMode'), practiceHole: document.querySelector('#practiceHole'), practiceHoleLabel: document.querySelector('#practiceHoleLabel'), practiceWindControls: document.querySelector('#practiceWindControls'), practiceWindDirection: document.querySelector('#practiceWindDirection'), practiceWindStrength: document.querySelector('#practiceWindStrength'), startRound: document.querySelector('#startRound'), roundInfo: document.querySelector('#roundInfo'),
   playScreen: document.querySelector('#playScreen'), settingsScreen: document.querySelector('#settingsScreen'), openSettings: document.querySelector('#openSettings'), closeSettings: document.querySelector('#closeSettings'),
@@ -1944,6 +1944,14 @@ function exportPack() {
 }
 
 [ui.aim, ui.power, ui.grip, ui.club, ui.shotShape].forEach(el => el.addEventListener('input', () => { updateUI(); drawCourse(); }));
+function nudgeAim(delta) {
+  const next = Math.max(Number(ui.aim.min), Math.min(Number(ui.aim.max), Number(ui.aim.value) + delta));
+  if (next === Number(ui.aim.value)) return;
+  ui.aim.value = String(next);
+  updateUI(); drawCourse();
+}
+ui.aimLeft.addEventListener('click', () => nudgeAim(-.5));
+ui.aimRight.addEventListener('click', () => nudgeAim(.5));
 ui.experience.addEventListener('input', () => { state.experience = Number(ui.experience.value); updateUI(); drawCourse(); });
 ui.headSpeed.addEventListener('input', () => { state.headSpeed = Number(ui.headSpeed.value); updateUI(); drawCourse(); });
 ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', advanceHole);

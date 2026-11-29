@@ -61,7 +61,11 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .course-vertical-control[for="power"]::after { position: absolute; top: .65rem; right: .15rem; bottom: .65rem; width: .35rem; content: ""; pointer-events: none; background: repeating-linear-gradient(to bottom, transparent 0 19%, #eaffd799 19% 20%); }
 .course-aim-control { position: absolute; right: 5.5rem; bottom: .32rem; left: .45rem; display: grid; gap: .1rem; padding: .2rem .35rem; border: 1px solid #83b87a77; border-radius: .5rem; background: #052f26d9; color: #eaffd7; font-size: .58rem; font-weight: 800; }
 .course-aim-control output { color: #d8f7b0; }
-.course-aim-control input { height: 1rem; }
+.course-aim-adjust { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem; }
+.course-aim-control input { height: 1rem; min-width: 0; }
+.aim-nudge-buttons { display: grid; grid-template-columns: repeat(2, 1.45rem); gap: .12rem; }
+.aim-nudge-buttons button { min-width: 0; height: 1.25rem; padding: 0; border: 1px solid #9ccf89; border-radius: .28rem; background: #1a6042; color: #f1ffd9; font-size: .62rem; font-weight: 900; line-height: 1; }
+.aim-nudge-buttons button:active { transform: translateY(1px); background: #2b7c53; }
 .course-hit { position: absolute; right: .45rem; bottom: .35rem; width: 4.75rem; min-height: 2.6rem; padding: .2rem; border-radius: .65rem; font-size: .82rem; grid-column: auto; }
 .caddie-row { display: flex; align-items: baseline; gap: .65rem; min-height: 2.8rem; margin: 0; padding: .65rem 1rem; border-inline: 1px solid #7ba97a55; background: #052f26; color: #eaf8df; font-size: .88rem; line-height: 1.45; }
 .caddie-label { flex: 0 0 auto; border-radius: 999px; background: #bddf81; color: #153e24; padding: .15rem .45rem; font-size: .67rem; font-weight: 900; letter-spacing: .08em; }
