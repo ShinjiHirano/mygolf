@@ -182,17 +182,25 @@ function landingRollDistance(club, range, lie) {
   return Math.max(.25, Math.min(28, range * ratio * surfaceFactor));
 }
 
+// 振り幅を抑えて加速できる帯だけ、フェースに球を強く乗せられる。
+// 小さすぎる振り幅は速度不足、大きすぎる振り幅はミート率低下として扱う。
+function compactImpactQuality(power) {
+  const buildUp = Math.max(0, Math.min(1, (power - .55) / .27));
+  const overswingPenalty = power <= .82 ? 1 : Math.max(.22, 1 - (power - .82) / .18 * .78);
+  return buildUp * overswingPenalty;
+}
+
 // ウェッジのスピンは「ロフト」だけでなく、フェースに球を強く乗せられたかで決める。
-// 軽いショットや短く持ったショットは有効ヘッドスピードが足りず、バックスピンはほぼ出ない。
+// 軽いショットや短く持ったショット、振り上げすぎたショットでは効きにくい。
 function wedgeBackspin(club, power, gripFactor, lie) {
   const loft = clubLofts[club] ?? 0;
   if (loft < 46) return 0;
   const wedgeFactor = Math.max(0, Math.min(1, (loft - 43) / 17));
-  const impactSpeed = state.headSpeed * power * gripFactor;
+  const impactQuality = compactImpactQuality(power);
+  const impactSpeed = state.headSpeed * (.72 + power * .35) * gripFactor * impactQuality;
   const crispStrike = Math.max(0, Math.min(1, (impactSpeed - 28) / 7));
-  const committedSwing = Math.max(0, Math.min(1, (power - .7) / .3));
   const contact = lie === 'フェアウェイ' || lie === 'ティー' ? 1 : lie === 'ラフ' ? .28 : lie === 'バンカー' ? .16 : .5;
-  return wedgeFactor * Math.pow(crispStrike, 1.2) * committedSwing * contact;
+  return wedgeFactor * Math.pow(crispStrike, 1.2) * impactQuality * contact;
 }
 
 // 狙い線、弾道、停止地点で必ず同じ計算を使う。
@@ -246,12 +254,15 @@ function putterRange(remaining, power) {
 }
 
 function nextRandom() { state.seed = (state.seed * 9301 + 49297) % 233280; return state.seed / 233280; }
-// フルショットほど力みでブレる。経験値はこの打ち出し誤差を小さくする。
+// 力む前のコンパクトな振りではフェースが戻りやすい。振り上げすぎるほど誤差が急増する。
 function accuracyWindow() {
-  const powerPressure = Math.max(0, (Number(ui.power.value) - 80) / 20);
+  const power = Number(ui.power.value) / 100;
+  const underswing = Math.max(0, .72 - power) / .72;
+  const overswing = Math.max(0, power - .82) / .18;
+  const swingError = .9 + underswing * .55 + Math.pow(overswing, 1.45) * 9.8;
   const clubFactor = ui.club.value === 'putter' ? .35 : 1;
   const experienceFactor = 1 - Number(ui.experience.value) / 100 * .75;
-  return (1.2 + 10 * powerPressure) * clubFactor * experienceFactor;
+  return swingError * clubFactor * experienceFactor;
 }
 const shotShapePresets = {
   straight: { face: 0, path: 0 },
