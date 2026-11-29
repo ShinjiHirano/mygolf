@@ -25,6 +25,7 @@ const ui = {
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
   scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'), savedCourses: document.querySelector('#savedCourses'), loadSavedCourse: document.querySelector('#loadSavedCourse'), deleteSavedCourse: document.querySelector('#deleteSavedCourse'), courseLibraryInfo: document.querySelector('#courseLibraryInfo'), resumeRound: document.querySelector('#resumeRound'), roundResumeInfo: document.querySelector('#roundResumeInfo'),
+  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), doglegStrengthValue: document.querySelector('#doglegStrengthValue'), elevationStrengthValue: document.querySelector('#elevationStrengthValue'), hillValue: document.querySelector('#hillValue'), valleyValue: document.querySelector('#valleyValue'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
 
@@ -52,6 +53,7 @@ let treesByHole = bundledTreesByHole;
 
 const COURSE_BRIEF_FORMAT = 'fairway-atelier-course-brief';
 const COURSE_BRIEF_VERSION = 1;
+let layoutDraft = null;
 
 function cloneHazards(source) {
   return Object.fromEntries(Object.entries(source).map(([name, hazard]) => [name, hazard ? { ...hazard } : null]));
@@ -88,7 +90,10 @@ function validateCourseBrief(pack) {
     if (!Number.isInteger(hole.par) || hole.par < 3 || hole.par > 5) fail(`holes[${index}].par`);
     if (!Number.isFinite(hole.lengthYd) || hole.lengthYd < 80 || hole.lengthYd > 700) fail(`holes[${index}].lengthYd`);
     if (hole.dogleg !== undefined && !doglegs.includes(hole.dogleg)) fail(`holes[${index}].dogleg`);
+    if (hole.doglegStrength !== undefined && (!Number.isInteger(hole.doglegStrength) || hole.doglegStrength < 0 || hole.doglegStrength > 3)) fail(`holes[${index}].doglegStrength`);
     if (hole.elevation !== undefined && !elevations.includes(hole.elevation)) fail(`holes[${index}].elevation`);
+    if (hole.elevationStrength !== undefined && (!Number.isInteger(hole.elevationStrength) || hole.elevationStrength < 0 || hole.elevationStrength > 3)) fail(`holes[${index}].elevationStrength`);
+    if (hole.terrain !== undefined && (!hole.terrain || typeof hole.terrain !== 'object' || Array.isArray(hole.terrain) || !Number.isInteger(hole.terrain.hill ?? 0) || !Number.isInteger(hole.terrain.valley ?? 0) || (hole.terrain.hill ?? 0) < 0 || (hole.terrain.hill ?? 0) > 3 || (hole.terrain.valley ?? 0) < 0 || (hole.terrain.valley ?? 0) > 3)) fail(`holes[${index}].terrain`);
     if (hole.treeDensity !== undefined && !treeDensities.includes(hole.treeDensity)) fail(`holes[${index}].treeDensity`);
     if (hole.greenCharacter !== undefined && !greenCharacters.includes(hole.greenCharacter)) fail(`holes[${index}].greenCharacter`);
     if (hole.hazards !== undefined && (!Array.isArray(hole.hazards) || hole.hazards.some(hazard => !hazardNames.includes(hazard)))) fail(`holes[${index}].hazards`);
@@ -102,10 +107,12 @@ function generatorNote(hole) {
 function buildHoleFromBrief(briefHole, random, style) {
   const lengthM = briefHole.lengthYd * 0.9144;
   const dogleg = briefHole.dogleg ?? (random() < .34 ? (random() < .5 ? 'left' : 'right') : 'none');
-  const doglegX = dogleg === 'none' ? 0 : (dogleg === 'left' ? -1 : 1) * Math.min(42, 16 + lengthM * (.035 + random() * .025));
+  const doglegStrength = briefHole.doglegStrength ?? 1;
+  const doglegX = dogleg === 'none' || doglegStrength === 0 ? 0 : (dogleg === 'left' ? -1 : 1) * Math.min(48, (10 + lengthM * (.025 + random() * .018)) * doglegStrength);
   const greenY = Math.sqrt(Math.max(1, lengthM * lengthM - doglegX * doglegX));
   const greenX = doglegX;
   const elevation = briefHole.elevation ?? ['level', 'uphill', 'downhill'][Math.floor(random() * 3)];
+  const elevationStrength = briefHole.elevationStrength ?? 1;
   const elevationSign = elevation === 'uphill' ? 1 : elevation === 'downhill' ? -1 : 0;
   const greenCharacter = briefHole.greenCharacter ?? ['subtle', 'two-tier', 'bold'][Math.floor(random() * 3)];
   const undulation = { flat: 0, subtle: 1, 'two-tier': 2, bold: 3 }[greenCharacter];
@@ -117,7 +124,9 @@ function buildHoleFromBrief(briefHole, random, style) {
   const featureY = lengthM * (.34 + random() * .34);
   const featureRadius = Math.max(18, Math.min(42, lengthM * .105));
   const terrainFactor = { hills: 1.25, parkland: .82, coastal: .55 }[style];
-  const slopeY = (elevationSign * (.010 + random() * .012) + (random() - .5) * .008) * terrainFactor;
+  const slopeY = (elevationSign * elevationStrength * (.010 + random() * .012) + (random() - .5) * .008) * terrainFactor;
+  const hill = briefHole.terrain?.hill ?? 0;
+  const valley = briefHole.terrain?.valley ?? 0;
   const treeDensity = briefHole.treeDensity ?? (lengthM > 330 ? 'medium' : 'low');
   const treeCount = { none: 0, low: 2, medium: 5, high: 8 }[treeDensity];
   const trees = Array.from({ length: treeCount }, (_, index) => {
@@ -136,8 +145,15 @@ function buildHoleFromBrief(briefHole, random, style) {
     tee: { x: 0, y: 0 }, green: { x: greenX, y: greenY, r: greenRadius },
     // lengthYd と初期の「残り」表示を一致させるため、生成時のピンはグリーン中心に置く。
     pin: { x: greenX, y: greenY },
-    terrain: { slopeX: Math.round((random() - .5) * 6), slopeY: elevationSign * 2 + Math.round((random() - .5) * 2), speed: 1 + Math.floor(random() * 3), undulation, grainX: Math.round((random() - .5) * 8), grainY: Math.round((random() - .5) * 8) },
-    fairway: { slopeX: (random() - .5) * .035 * terrainFactor, slopeY, features: [{ x: doglegX * .45 + (random() - .5) * 20, y: featureY, radius: featureRadius, height: (elevationSign * 2.6 + (random() - .5) * 4.4) * terrainFactor }] },
+    terrain: { slopeX: Math.round((random() - .5) * 6), slopeY: elevationSign * elevationStrength * 2 + Math.round((random() - .5) * 2), speed: 1 + Math.floor(random() * 3), undulation, grainX: Math.round((random() - .5) * 8), grainY: Math.round((random() - .5) * 8) },
+    fairway: {
+      slopeX: (random() - .5) * .035 * terrainFactor, slopeY,
+      features: [
+        ...(hill ? [{ x: doglegX * .28 - 10 + random() * 20, y: featureY * .82, radius: featureRadius * (.6 + hill * .14), height: hill * 2.4 * terrainFactor }] : []),
+        ...(valley ? [{ x: doglegX * .65 - 10 + random() * 20, y: Math.min(greenY - 18, featureY * 1.24), radius: featureRadius * (.6 + valley * .14), height: -valley * 2.25 * terrainFactor }] : []),
+        ...(!hill && !valley ? [{ x: doglegX * .45 + (random() - .5) * 20, y: featureY, radius: featureRadius, height: (elevationSign * elevationStrength * 2.6 + (random() - .5) * 4.4) * terrainFactor }] : []),
+      ],
+    },
     hazards: {
       water: hasWater ? { x: doglegX * .52 + waterSide * (22 + random() * 10), y: greenY * (.42 + random() * .2), rx: 10 + random() * 7, ry: 12 + random() * 9, rotation: (random() - .5) * .8 } : null,
       bunker: hasBunker ? { x: greenX + bunkerSide * (greenRadius + 7 + random() * 7), y: greenY - (8 + random() * 17), rx: 8 + random() * 6, ry: 4 + random() * 4, rotation: (random() - .5) * .8 } : null,
@@ -151,6 +167,119 @@ function buildCourseFromBrief(brief) {
   const random = seededRandom(brief.generator.seed);
   const holes = brief.holes.map(hole => buildHoleFromBrief(hole, random, brief.generator.style));
   return { title: brief.title.trim().slice(0, 40), holes, trees: holes.map(hole => hole.trees) };
+}
+
+function layoutStrengthText(value) {
+  return ['なし', '弱い', '標準', '強い'][value] ?? '標準';
+}
+
+function currentLayoutHole() {
+  return layoutDraft?.holes[Number(ui.layoutHole.value)];
+}
+
+function setLayoutEditorAvailability() {
+  const editable = Boolean(state.activeCourseSource && state.activeCourseId !== BUNDLED_COURSE_ID);
+  ui.openLayoutEditor.disabled = !editable;
+  ui.layoutEditorHint.textContent = editable
+    ? '登録済みの諸元を、プレビューを見ながら編集できます。'
+    : 'コース諸元JSONを読み込むと、ホールごとの設計意図を画面上で調整できます。';
+}
+
+function drawLayoutPreview() {
+  const preview = ui.layoutPreview;
+  const previewContext = preview.getContext('2d');
+  const index = Number(ui.layoutHole.value);
+  if (!layoutDraft || !Number.isInteger(index) || !layoutDraft.holes[index]) return;
+  const generated = buildCourseFromBrief(layoutDraft).holes[index];
+  const width = preview.width, height = preview.height;
+  previewContext.clearRect(0, 0, width, height);
+  const sky = previewContext.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, '#1a6646'); sky.addColorStop(1, '#09382d');
+  previewContext.fillStyle = sky; previewContext.fillRect(0, 0, width, height);
+  const margin = 52;
+  const scaleY = (height - margin * 2) / Math.max(1, generated.green.y);
+  const scaleX = Math.min(5.3, scaleY * 1.45);
+  const project = point => ({ x: width / 2 + point.x * scaleX, y: height - margin - point.y * scaleY });
+  const tee = project(generated.tee), green = project(generated.green);
+  const bend = project({ x: generated.doglegX * .55, y: generated.green.y * .52 });
+  previewContext.beginPath(); previewContext.moveTo(tee.x, tee.y);
+  previewContext.quadraticCurveTo(bend.x, bend.y, green.x, green.y);
+  previewContext.lineWidth = 102; previewContext.lineCap = 'round'; previewContext.strokeStyle = '#3f8b50'; previewContext.stroke();
+  previewContext.lineWidth = 76; previewContext.strokeStyle = '#70bf68'; previewContext.stroke();
+  const briefHole = layoutDraft.holes[index];
+  const elevation = briefHole.elevation ?? 'level';
+  const elevationStrength = briefHole.elevationStrength ?? 1;
+  if (elevation !== 'level' && elevationStrength) {
+    const arrowStart = project({ x: generated.doglegX * .18, y: generated.green.y * .27 });
+    const arrowEnd = project({ x: generated.doglegX * .72, y: generated.green.y * .73 });
+    previewContext.save(); previewContext.strokeStyle = elevation === 'uphill' ? '#fff2adcc' : '#8bdff0cc'; previewContext.fillStyle = previewContext.strokeStyle; previewContext.lineWidth = 3 + elevationStrength;
+    previewContext.setLineDash([8, 7]); previewContext.beginPath(); previewContext.moveTo(arrowStart.x, arrowStart.y); previewContext.lineTo(arrowEnd.x, arrowEnd.y); previewContext.stroke(); previewContext.setLineDash([]);
+    const angle = Math.atan2(arrowEnd.y - arrowStart.y, arrowEnd.x - arrowStart.x); previewContext.translate(arrowEnd.x, arrowEnd.y); previewContext.rotate(angle); previewContext.beginPath(); previewContext.moveTo(0, 0); previewContext.lineTo(-13, -7); previewContext.lineTo(-13, 7); previewContext.closePath(); previewContext.fill(); previewContext.restore();
+  }
+  generated.fairway.features.forEach(feature => {
+    const p = project(feature);
+    const radius = Math.max(18, feature.radius * scaleX);
+    const gradient = previewContext.createRadialGradient(p.x - radius * .2, p.y - radius * .2, 2, p.x, p.y, radius);
+    if (feature.height >= 0) { gradient.addColorStop(0, '#e6f6a980'); gradient.addColorStop(1, '#92c56d00'); }
+    else { gradient.addColorStop(0, '#174d47aa'); gradient.addColorStop(1, '#174d4700'); }
+    previewContext.fillStyle = gradient; previewContext.beginPath(); previewContext.arc(p.x, p.y, radius, 0, Math.PI * 2); previewContext.fill();
+    previewContext.fillStyle = feature.height >= 0 ? '#dff4a8' : '#8bd2ca'; previewContext.font = '700 19px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText(feature.height >= 0 ? '山' : '谷', p.x, p.y + 7);
+  });
+  if (generated.hazards.water) {
+    const p = project(generated.hazards.water); previewContext.fillStyle = '#2c92bdcc'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, generated.hazards.water.rx * scaleX, generated.hazards.water.ry * scaleY, 0, 0, Math.PI * 2); previewContext.fill();
+  }
+  if (generated.hazards.bunker) {
+    const p = project(generated.hazards.bunker); previewContext.fillStyle = '#e6ca7c'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, generated.hazards.bunker.rx * scaleX, generated.hazards.bunker.ry * scaleY, 0, 0, Math.PI * 2); previewContext.fill();
+  }
+  generated.trees.forEach(tree => { const p = project(tree); previewContext.fillStyle = '#17472e'; previewContext.beginPath(); previewContext.arc(p.x, p.y, 7, 0, Math.PI * 2); previewContext.fill(); });
+  previewContext.fillStyle = '#d8f7b0'; previewContext.beginPath(); previewContext.arc(green.x, green.y, generated.green.r * scaleX, 0, Math.PI * 2); previewContext.fill();
+  previewContext.fillStyle = '#ecf8e2'; previewContext.fillRect(tee.x - 10, tee.y - 4, 20, 8);
+  previewContext.strokeStyle = '#fff'; previewContext.lineWidth = 3; previewContext.beginPath(); previewContext.moveTo(green.x, green.y); previewContext.lineTo(green.x, green.y - 22); previewContext.stroke();
+}
+
+function renderLayoutEditor() {
+  const hole = currentLayoutHole();
+  if (!hole) return;
+  const doglegStrength = hole.doglegStrength ?? 1;
+  const elevationStrength = hole.elevationStrength ?? 1;
+  const hill = hole.terrain?.hill ?? 0;
+  const valley = hole.terrain?.valley ?? 0;
+  ui.doglegStrengthValue.textContent = layoutStrengthText(doglegStrength);
+  ui.elevationStrengthValue.textContent = layoutStrengthText(elevationStrength);
+  ui.hillValue.textContent = layoutStrengthText(hill);
+  ui.valleyValue.textContent = layoutStrengthText(valley);
+  document.querySelectorAll('[data-layout-field]').forEach(button => {
+    const field = button.dataset.layoutField;
+    const value = hole[field] ?? (field === 'elevation' ? 'level' : 'none');
+    const selected = value === button.dataset.layoutValue;
+    button.classList.toggle('is-selected', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+  const shape = { none: 'ストレート', left: '左ドッグレッグ', right: '右ドッグレッグ' }[hole.dogleg ?? 'none'];
+  const grade = { downhill: '下り', level: 'フラット', uphill: '上り' }[hole.elevation ?? 'level'];
+  ui.layoutPreviewSummary.textContent = `HOLE ${String(Number(ui.layoutHole.value) + 1).padStart(2, '0')} ・ ${hole.lengthYd} yd / Par ${hole.par}　${shape}・${grade}`;
+  drawLayoutPreview();
+}
+
+function openLayoutEditor() {
+  if (!state.activeCourseSource) return;
+  layoutDraft = cloneCourseData(state.activeCourseSource);
+  ui.layoutHole.replaceChildren();
+  layoutDraft.holes.forEach((hole, index) => {
+    const option = document.createElement('option');
+    option.value = String(index); option.textContent = `HOLE ${String(index + 1).padStart(2, '0')} ・ Par ${hole.par} ・ ${hole.lengthYd} yd`;
+    ui.layoutHole.append(option);
+  });
+  ui.layoutHole.value = String(Math.min(state.holeIndex, layoutDraft.holes.length - 1));
+  renderLayoutEditor();
+  ui.layoutEditorDialog.showModal();
+}
+
+function downloadCourseBrief(brief) {
+  const blob = new Blob([JSON.stringify(brief, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob); const link = document.createElement('a');
+  link.href = url; link.download = `${brief.title.replaceAll(/[^a-zA-Z0-9ぁ-んァ-ヶ一-龠_-]/g, '_') || 'course'}.fairway-brief.json`;
+  document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
 }
 
 function setPracticeHoleOptions() {
@@ -471,6 +600,7 @@ function activateGeneratedCourse(generated, sourceBrief, courseId) {
   setPracticeHoleOptions();
   resetScorecard();
   loadHole(0, false);
+  setLayoutEditorAvailability();
 }
 
 function activateBundledCourse() {
@@ -483,6 +613,7 @@ function activateBundledCourse() {
   setPracticeHoleOptions();
   resetScorecard();
   loadHole(0, false);
+  setLayoutEditorAvailability();
 }
 
 async function saveActiveCourseSnapshot() {
@@ -2006,6 +2137,40 @@ ui.restoreTerrain.addEventListener('click', () => { ui.slopeX.value = 2; ui.slop
 ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTitle.value.slice(0, 40); queueActiveCourseSave(); updateUI(); });
 ui.exportCourse.addEventListener('click', exportPack);
 ui.importCourse.addEventListener('click', () => ui.courseFile.click());
+ui.openLayoutEditor.addEventListener('click', openLayoutEditor);
+ui.layoutHole.addEventListener('change', renderLayoutEditor);
+document.querySelectorAll('[data-layout-field]').forEach(button => button.addEventListener('click', () => {
+  const hole = currentLayoutHole();
+  if (!hole) return;
+  hole[button.dataset.layoutField] = button.dataset.layoutValue;
+  renderLayoutEditor();
+}));
+document.querySelectorAll('[data-layout-nudge]').forEach(button => button.addEventListener('click', () => {
+  const hole = currentLayoutHole();
+  if (!hole) return;
+  const field = button.dataset.layoutNudge;
+  const current = field === 'hill' || field === 'valley' ? (hole.terrain?.[field] ?? 0) : (hole[field] ?? 1);
+  const next = Math.max(0, Math.min(3, current + Number(button.dataset.delta)));
+  if (field === 'hill' || field === 'valley') hole.terrain = { ...(hole.terrain ?? {}), [field]: next };
+  else hole[field] = next;
+  renderLayoutEditor();
+}));
+ui.saveLayoutJson.addEventListener('click', () => {
+  if (!layoutDraft) return;
+  try { validateCourseBrief(layoutDraft); downloadCourseBrief(layoutDraft); }
+  catch (error) { ui.layoutPreviewSummary.textContent = `保存できませんでした: ${error.message}`; }
+});
+ui.applyLayoutChanges.addEventListener('click', async () => {
+  if (!layoutDraft) return;
+  try {
+    const generated = buildCourseFromBrief(layoutDraft);
+    activateGeneratedCourse(generated, layoutDraft, state.activeCourseId);
+    await saveActiveCourseSnapshot();
+    ui.layoutEditorDialog.close();
+    setMessage(`「${state.courseTitle}」のレイアウト変更を反映しました。JSONとして保存する場合は、もう一度レイアウト編集を開いてください。`);
+    updateUI(); drawCourse();
+  } catch (error) { ui.layoutPreviewSummary.textContent = `変更を反映できませんでした: ${error.message}`; }
+});
 ui.courseFile.addEventListener('change', async () => {
   const [file] = ui.courseFile.files;
   if (!file) return;
@@ -2034,6 +2199,7 @@ ui.deleteSavedCourse.addEventListener('click', async () => {
   } catch (error) { ui.courseLibraryInfo.textContent = `削除できませんでした: ${error.message}`; }
 });
 setPracticeHoleOptions();
+setLayoutEditorAvailability();
 updateRoundModeControls();
 randomizeOfficialWind();
 loadHole(0);

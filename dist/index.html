@@ -92,6 +92,8 @@
           <input id="headSpeed" type="range" min="25" max="60" step="0.5" value="35" />
           <button id="studio" class="studio-button" type="button">地形を調整</button>
           <button id="importCourse" class="minor-button" type="button">コース諸元JSONを読み込む</button>
+          <button id="openLayoutEditor" class="minor-button" type="button" disabled>コースレイアウトを編集</button>
+          <p id="layoutEditorHint">コース諸元JSONを読み込むと、ホールごとの設計意図を画面上で調整できます。</p>
           <section class="course-library" aria-labelledby="courseLibraryTitle">
             <div><h3 id="courseLibraryTitle">マイコース</h3><output id="courseLibraryInfo">登録コースを読み込み中…</output></div>
             <label for="savedCourses">コース</label>
@@ -181,6 +183,61 @@
           <button id="restoreTerrain" class="minor-button" type="button">初期値に戻す</button>
           <button id="exportCourse" class="minor-button" type="button">このコースを保存</button>
           <button class="apply-button" value="default">プレイに戻る</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="layoutEditorDialog" aria-labelledby="layoutEditorTitle">
+      <form method="dialog" class="layout-editor-panel">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">COURSE LAYOUT</p>
+            <h2 id="layoutEditorTitle">コースレイアウトを編集</h2>
+          </div>
+          <button class="close-button" value="cancel" aria-label="閉じる">×</button>
+        </div>
+        <p class="layout-editor-note">特徴を選ぶたびに、下の架空レイアウトが変化します。実在コースの形状を再現するものではありません。</p>
+        <label class="layout-hole-picker" for="layoutHole">編集するホール <select id="layoutHole" aria-label="編集するホール"></select></label>
+        <canvas id="layoutPreview" width="800" height="440" aria-label="編集中コースのレイアウトプレビュー"></canvas>
+        <p id="layoutPreviewSummary" class="layout-preview-summary"></p>
+        <section class="layout-controls" aria-label="ホールの特徴">
+          <div class="layout-control-row">
+            <span>進行方向</span>
+            <div class="choice-buttons" role="group" aria-label="進行方向">
+              <button type="button" data-layout-field="dogleg" data-layout-value="none">ストレート</button>
+              <button type="button" data-layout-field="dogleg" data-layout-value="left">左ドッグレッグ</button>
+              <button type="button" data-layout-field="dogleg" data-layout-value="right">右ドッグレッグ</button>
+            </div>
+          </div>
+          <div class="layout-control-row">
+            <span>曲がり具合</span>
+            <div class="nudge-control"><button type="button" data-layout-nudge="doglegStrength" data-delta="-1" aria-label="曲がり具合を弱くする">−</button><output id="doglegStrengthValue">標準</output><button type="button" data-layout-nudge="doglegStrength" data-delta="1" aria-label="曲がり具合を強くする">＋</button></div>
+          </div>
+          <div class="layout-control-row">
+            <span>高低差</span>
+            <div class="choice-buttons" role="group" aria-label="高低差">
+              <button type="button" data-layout-field="elevation" data-layout-value="downhill">下り</button>
+              <button type="button" data-layout-field="elevation" data-layout-value="level">フラット</button>
+              <button type="button" data-layout-field="elevation" data-layout-value="uphill">上り</button>
+            </div>
+          </div>
+          <div class="layout-control-row">
+            <span>高低差の度合い</span>
+            <div class="nudge-control"><button type="button" data-layout-nudge="elevationStrength" data-delta="-1" aria-label="高低差を弱くする">−</button><output id="elevationStrengthValue">標準</output><button type="button" data-layout-nudge="elevationStrength" data-delta="1" aria-label="高低差を強くする">＋</button></div>
+          </div>
+          <div class="layout-control-row">
+            <span>山</span>
+            <div class="nudge-control"><button type="button" data-layout-nudge="hill" data-delta="-1" aria-label="山を弱くする">−</button><output id="hillValue">なし</output><button type="button" data-layout-nudge="hill" data-delta="1" aria-label="山を強くする">＋</button></div>
+          </div>
+          <div class="layout-control-row">
+            <span>谷</span>
+            <div class="nudge-control"><button type="button" data-layout-nudge="valley" data-delta="-1" aria-label="谷を弱くする">−</button><output id="valleyValue">なし</output><button type="button" data-layout-nudge="valley" data-delta="1" aria-label="谷を強くする">＋</button></div>
+          </div>
+        </section>
+        <p class="layout-editor-warning">変更を反映すると、このコースの生成済みレイアウトを作り直します。グリーンの個別調整は初期状態に戻ります。</p>
+        <div class="dialog-actions layout-editor-actions">
+          <button id="saveLayoutJson" class="minor-button" type="button">JSONを保存</button>
+          <button id="applyLayoutChanges" class="apply-button" type="button">変更をコースへ反映</button>
         </div>
       </form>
     </dialog>
