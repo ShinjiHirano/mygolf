@@ -219,6 +219,12 @@ function impactForShot() {
   return { shape: isPutt ? 'straight' : ui.shotShape.value, face, path, launchError: face * .75 + path * .25, spinAxis: isPutt ? 0 : face - path };
 }
 
+// グリーンの傾きは 1 ステップ = 1.2 %。初期値 (右 2 / 奥 1) でも
+// 合成 2.7 % 程度に収め、パット面として読める範囲にする。
+const GREEN_SLOPE_PER_STEP = .012;
+// 局所起伏の値は形状の強さで、実際の高低差は最大でも数 cm にする。
+const GREEN_FEATURE_HEIGHT_SCALE = .10;
+
 // 中央の傾斜に、マウンド（正）と受け（負）を重ねる簡易的な高さマップ。
 // 座標はグリーン中心からのメートル、height は相対的な高さの強さ。
 const greenFeatures = [
@@ -229,10 +235,10 @@ const greenFeatures = [
 
 function greenHeight(point) {
   const x = point.x - world.green.x, y = point.y - world.green.y;
-  let height = -(state.slopeX * x + state.slopeY * y) * .072;
+  let height = -(state.slopeX * x + state.slopeY * y) * GREEN_SLOPE_PER_STEP;
   for (const feature of greenFeatures) {
     const dx = x - feature.x, dy = y - feature.y;
-    height += feature.height * (state.undulation / 2) * Math.exp(-(dx * dx + dy * dy) / (2 * feature.radius * feature.radius));
+    height += feature.height * GREEN_FEATURE_HEIGHT_SCALE * (state.undulation / 2) * Math.exp(-(dx * dx + dy * dy) / (2 * feature.radius * feature.radius));
   }
   return height;
 }
@@ -240,11 +246,11 @@ function greenHeight(point) {
 // 高さマップの勾配から、ボールを引く「下り」のベクトルを導く。
 function greenDownhillForce(point) {
   const x = point.x - world.green.x, y = point.y - world.green.y;
-  const force = { x: state.slopeX * .072, y: state.slopeY * .072 };
+  const force = { x: state.slopeX * GREEN_SLOPE_PER_STEP, y: state.slopeY * GREEN_SLOPE_PER_STEP };
   for (const feature of greenFeatures) {
     const dx = x - feature.x, dy = y - feature.y;
     const falloff = Math.exp(-(dx * dx + dy * dy) / (2 * feature.radius * feature.radius));
-    const factor = feature.height * (state.undulation / 2) * falloff / (feature.radius * feature.radius);
+    const factor = feature.height * GREEN_FEATURE_HEIGHT_SCALE * (state.undulation / 2) * falloff / (feature.radius * feature.radius);
     force.x += dx * factor;
     force.y += dy * factor;
   }
@@ -279,7 +285,7 @@ function greenRead(view = cameraView()) {
   const slopeForward = downhill.x * view.forward.x + downhill.y * view.forward.y;
   const slopeRight = downhill.x * view.right.x + downhill.y * view.right.y;
   let slopeText = 'ほぼ平坦';
-  if (slopeLength > .025) {
+  if (slopeLength > .008) {
     const side = Math.abs(slopeRight) > .35 ? (slopeRight > 0 ? '右' : '左') : '';
     const depth = Math.abs(slopeForward) > .35 ? (slopeForward > 0 ? '奥' : '手前') : '';
     slopeText = `${side}${depth || (slopeRight > 0 ? '右' : '左')}へ下り`;
@@ -492,8 +498,8 @@ function updateUI() {
   ui.aim.min = -aimLimit;
   ui.aim.max = aimLimit;
   ui.aim.value = Math.max(-aimLimit, Math.min(aimLimit, Number(ui.aim.value)));
-  ui.slopeXValue.textContent = state.slopeX === 0 ? '水平' : `${state.slopeX > 0 ? '右へ' : '左へ'} ${Math.abs(state.slopeX)}`;
-  ui.slopeYValue.textContent = state.slopeY === 0 ? '水平' : `${state.slopeY > 0 ? '奥へ' : '手前へ'} ${Math.abs(state.slopeY)}`;
+  ui.slopeXValue.textContent = state.slopeX === 0 ? '水平' : `${state.slopeX > 0 ? '右下り' : '左下り'} ${(Math.abs(state.slopeX) * GREEN_SLOPE_PER_STEP * 100).toFixed(1)}%`;
+  ui.slopeYValue.textContent = state.slopeY === 0 ? '水平' : `${state.slopeY > 0 ? '奥下り' : '手前下り'} ${(Math.abs(state.slopeY) * GREEN_SLOPE_PER_STEP * 100).toFixed(1)}%`;
   ui.greenSpeedValue.textContent = ['遅い', '標準', '速い'][state.greenSpeed - 1];
   ui.undulationValue.textContent = ['なし', '控えめ', '標準', '強め'][state.undulation];
   ui.viewHeightValue.textContent = puttingViewProfile().name;
@@ -733,45 +739,69 @@ function greenLevelProject(point, view) {
   const elevationPixels = elevation * Math.min(26, 440 / (Math.max(0, safeForward) + 14)) * profile.relief;
   return { x: canvas.width / 2 + lateral * horizontalScale, y: ballY - verticalScale * safeForward / (safeForward + perspective) - elevationPixels, depth: Math.max(.5, forward) };
 }
+
+function isGreenSurface(point, margin = 0) {
+  return dist(point, world.green) <= world.green.r + margin;
+}
+
+// 格子は遠景まで伸ばさず、実際のグリーン面にだけ描く。低い目線でも
+// 線が「空」やグリーン外へ抜けないので、傾斜の補助表示として読める。
+function drawPuttGreenGrid(view) {
+  const W = canvas.width, H = canvas.height;
+  const drawSampledLine = (pointAt, from, to, step) => {
+    let drawing = false;
+    ctx.beginPath();
+    for (let value = from; value <= to; value += step) {
+      const point = pointAt(value);
+      const q = greenLevelProject(point, view);
+      const visible = isGreenSurface(point, .1) && q.x >= -12 && q.x <= W + 12 && q.y >= -12 && q.y <= H + 12;
+      if (!visible) { drawing = false; continue; }
+      if (drawing) ctx.lineTo(q.x, q.y);
+      else { ctx.moveTo(q.x, q.y); drawing = true; }
+    }
+    ctx.stroke();
+  };
+
+  ctx.save();
+  ctx.strokeStyle = '#e3f6c34d';
+  ctx.lineWidth = 1.25;
+  // 2 m 間隔を基準にした、控えめな等間隔の読み取り格子。
+  for (let forward = -2; forward <= world.green.r * 2 + 2; forward += 3) {
+    drawSampledLine(offset => ({
+      x: view.origin.x + view.forward.x * forward + view.right.x * offset,
+      y: view.origin.y + view.forward.y * forward + view.right.y * offset,
+    }), -world.green.r - 2, world.green.r + 2, 1);
+  }
+  for (let offset = -world.green.r; offset <= world.green.r; offset += 3) {
+    drawSampledLine(forward => ({
+      x: view.origin.x + view.right.x * offset + view.forward.x * forward,
+      y: view.origin.y + view.right.y * offset + view.forward.y * forward,
+    }), -2, world.green.r * 2 + 2, 1);
+  }
+  ctx.restore();
+}
+
 function drawPuttView() {
   const W = canvas.width, H = canvas.height;
   const view = cameraView();
   const read = greenRead(view);
-  const horizon = H * puttingViewProfile().horizon;
   ctx.clearRect(0, 0, W, H);
-  const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#092e29'); sky.addColorStop(1, '#276544'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
+  // パッティングビューには空・地平線を置かない。画面全体を連続した芝で
+  // 描くことで、目線を下げても色の境目を地平線と誤認させない。
   // 芝目は矢印ではなく、プレイヤーから見た明暗と艶で読む。
   // ピン方向へ寝る順目は明るく艶を出し、こちらへ向く逆目は暗くマットにする。
   const grainLight = read.grainAlignment * 22;
-  const ground = ctx.createLinearGradient(0, horizon, 0, H);
-  ground.addColorStop(0, `rgb(${Math.round(100 + grainLight)}, ${Math.round(157 + grainLight)}, ${Math.round(84 + grainLight * .45)})`);
-  ground.addColorStop(1, `rgb(${Math.round(29 + grainLight * .55)}, ${Math.round(112 + grainLight * .55)}, ${Math.round(63 + grainLight * .35)})`);
-  ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
+  const grass = ctx.createLinearGradient(0, 0, W, H);
+  grass.addColorStop(0, `rgb(${Math.round(74 + grainLight * .7)}, ${Math.round(133 + grainLight)}, ${Math.round(73 + grainLight * .45)})`);
+  grass.addColorStop(.52, `rgb(${Math.round(62 + grainLight * .6)}, ${Math.round(125 + grainLight * .75)}, ${Math.round(66 + grainLight * .4)})`);
+  grass.addColorStop(1, `rgb(${Math.round(39 + grainLight * .45)}, ${Math.round(98 + grainLight * .55)}, ${Math.round(54 + grainLight * .3)})`);
+  ctx.fillStyle = grass; ctx.fillRect(0, 0, W, H);
   if (read.grainAlignment > .12) {
-    const sheen = ctx.createLinearGradient(0, horizon, W, H);
+    const sheen = ctx.createLinearGradient(0, 0, W, H);
     sheen.addColorStop(0, 'rgba(239,255,202,.02)'); sheen.addColorStop(.48, 'rgba(239,255,202,.13)'); sheen.addColorStop(1, 'rgba(239,255,202,.025)');
-    ctx.fillStyle = sheen; ctx.fillRect(0, horizon, W, H - horizon);
+    ctx.fillStyle = sheen; ctx.fillRect(0, 0, W, H);
   }
-  // 高さマップの格子。各線を複数点で描き、マウンドと受けで実際に歪ませる。
-  ctx.strokeStyle = '#d8f3b566'; ctx.lineWidth = 1.5;
-  [2, 4, 7, 11, 17, 25, 36, 52, 75].forEach(distance => {
-    ctx.beginPath();
-    for (let offset = -28; offset <= 28; offset += 2) {
-      const point = { x: view.origin.x + view.forward.x * distance + view.right.x * offset, y: view.origin.y + view.forward.y * distance + view.right.y * offset };
-      const q = greenLevelProject(point, view);
-      offset === -28 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
-    }
-    ctx.stroke();
-  });
-  for (let offset = -20; offset <= 20; offset += 4) {
-    ctx.beginPath();
-    for (let distance = 1; distance <= 82; distance += 2) {
-      const point = { x: view.origin.x + view.right.x * offset + view.forward.x * distance, y: view.origin.y + view.right.y * offset + view.forward.y * distance };
-      const q = greenLevelProject(point, view);
-      distance === 1 ? ctx.moveTo(q.x, q.y) : ctx.lineTo(q.x, q.y);
-    }
-    ctx.stroke();
-  }
+  drawPuttGreenGrid(view);
   // 青矢印だけを「ボールが流れる下り方向」として使う。
   if (state.readGreen) {
     ctx.strokeStyle = '#9ee7ffcc'; ctx.fillStyle = '#9ee7ff'; ctx.lineWidth = 3;
@@ -785,9 +815,10 @@ function drawPuttView() {
       lateralOffsets.forEach(lateralDistance => {
         const start = { x: view.origin.x + view.forward.x * forwardDistance + view.right.x * lateralDistance, y: view.origin.y + view.forward.y * forwardDistance + view.right.y * lateralDistance };
         const downhill = greenDownhillForce(start);
-        if (Math.hypot(downhill.x, downhill.y) < .025) return;
+        if (Math.hypot(downhill.x, downhill.y) < .008) return;
         const direction = normalize(downhill);
         const end = { x: start.x + direction.x * arrowLength, y: start.y + direction.y * arrowLength };
+        if (!isGreenSurface(start, .1) || !isGreenSurface(end, .1)) return;
         const from = greenLevelProject(start, view), to = greenLevelProject(end, view);
         const angle = Math.atan2(to.y - from.y, to.x - from.x);
         ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(to.x, to.y); ctx.stroke();
