@@ -83,6 +83,19 @@
           <input id="headSpeed" type="range" min="25" max="60" step="0.5" value="35" />
           <button id="studio" class="studio-button" type="button">地形を調整</button>
           <button id="importCourse" class="minor-button" type="button">コース諸元JSONを読み込む</button>
+          <section class="course-library" aria-labelledby="courseLibraryTitle">
+            <div><h3 id="courseLibraryTitle">マイコース</h3><output id="courseLibraryInfo">登録コースを読み込み中…</output></div>
+            <label for="savedCourses">コース</label>
+            <select id="savedCourses" aria-label="登録済みコース"></select>
+            <div class="course-library-actions">
+              <button id="loadSavedCourse" class="minor-button" type="button">選択して開始</button>
+              <button id="deleteSavedCourse" class="minor-button" type="button">登録から削除</button>
+            </div>
+          </section>
+          <section class="round-resume" aria-labelledby="roundResumeTitle">
+            <div><h3 id="roundResumeTitle">ラウンドの続き</h3><output id="roundResumeInfo">保存済みラウンドを確認中…</output></div>
+            <button id="resumeRound" class="minor-button" type="button" disabled>続きをプレイ</button>
+          </section>
           <div class="round-settings">
             <label for="roundMode">プレイ</label>
             <select id="roundMode"><option value="official">公式ラウンド</option><option value="practice">練習ラウンド</option></select>
@@ -113,11 +126,19 @@
           <button class="close-button" value="cancel" aria-label="閉じる">×</button>
         </div>
         <p id="scoreSummary" class="score-summary"></p>
+        <div class="scorecard-tabs" role="tablist" aria-label="スコア表示">
+          <button id="showCurrentScore" class="minor-button" type="button" role="tab" aria-selected="true">このラウンド</button>
+          <button id="showScoreHistory" class="minor-button" type="button" role="tab" aria-selected="false">過去のスコア</button>
+        </div>
         <div class="score-table-wrap">
           <table class="score-table">
             <thead><tr><th>HOLE</th><th>PAR</th><th>SCORE</th><th>±PAR</th></tr></thead>
             <tbody id="scoreTableBody"></tbody>
           </table>
+        </div>
+        <div id="scoreHistoryPanel" class="score-history" hidden>
+          <p id="scoreHistoryInfo"></p>
+          <div class="score-table-wrap"><table class="score-table"><thead><tr><th>日付</th><th>コース</th><th>SCORE</th><th>±PAR</th></tr></thead><tbody id="scoreHistoryBody"></tbody></table></div>
         </div>
         <div class="dialog-actions"><button class="apply-button" value="default">コースへ戻る</button></div>
       </form>

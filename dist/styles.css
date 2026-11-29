@@ -109,6 +109,16 @@ input[type="range"] { accent-color: #c0ef72; width: 100%; }
 .minor-button, .studio-button, .apply-button, .close-button { border: 1px solid #88be7c; border-radius: .55rem; background: #0a5140; color: #f4fff1; padding: .45rem .6rem; font-size: .82rem; font-weight: 700; }
 .reading-controls { flex: .85; align-content: center; }
 .reading-controls p { max-width: 18rem; margin: .2rem 0 0; color: #b8d8c1; font-size: .74rem; line-height: 1.45; }
+.course-library { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem .55rem; padding: .65rem; border: 1px solid #83b87a66; border-radius: .7rem; background: #062f26; }
+.course-library > div:first-child, .course-library-actions { grid-column: 1 / -1; }
+.course-library h3 { margin: 0; color: #d8f7b0; font-size: .82rem; }
+.course-library output { display: block; margin-top: .12rem; color: #b8d8c1; font-size: .66rem; }
+.course-library > label { align-self: center; color: #cde9c7; font-size: .78rem; }
+.course-library-actions { display: flex; justify-content: flex-end; gap: .4rem; }
+.course-library-actions #deleteSavedCourse { border-color: #cb866d; background: #5a352d; }
+.round-resume { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; align-items: center; padding: .65rem; border: 1px solid #83b87a66; border-radius: .7rem; background: #062f26; }
+.round-resume h3 { margin: 0; color: #d8f7b0; font-size: .82rem; }
+.round-resume output { display: block; margin-top: .12rem; color: #b8d8c1; font-size: .66rem; }
 .round-settings { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .55rem; align-items: center; margin-top: .2rem; color: #cde9c7; font-size: .78rem; }
 .round-settings label { white-space: nowrap; }
 .practice-wind-settings { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .35rem .55rem; align-items: center; padding: .45rem; border: 1px solid #83b87a66; border-radius: .55rem; background: #062f26; }
@@ -142,6 +152,9 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
 .score-table .current-hole td { background: #c3f36f1f; }
 .score-table .score-over { color: #ffb18d; }
 .score-table .score-under { color: #c3f36f; }
+.scorecard-tabs { display: flex; gap: .4rem; }
+.scorecard-tabs [aria-selected="true"] { border-color: #c3f36f; background: #245f4a; }
+.score-history > p { margin: 0 0 .45rem; color: #b8d8c1; font-size: .75rem; }
 
 @media (max-width: 720px) {
   .game-shell { width: 100%; max-width: 100%; padding-inline: .65rem; }

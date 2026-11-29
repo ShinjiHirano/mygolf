@@ -23,8 +23,8 @@ const ui = {
   studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), undulation: document.querySelector('#undulation'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
   slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), undulationValue: document.querySelector('#undulationValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
-  scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'),
-  importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'),
+  scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'),
+  importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'), savedCourses: document.querySelector('#savedCourses'), loadSavedCourse: document.querySelector('#loadSavedCourse'), deleteSavedCourse: document.querySelector('#deleteSavedCourse'), courseLibraryInfo: document.querySelector('#courseLibraryInfo'), resumeRound: document.querySelector('#resumeRound'), roundResumeInfo: document.querySelector('#roundResumeInfo'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
 
@@ -198,6 +198,10 @@ const state = {
   roundMode: 'official',
   practiceHoleIndex: 1,
   holeScores: Array(bundledHoles.length).fill(null),
+  activeCourseId: 'bundled',
+  activeCourseSource: null,
+  activeRoundId: null,
+  roundStartedAt: null,
 };
 
 function resetScorecard() {
@@ -209,6 +213,8 @@ function recordHoleScore() {
   if (state.holeScores[state.holeIndex] !== null) return;
   state.holeScores[state.holeIndex] = state.strokes;
   renderScorecard();
+  queueActiveRoundSave();
+  archiveCompletedRound().catch(error => { ui.roundResumeInfo.textContent = `スコアを確定できませんでした: ${error.message}`; });
 }
 
 function parText(value) {
@@ -239,6 +245,310 @@ function renderScorecard() {
   });
   const total = completedCount ? `${completedStrokes}打（${parText(completedStrokes - completedPar)}）` : '—';
   ui.scoreSummary.textContent = `完了 ${completedCount} / ${courseHoles.length} ホール　合計 ${total}`;
+}
+
+const COURSE_DATABASE_NAME = 'fairway-atelier';
+const COURSE_DATABASE_VERSION = 2;
+const BUNDLED_COURSE_ID = 'bundled';
+let courseDatabasePromise;
+let coursePersistTimer;
+
+function cloneCourseData(value) { return JSON.parse(JSON.stringify(value)); }
+
+function courseIdForBrief(brief) {
+  let hash = 2166136261;
+  for (const character of JSON.stringify(brief)) { hash ^= character.charCodeAt(0); hash = Math.imul(hash, 16777619); }
+  return `brief-${(hash >>> 0).toString(36)}`;
+}
+
+function openCourseDatabase() {
+  if (courseDatabasePromise) return courseDatabasePromise;
+  courseDatabasePromise = new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) { reject(new Error('このブラウザでは端末内コース登録を利用できません。')); return; }
+    const request = window.indexedDB.open(COURSE_DATABASE_NAME, COURSE_DATABASE_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains('courses')) database.createObjectStore('courses', { keyPath: 'id' });
+      if (!database.objectStoreNames.contains('settings')) database.createObjectStore('settings', { keyPath: 'key' });
+      if (!database.objectStoreNames.contains('rounds')) database.createObjectStore('rounds', { keyPath: 'id' });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('端末内コース登録を開けませんでした。'));
+  });
+  return courseDatabasePromise;
+}
+
+async function databaseRead(storeName, key) {
+  const database = await openCourseDatabase();
+  return new Promise((resolve, reject) => {
+    const request = database.transaction(storeName, 'readonly').objectStore(storeName).get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function databaseReadAll(storeName) {
+  const database = await openCourseDatabase();
+  return new Promise((resolve, reject) => {
+    const request = database.transaction(storeName, 'readonly').objectStore(storeName).getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function databaseWrite(storeName, value) {
+  const database = await openCourseDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(storeName, 'readwrite');
+    transaction.objectStore(storeName).put(value);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+async function databaseDelete(storeName, key) {
+  const database = await openCourseDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(storeName, 'readwrite');
+    transaction.objectStore(storeName).delete(key);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+function roundSnapshot() {
+  return {
+    id: state.activeRoundId,
+    status: 'active',
+    courseId: state.activeCourseId,
+    courseTitle: state.courseTitle,
+    startedAt: state.roundStartedAt,
+    updatedAt: new Date().toISOString(),
+    roundMode: state.roundMode,
+    practiceHoleIndex: state.practiceHoleIndex,
+    holeIndex: state.holeIndex,
+    holeScores: cloneCourseData(state.holeScores),
+    pars: courseHoles.map(hole => hole.par),
+    strokes: state.strokes,
+    ball: cloneCourseData(state.ball),
+    wind: cloneCourseData(state.wind),
+    cupIn: state.cupIn,
+    controls: { club: ui.club.value, power: ui.power.value, grip: ui.grip.value, aim: ui.aim.value, shotShape: ui.shotShape.value },
+  };
+}
+
+function roundTotal(round) {
+  const strokes = round.holeScores.reduce((total, score) => total + (Number.isFinite(score) ? score : 0), 0);
+  const par = round.pars.reduce((total, value, index) => total + (Number.isFinite(round.holeScores[index]) ? value : 0), 0);
+  return { strokes, par };
+}
+
+async function refreshRoundResume() {
+  const active = await databaseRead('rounds', 'active-round');
+  ui.resumeRound.disabled = !active;
+  ui.roundResumeInfo.textContent = active
+    ? `「${active.courseTitle}」 HOLE ${String(active.holeIndex + 1).padStart(2, '0')}・${active.strokes}打から再開できます`
+    : '再開できるラウンドはありません';
+}
+
+async function saveActiveRound() {
+  if (!state.activeRoundId) return;
+  await databaseWrite('rounds', roundSnapshot());
+  await refreshRoundResume();
+}
+
+function queueActiveRoundSave() {
+  if (!state.activeRoundId) return;
+  window.clearTimeout(state.roundSaveTimer);
+  state.roundSaveTimer = window.setTimeout(() => {
+    saveActiveRound().catch(error => { ui.roundResumeInfo.textContent = `ラウンドを保存できませんでした: ${error.message}`; });
+  }, 250);
+}
+
+function beginNewRoundRecord() {
+  window.clearTimeout(state.roundSaveTimer);
+  state.activeRoundId = 'active-round';
+  state.roundStartedAt = new Date().toISOString();
+  queueActiveRoundSave();
+}
+
+function ensureActiveRoundRecord() {
+  if (!state.activeRoundId) beginNewRoundRecord();
+}
+
+async function archiveCompletedRound() {
+  if (!state.activeRoundId || state.roundMode !== 'official' || state.holeScores.some(score => score === null)) return;
+  window.clearTimeout(state.roundSaveTimer);
+  const completed = { ...roundSnapshot(), id: `history-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, status: 'completed', completedAt: new Date().toISOString() };
+  await databaseWrite('rounds', completed);
+  const storedActive = await databaseRead('rounds', 'active-round');
+  if (storedActive?.startedAt === completed.startedAt) await databaseDelete('rounds', 'active-round');
+  if (state.roundStartedAt === completed.startedAt) { state.activeRoundId = null; state.roundStartedAt = null; }
+  await refreshRoundResume();
+  if (!ui.scoreHistoryPanel.hidden) await renderScoreHistory();
+}
+
+async function resumeSavedRound() {
+  const round = await databaseRead('rounds', 'active-round');
+  if (!round) throw new Error('再開できるラウンドがありません。');
+  await loadRegisteredCourse(round.courseId);
+  state.roundMode = round.roundMode;
+  state.practiceHoleIndex = round.practiceHoleIndex;
+  ui.roundMode.value = state.roundMode;
+  updateRoundModeControls();
+  ui.practiceHole.value = String(state.practiceHoleIndex);
+  state.holeScores = Array.isArray(round.holeScores) ? cloneCourseData(round.holeScores) : Array(courseHoles.length).fill(null);
+  loadHole(round.holeIndex, false);
+  state.strokes = round.strokes;
+  state.ball = cloneCourseData(round.ball);
+  state.wind = cloneCourseData(round.wind);
+  state.cupIn = round.cupIn;
+  if (round.controls) {
+    ui.club.value = round.controls.club; ui.power.value = round.controls.power; ui.grip.value = round.controls.grip; ui.aim.value = round.controls.aim; ui.shotShape.value = round.controls.shotShape;
+  }
+  state.activeRoundId = 'active-round';
+  state.roundStartedAt = round.startedAt;
+  setMessage(`HOLE ${String(state.holeIndex + 1).padStart(2, '0')}・${state.strokes}打目からラウンドを再開しました。`);
+  renderScorecard(); updateUI(); drawCourse();
+}
+
+async function renderScoreHistory() {
+  const rounds = (await databaseReadAll('rounds')).filter(round => round.status === 'completed').sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+  ui.scoreHistoryBody.replaceChildren();
+  ui.scoreHistoryInfo.textContent = rounds.length ? `完了済み ${rounds.length} ラウンド` : '完了済みラウンドはまだありません。';
+  rounds.forEach(round => {
+    const row = document.createElement('tr');
+    const total = roundTotal(round);
+    const date = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'numeric', day: 'numeric' }).format(new Date(round.completedAt));
+    [date, round.courseTitle, String(total.strokes), parText(total.strokes - total.par)].forEach((value, index) => {
+      const cell = document.createElement('td'); cell.textContent = value;
+      if (index === 3) cell.classList.add(total.strokes > total.par ? 'score-over' : total.strokes < total.par ? 'score-under' : 'score-even');
+      row.append(cell);
+    });
+    ui.scoreHistoryBody.append(row);
+  });
+}
+
+function showScoreHistory(showHistory) {
+  ui.scoreTableBody.parentElement.parentElement.hidden = showHistory;
+  ui.scoreHistoryPanel.hidden = !showHistory;
+  ui.showCurrentScore.setAttribute('aria-selected', String(!showHistory));
+  ui.showScoreHistory.setAttribute('aria-selected', String(showHistory));
+  if (showHistory) renderScoreHistory().catch(error => { ui.scoreHistoryInfo.textContent = `履歴を読み込めませんでした: ${error.message}`; });
+}
+
+async function setActiveCourseId(courseId) {
+  state.activeCourseId = courseId;
+  await databaseWrite('settings', { key: 'activeCourseId', value: courseId });
+}
+
+async function refreshCourseLibrary() {
+  const records = (await databaseReadAll('courses')).sort((a, b) => a.title.localeCompare(b.title, 'ja'));
+  ui.savedCourses.replaceChildren();
+  const bundled = document.createElement('option');
+  bundled.value = BUNDLED_COURSE_ID; bundled.textContent = '福岡・丘陵モデルコース（同梱）';
+  ui.savedCourses.append(bundled);
+  records.forEach(record => {
+    const option = document.createElement('option');
+    option.value = record.id; option.textContent = record.title;
+    ui.savedCourses.append(option);
+  });
+  ui.savedCourses.value = state.activeCourseId;
+  if (ui.savedCourses.value !== state.activeCourseId) ui.savedCourses.value = BUNDLED_COURSE_ID;
+  ui.deleteSavedCourse.disabled = ui.savedCourses.value === BUNDLED_COURSE_ID;
+  ui.courseLibraryInfo.textContent = records.length ? `この端末に ${records.length} コースを登録済み` : 'この端末にはまだ登録コースがありません';
+}
+
+function activateGeneratedCourse(generated, sourceBrief, courseId) {
+  courseHoles = generated.holes;
+  treesByHole = generated.trees;
+  state.courseTitle = generated.title;
+  state.activeCourseId = courseId;
+  state.activeCourseSource = cloneCourseData(sourceBrief);
+  state.practiceHoleIndex = 0;
+  setPracticeHoleOptions();
+  resetScorecard();
+  loadHole(0, false);
+}
+
+function activateBundledCourse() {
+  courseHoles = bundledHoles;
+  treesByHole = bundledTreesByHole;
+  state.courseTitle = '福岡・丘陵モデルコース';
+  state.activeCourseId = BUNDLED_COURSE_ID;
+  state.activeCourseSource = null;
+  state.practiceHoleIndex = 0;
+  setPracticeHoleOptions();
+  resetScorecard();
+  loadHole(0, false);
+}
+
+async function saveActiveCourseSnapshot() {
+  if (state.activeCourseId === BUNDLED_COURSE_ID || !state.activeCourseSource) return;
+  const previous = await databaseRead('courses', state.activeCourseId);
+  await databaseWrite('courses', {
+    ...previous,
+    id: state.activeCourseId,
+    title: state.courseTitle,
+    sourceBrief: cloneCourseData(state.activeCourseSource),
+    layout: { holes: cloneCourseData(courseHoles) },
+    generatorVersion: COURSE_BRIEF_VERSION,
+    createdAt: previous?.createdAt ?? new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+  await refreshCourseLibrary();
+}
+
+function queueActiveCourseSave() {
+  if (state.activeCourseId === BUNDLED_COURSE_ID) return;
+  window.clearTimeout(coursePersistTimer);
+  coursePersistTimer = window.setTimeout(() => {
+    saveActiveCourseSnapshot().catch(error => { ui.courseLibraryInfo.textContent = `保存できませんでした: ${error.message}`; });
+  }, 350);
+}
+
+async function registerImportedCourse(brief) {
+  const courseId = courseIdForBrief(brief);
+  state.activeCourseId = courseId;
+  state.activeCourseSource = cloneCourseData(brief);
+  await saveActiveCourseSnapshot();
+  await setActiveCourseId(courseId);
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  await refreshCourseLibrary();
+}
+
+async function loadRegisteredCourse(courseId) {
+  if (courseId === BUNDLED_COURSE_ID) {
+    activateBundledCourse();
+    await setActiveCourseId(BUNDLED_COURSE_ID);
+    await refreshCourseLibrary();
+    setMessage('同梱のモデルコースを読み込みました。');
+    return;
+  }
+  const record = await databaseRead('courses', courseId);
+  if (!record) throw new Error('選択したコースが見つかりません。');
+  const generated = record.layout?.holes
+    ? { title: record.title, holes: cloneCourseData(record.layout.holes), trees: record.layout.holes.map(hole => hole.trees ?? []) }
+    : buildCourseFromBrief(record.sourceBrief);
+  activateGeneratedCourse(generated, record.sourceBrief, record.id);
+  await setActiveCourseId(record.id);
+  await refreshCourseLibrary();
+  setMessage(`「${state.courseTitle}」を端末から読み込みました。`);
+  updateUI(); drawCourse();
+}
+
+async function initializeCourseLibrary() {
+  try {
+    const active = await databaseRead('settings', 'activeCourseId');
+    if (active?.value && active.value !== BUNDLED_COURSE_ID) await loadRegisteredCourse(active.value);
+    else { await setActiveCourseId(BUNDLED_COURSE_ID); await refreshCourseLibrary(); }
+  } catch (error) {
+    ui.courseLibraryInfo.textContent = `端末内コースを読み込めませんでした: ${error.message}`;
+  }
+  try { await refreshRoundResume(); }
+  catch (error) { ui.roundResumeInfo.textContent = `保存済みラウンドを読み込めませんでした: ${error.message}`; }
 }
 
 function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
@@ -593,6 +903,7 @@ function startSelectedRound() {
   if (state.roundMode === 'official') randomizeOfficialWind();
   loadHole(holeIndex, false);
   if (state.roundMode === 'practice') applyPracticeWind();
+  beginNewRoundRecord();
   setMessage(state.roundMode === 'practice'
     ? `HOLE ${String(holeIndex + 1).padStart(2, '0')} の練習を始めます。${windText()} に固定しました。`
     : `公式ラウンド開始。${windText()} です。ホールごとに風が変わります。`);
@@ -710,15 +1021,18 @@ function advanceHole() {
   if (state.roundMode === 'practice') {
     loadHole(state.practiceHoleIndex, false);
     setMessage(`HOLE ${String(state.practiceHoleIndex + 1).padStart(2, '0')} をもう一度。狙いを変えて試しましょう。`);
+    queueActiveRoundSave();
     return;
   }
   const wasFinalHole = state.holeIndex >= courseHoles.length - 1;
   const nextHoleIndex = wasFinalHole ? 0 : state.holeIndex + 1;
+  if (wasFinalHole) { state.activeRoundId = null; state.roundStartedAt = null; resetScorecard(); }
   randomizeOfficialWind();
   loadHole(nextHoleIndex, false);
   setMessage(wasFinalHole
     ? `${courseHoles.length}ホールを終了しました。HOLE 01からもう一度。${windText()} です。`
     : `HOLE ${String(nextHoleIndex + 1).padStart(2, '0')}。${windText()} に変わりました。`);
+  if (!wasFinalHole) queueActiveRoundSave();
 }
 
 function updateUI() {
@@ -1227,8 +1541,9 @@ function drawLabels(view) {
 
 function hit() {
   if (state.animating || state.cupIn) return;
+  ensureActiveRoundRecord();
   const lie = lieFor();
-  if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
+  if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; queueActiveRoundSave(); setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
   const intendedPlan = shotPlan();
   const impact = impactForShot();
   const plan = shotPlan(impact);
@@ -1237,7 +1552,7 @@ function hit() {
   const target = plan.landing;
   const isPutt = intendedPlan.club === 'putter' && intendedPlan.lie === 'グリーン';
   if (isPutt) { startPutt(plan); return; }
-  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.flightHeight = 0; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
+  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.flightHeight = 0; state.animating = true; state.strokes += 1; queueActiveRoundSave(); ui.hit.disabled = true; setMessage('ボールを追っています…');
   const side = { x: plan.direction.y, y: -plan.direction.x };
   // 打ち出しはフェースの向きへ、横回転の影響は飛行の後半ほど大きくする。
   const launchPoint = { x: start.x + plan.direction.x * plan.range * .45 + side.x * plan.curve * .06, y: start.y + plan.direction.y * plan.range * .45 + side.y * plan.curve * .06 };
@@ -1374,6 +1689,7 @@ function startPutt(plan) {
   state.puttMissStart = 0;
   state.animating = true;
   state.strokes += 1;
+  queueActiveRoundSave();
   ui.hit.disabled = true;
   setMessage('グリーンを転がります…');
 
@@ -1513,7 +1829,7 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
     const curveNote = Math.abs(impact.spinAxis) < .4 ? '' : ` ${impact.spinAxis < 0 ? 'ドロー' : 'フェード'}回転がかかりました。`;
     setMessage(`${lieFor()}です。風と残り距離を読んで次の一打へ。${directionNote}${curveNote}`);
   }
-  state.animating = false; ui.hit.disabled = false; updateUI(); drawCourse();
+  state.animating = false; ui.hit.disabled = false; queueActiveRoundSave(); updateUI(); drawCourse();
 }
 
 function reset() {
@@ -1522,6 +1838,7 @@ function reset() {
   if (state.roundMode === 'official') randomizeOfficialWind();
   loadHole(holeIndex, false);
   if (state.roundMode === 'practice') applyPracticeWind();
+  beginNewRoundRecord();
   setMessage(state.roundMode === 'practice'
     ? `HOLE ${String(holeIndex + 1).padStart(2, '0')} の練習をやり直します。${windText()} に固定しています。`
     : `公式ラウンドをHOLE 01から始めます。${windText()} です。`);
@@ -1536,17 +1853,13 @@ function coursePack() {
   };
 }
 function isNumberIn(value, min, max) { return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max; }
-function importPack(pack) {
+async function importPack(pack) {
   if (pack?.format === COURSE_BRIEF_FORMAT) {
     const generated = buildCourseFromBrief(pack);
-    courseHoles = generated.holes;
-    treesByHole = generated.trees;
-    state.courseTitle = generated.title;
-    state.practiceHoleIndex = 0;
-    setPracticeHoleOptions();
-    resetScorecard();
-    loadHole(0, false);
-    setMessage(`「${state.courseTitle}」を ${courseHoles.length} ホールの架空コースとして創造しました。データは送信されません。`);
+    const courseId = courseIdForBrief(pack);
+    activateGeneratedCourse(generated, pack, courseId);
+    await registerImportedCourse(pack);
+    setMessage(`「${state.courseTitle}」を ${courseHoles.length} ホールの架空コースとして創造し、この端末に登録しました。データは送信されません。`);
     updateUI(); drawCourse();
     return;
   }
@@ -1580,27 +1893,57 @@ ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', adv
 ui.reset.addEventListener('click', () => { reset(); showScreen('play'); });
 ui.openSettings.addEventListener('click', () => showScreen('settings'));
 ui.closeSettings.addEventListener('click', () => showScreen('play'));
-ui.scoreCard.addEventListener('click', () => { renderScorecard(); ui.scoreDialog.showModal(); });
+ui.scoreCard.addEventListener('click', () => { renderScorecard(); showScoreHistory(false); ui.scoreDialog.showModal(); });
+ui.showCurrentScore.addEventListener('click', () => showScoreHistory(false));
+ui.showScoreHistory.addEventListener('click', () => showScoreHistory(true));
 window.addEventListener('resize', () => { layoutCourseControls(); drawCourse(); });
 ui.roundMode.addEventListener('change', updateRoundModeControls);
 ui.startRound.addEventListener('click', () => { startSelectedRound(); showScreen('play'); });
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
 ui.viewHeight.addEventListener('input', () => { state.viewHeight = Number(ui.viewHeight.value); updateUI(); drawCourse(); });
 ui.studio.addEventListener('click', () => ui.dialog.showModal());
-function terrainChange() { state.slopeX = Number(ui.slopeX.value); state.slopeY = Number(ui.slopeY.value); state.greenSpeed = Number(ui.greenSpeed.value); state.undulation = Number(ui.undulation.value); state.grain = { x: Number(ui.grainX.value), y: Number(ui.grainY.value) }; updateUI(); drawCourse(); }
+function terrainChange() {
+  state.slopeX = Number(ui.slopeX.value); state.slopeY = Number(ui.slopeY.value); state.greenSpeed = Number(ui.greenSpeed.value); state.undulation = Number(ui.undulation.value); state.grain = { x: Number(ui.grainX.value), y: Number(ui.grainY.value) };
+  if (state.activeCourseId !== BUNDLED_COURSE_ID) {
+    currentHole().terrain = { slopeX: state.slopeX, slopeY: state.slopeY, speed: state.greenSpeed, undulation: state.undulation, grainX: state.grain.x, grainY: state.grain.y };
+    queueActiveCourseSave();
+  }
+  updateUI(); drawCourse();
+}
 [ui.slopeX, ui.slopeY, ui.greenSpeed, ui.undulation, ui.grainX, ui.grainY].forEach(el => el.addEventListener('input', terrainChange));
 ui.restoreTerrain.addEventListener('click', () => { ui.slopeX.value = 2; ui.slopeY.value = 1; ui.greenSpeed.value = 2; ui.undulation.value = 2; ui.grainX.value = -2; ui.grainY.value = 4; terrainChange(); });
-ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTitle.value.slice(0, 40); updateUI(); });
+ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTitle.value.slice(0, 40); queueActiveCourseSave(); updateUI(); });
 ui.exportCourse.addEventListener('click', exportPack);
 ui.importCourse.addEventListener('click', () => ui.courseFile.click());
 ui.courseFile.addEventListener('change', async () => {
   const [file] = ui.courseFile.files;
   if (!file) return;
-  try { importPack(JSON.parse(await file.text())); }
+  try { await importPack(JSON.parse(await file.text())); }
   catch (error) { setMessage(`読み込めませんでした: ${error.message}`); }
   ui.courseFile.value = '';
+});
+ui.savedCourses.addEventListener('change', () => { ui.deleteSavedCourse.disabled = ui.savedCourses.value === BUNDLED_COURSE_ID; });
+ui.loadSavedCourse.addEventListener('click', async () => {
+  try { await loadRegisteredCourse(ui.savedCourses.value); startSelectedRound(); showScreen('play'); }
+  catch (error) { ui.courseLibraryInfo.textContent = `読み込めませんでした: ${error.message}`; }
+});
+ui.resumeRound.addEventListener('click', async () => {
+  try { await resumeSavedRound(); showScreen('play'); }
+  catch (error) { ui.roundResumeInfo.textContent = `再開できませんでした: ${error.message}`; }
+});
+ui.deleteSavedCourse.addEventListener('click', async () => {
+  const courseId = ui.savedCourses.value;
+  if (courseId === BUNDLED_COURSE_ID || !window.confirm('選択したコースをこの端末から削除しますか？ 元のJSONファイルは削除されません。')) return;
+  try {
+    if (courseId === state.activeCourseId) { activateBundledCourse(); await setActiveCourseId(BUNDLED_COURSE_ID); }
+    await databaseDelete('courses', courseId);
+    await refreshCourseLibrary();
+    setMessage('コースをこの端末の登録一覧から削除しました。');
+    updateUI(); drawCourse();
+  } catch (error) { ui.courseLibraryInfo.textContent = `削除できませんでした: ${error.message}`; }
 });
 setPracticeHoleOptions();
 updateRoundModeControls();
 randomizeOfficialWind();
 loadHole(0);
+initializeCourseLibrary();
