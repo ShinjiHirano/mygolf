@@ -12,6 +12,7 @@ const ui = {
   slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), undulationValue: document.querySelector('#undulationValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'),
+  courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
 
 const world = { w: 100, h: 195, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 } };
@@ -68,6 +69,7 @@ function showScreen(name) {
   ui.settingsScreen.hidden = name !== 'settings';
   document.body.dataset.screen = name;
   window.scrollTo(0, 0);
+  requestAnimationFrame(layoutCourseControls);
 }
 function inHazard(point, hazard) {
   const cos = Math.cos(hazard.rotation), sin = Math.sin(hazard.rotation);
@@ -344,6 +346,15 @@ function applyPracticeWind() {
 
 function currentHole() { return practiceHoles[state.holeIndex]; }
 function activeTrees() { return treesByHole[state.holeIndex] ?? []; }
+// 上部パネルは情報量で高さが変わるため、実測した下端を縦スライダーの
+// 上限に使う。残りの縦幅だけをゲージに渡すので、重ならず短くもならない。
+function layoutCourseControls() {
+  if (ui.courseStage.offsetParent === null) return;
+  const stage = ui.courseStage.getBoundingClientRect();
+  const topControls = ui.courseTopControls.getBoundingClientRect();
+  const topControlsBottom = Math.max(0, topControls.bottom - stage.top);
+  ui.courseSideControls.style.setProperty('--top-controls-bottom', `${topControlsBottom}px`);
+}
 function updateRoundModeControls() {
   const practice = ui.roundMode.value === 'practice';
   ui.practiceHole.hidden = !practice;
@@ -542,6 +553,7 @@ function updateUI() {
   document.body.classList.toggle('putting-mode', onGreen() && !state.animating);
   drawTrajectoryProfile(selectedPlan);
   if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
+  layoutCourseControls();
 }
 
 function drawCourse() {
@@ -1126,6 +1138,7 @@ ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', adv
 ui.reset.addEventListener('click', () => { reset(); showScreen('play'); });
 ui.openSettings.addEventListener('click', () => showScreen('settings'));
 ui.closeSettings.addEventListener('click', () => showScreen('play'));
+window.addEventListener('resize', layoutCourseControls);
 ui.roundMode.addEventListener('change', updateRoundModeControls);
 ui.startRound.addEventListener('click', () => { startSelectedRound(); showScreen('play'); });
 ui.readGreen.addEventListener('change', () => { state.readGreen = ui.readGreen.checked; updateUI(); drawCourse(); });
