@@ -1591,10 +1591,12 @@ function hit() {
   if (state.animating || state.cupIn) return;
   ensureActiveRoundRecord();
   const lie = lieFor();
-  if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; queueActiveRoundSave(); setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
+  if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; ui.aim.value = 0; queueActiveRoundSave(); setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
   const intendedPlan = shotPlan();
   const impact = impactForShot();
   const plan = shotPlan(impact);
+  // 狙いはこのショットの計算に使い切る。次の一打は常に正面から組み立てる。
+  ui.aim.value = 0;
   // グリーンへ届くショットは、まず計算上の着地点へ落とし、その後の転がりを
   // 別アニメーションで見せる。グリーン外では landing と stop は同じ。
   const target = plan.landing;
