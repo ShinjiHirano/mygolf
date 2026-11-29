@@ -67,6 +67,8 @@ const state = {
   flightHeight: 0,
   puttRolling: false,
   puttTrail: [],
+  approachRolling: false,
+  approachTrail: [],
   puttResult: null,
   cupIn: false,
   roundMode: 'official',
@@ -493,7 +495,7 @@ function loadHole(index, announce = true) {
   const hole = currentHole();
   Object.assign(world.green, hole.green); Object.assign(world.pin, hole.pin);
   state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null; state.flightHeight = 0;
-  state.puttRolling = false; state.puttTrail = []; state.cupIn = false; state.animating = false;
+  state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.cupIn = false; state.animating = false;
   state.slopeX = hole.terrain.slopeX; state.slopeY = hole.terrain.slopeY; state.greenSpeed = hole.terrain.speed;
   state.undulation = hole.terrain.undulation; state.grain = { x: hole.terrain.grainX, y: hole.terrain.grainY };
   ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
@@ -585,7 +587,7 @@ function drawCourse() {
   resizeCourseCanvas();
   if (state.puttRolling) { drawPuttView(); return; }
   // グリーン上は停止中もボール後方からピンを見る。俯瞰図には戻さない。
-  if (onGreen()) { drawPuttView(); return; }
+  if (onGreen() && !state.animating) { drawPuttView(); return; }
   drawFairwayPlayerView();
 }
 
@@ -748,12 +750,17 @@ function drawFairwayPlayerView() {
     const plan = shotPlan(), ball = courseLevelProject(state.ball, view), target = courseLevelProject(plan.stop, view);
     ctx.setLineDash([8, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(target.x, target.y); ctx.stroke(); ctx.setLineDash([]);
   }
+  if (state.approachTrail.length > 1) {
+    ctx.strokeStyle = '#fff5a8cc'; ctx.lineWidth = 3; ctx.setLineDash([6, 7]); ctx.beginPath();
+    state.approachTrail.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
   drawTrees(view);
   const ball = courseLevelProject(state.ball, view, state.flightHeight);
   const ballRadius = Math.max(4, 12 - ball.depth / 24);
   ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
   if (state.flightHeight > 0) { ctx.fillStyle = '#092e2266'; ctx.beginPath(); ctx.ellipse(ball.x, courseLevelProject(state.ball, view).y + 4, ballRadius * 1.2, ballRadius * .34, 0, 0, Math.PI * 2); ctx.fill(); }
-  ctx.fillStyle = '#efffe2'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText(state.animating ? 'BALL FLIGHT' : 'PLAYER VIEW', 22, 34);
+  ctx.fillStyle = '#efffe2'; ctx.font = '800 17px ui-rounded, sans-serif'; ctx.fillText(state.approachRolling ? 'GREEN ROLL' : state.animating ? 'BALL FLIGHT' : 'PLAYER VIEW', 22, 34);
 }
 
 function drawPuttingReadView() {
@@ -981,7 +988,9 @@ function hit() {
   const intendedPlan = shotPlan();
   const impact = impactForShot();
   const plan = shotPlan(impact);
-  const target = plan.stop;
+  // グリーンへ届くショットは、まず計算上の着地点へ落とし、その後の転がりを
+  // 別アニメーションで見せる。グリーン外では landing と stop は同じ。
+  const target = plan.landing;
   const isPutt = intendedPlan.club === 'putter' && intendedPlan.lie === 'グリーン';
   if (isPutt) { startPutt(plan); return; }
   const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.flightHeight = 0; state.animating = true; state.strokes += 1; ui.hit.disabled = true; setMessage('ボールを追っています…');
@@ -1004,7 +1013,51 @@ function hit() {
       return;
     }
     drawCourse();
-    if (t < 1) requestAnimationFrame(frame); else finishShot(target, impact);
+    if (t < 1) requestAnimationFrame(frame);
+    else if (onGreen(target)) {
+      state.flightHeight = 0;
+      drawCourse();
+      window.setTimeout(() => startApproachRoll(plan, impact), 130);
+    } else finishShot(target, impact);
+  }
+  requestAnimationFrame(frame);
+}
+
+// アプローチがグリーンに落ちた後の余勢を、パットと同じ傾斜・芝目モデルで転がす。
+// 距離が大きい／ロフトが立つほどリリースは伸びるが、グリーン外へ転がり出ることもある。
+function startApproachRoll(plan, impact) {
+  const start = { ...state.ball };
+  const loft = clubLofts[plan.club] ?? 50;
+  const release = Math.max(.45, Math.min(6.5, plan.range * (.025 + Math.max(0, 58 - loft) * .0015) * (1 + (state.greenSpeed - 1) * .18)));
+  const rollingDeceleration = puttRollingDeceleration();
+  let position = { ...start };
+  let velocity = { x: plan.direction.x * Math.sqrt(2 * rollingDeceleration * release), y: plan.direction.y * Math.sqrt(2 * rollingDeceleration * release) };
+  let lastTime;
+  let elapsed = 0;
+  state.approachRolling = true;
+  state.approachTrail = [{ ...start }];
+  state.flightHeight = 0;
+  setMessage('グリーンに着地。傾斜と芝目を受けて転がります…');
+
+  function frame(now) {
+    if (!lastTime) lastTime = now;
+    const dt = Math.min(.035, (now - lastTime) / 1000) * 1.25;
+    lastTime = now;
+    elapsed += dt;
+    const downhill = greenDownhillForce(position);
+    velocity.x += downhill.x * dt;
+    velocity.y += downhill.y * dt;
+    const speedBeforeFriction = Math.hypot(velocity.x, velocity.y);
+    const direction = speedBeforeFriction ? { x: velocity.x / speedBeforeFriction, y: velocity.y / speedBeforeFriction } : plan.direction;
+    const speed = Math.max(0, speedBeforeFriction - puttRollingResistance(direction) * dt);
+    if (speedBeforeFriction > 0) { velocity.x = velocity.x / speedBeforeFriction * speed; velocity.y = velocity.y / speedBeforeFriction * speed; }
+    position.x += velocity.x * dt;
+    position.y += velocity.y * dt;
+    state.ball = { ...position };
+    state.approachTrail.push({ ...position });
+    drawCourse();
+    if (onGreen(position) && speed > .08 && elapsed < 5) requestAnimationFrame(frame);
+    else finishShot(position, impact);
   }
   requestAnimationFrame(frame);
 }
@@ -1096,6 +1149,8 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
   state.cameraAnchor = null;
   state.puttRolling = false;
   state.puttTrail = [];
+  state.approachRolling = false;
+  state.approachTrail = [];
   if (treeHit) {
     const part = treeHit.part === 'trunk' ? '幹' : '葉';
     setMessage(`木の${part}に当たって落ちました。低くくぐるか、樹冠を越える高さを選びましょう。`);
