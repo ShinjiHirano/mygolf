@@ -182,6 +182,19 @@ function landingRollDistance(club, range, lie) {
   return Math.max(.25, Math.min(28, range * ratio * surfaceFactor));
 }
 
+// ウェッジのスピンは「ロフト」だけでなく、フェースに球を強く乗せられたかで決める。
+// 軽いショットや短く持ったショットは有効ヘッドスピードが足りず、バックスピンはほぼ出ない。
+function wedgeBackspin(club, power, gripFactor, lie) {
+  const loft = clubLofts[club] ?? 0;
+  if (loft < 46) return 0;
+  const wedgeFactor = Math.max(0, Math.min(1, (loft - 43) / 17));
+  const impactSpeed = state.headSpeed * power * gripFactor;
+  const crispStrike = Math.max(0, Math.min(1, (impactSpeed - 28) / 7));
+  const committedSwing = Math.max(0, Math.min(1, (power - .7) / .3));
+  const contact = lie === 'フェアウェイ' || lie === 'ティー' ? 1 : lie === 'ラフ' ? .28 : lie === 'バンカー' ? .16 : .5;
+  return wedgeFactor * Math.pow(crispStrike, 1.2) * committedSwing * contact;
+}
+
 // 狙い線、弾道、停止地点で必ず同じ計算を使う。
 function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
   const lie = lieFor();
@@ -213,8 +226,9 @@ function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
     y: state.ball.y + direction.y * range + side.y * curve + state.wind.y * windFactor,
   };
   const rollDistance = landingRollDistance(club, range, lie);
+  const backspin = wedgeBackspin(club, power, gripFactor, lie);
   const stop = { x: landing.x + direction.x * rollDistance, y: landing.y + direction.y * rollDistance };
-  return { lie, club, range, direction, landing, stop, rollDistance, curve, impact };
+  return { lie, club, range, direction, landing, stop, rollDistance, backspin, curve, impact };
 }
 
 function normalize(vector) {
@@ -559,7 +573,8 @@ function updateUI() {
     const gripFactor = 1 - Number(ui.grip.value) / 100 * .68;
     const base = clubs[ui.club.value] * headSpeedFactor();
     const current = base * power * gripFactor * lieMultiplier(lieFor(), ui.club.value);
-    ui.clubDistance.textContent = `100% ${yards(base)}yd · キャリー ${yards(selectedPlan.range)}yd + ラン ${yards(selectedPlan.rollDistance)}yd · 最高点 ${flightApex(selectedPlan).toFixed(1)}m`;
+    const spinNote = selectedPlan.backspin >= .18 ? ' · バックスピン' : '';
+    ui.clubDistance.textContent = `100% ${yards(base)}yd · キャリー ${yards(selectedPlan.range)}yd + ラン ${yards(selectedPlan.rollDistance)}yd · 最高点 ${flightApex(selectedPlan).toFixed(1)}m${spinNote}`;
   }
   const forwardTrees = activeTrees().filter(tree => {
     const view = cameraView();
@@ -1066,7 +1081,8 @@ function hit() {
 // 距離が大きい／ロフトが立つほどリリースは伸びるが、グリーン外へ転がり出ることもある。
 function startApproachRoll(plan, impact) {
   const start = { ...state.ball };
-  const release = Math.max(.35, Math.min(6.5, plan.rollDistance * (1 + (state.greenSpeed - 1) * .18)));
+  // 強いウェッジショットほど初速を早く殺し、逆回転へ移りやすくする。
+  const release = Math.max(.2, Math.min(6.5, plan.rollDistance * (1 + (state.greenSpeed - 1) * .18) * (1 - plan.backspin * .62)));
   const rollingDeceleration = puttRollingDeceleration();
   // 打ち手の位置では遠すぎるため、着地点の少し後ろへ固定カメラを置く。
   // ボールそのものには追従させず、転がる軌跡とカップの位置関係を見せる。
@@ -1079,7 +1095,9 @@ function startApproachRoll(plan, impact) {
   state.approachRolling = true;
   state.approachTrail = [{ ...start }];
   state.flightHeight = 0;
-  setMessage('グリーンに着地。傾斜と芝目を受けて転がります…');
+  setMessage(plan.backspin >= .18
+    ? 'グリーンに着地。ピシッと入った、バックスピンが効きます…'
+    : 'グリーンに着地。傾斜と芝目を受けて転がります…');
 
   function frame(now) {
     if (!lastTime) lastTime = now;
@@ -1089,6 +1107,13 @@ function startApproachRoll(plan, impact) {
     const downhill = greenDownhillForce(position);
     velocity.x += downhill.x * dt;
     velocity.y += downhill.y * dt;
+    // 回転が残る短い間だけ、進行方向とは逆へ強いブレーキをかける。
+    // 十分なインパクトのウェッジなら、前進を止めて少し戻る。
+    if (plan.backspin > 0 && elapsed < .75) {
+      const spinBrake = plan.backspin * 2.9;
+      velocity.x -= plan.direction.x * spinBrake * dt;
+      velocity.y -= plan.direction.y * spinBrake * dt;
+    }
     const speedBeforeFriction = Math.hypot(velocity.x, velocity.y);
     const direction = speedBeforeFriction ? { x: velocity.x / speedBeforeFriction, y: velocity.y / speedBeforeFriction } : plan.direction;
     const speed = Math.max(0, speedBeforeFriction - puttRollingResistance(direction) * dt);
