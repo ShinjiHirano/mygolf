@@ -23,7 +23,9 @@ h1, h2 { margin: 0; line-height: 1; letter-spacing: -.035em; }
 h1 { font-size: clamp(1.7rem, 5vw, 2.65rem); }
 h2 { font-size: 1.5rem; }
 .course-name { margin: .35rem 0 0; color: #c2dfbb; font-size: .8rem; font-weight: 700; }
-.hole-card { display: grid; gap: .2rem; min-width: 5.25rem; padding: .5rem .55rem; border: 1px solid #82bc7e66; border-radius: 1rem; background: #0b4337; text-align: center; }
+.hole-card { position: relative; display: grid; gap: .2rem; min-width: 5.25rem; padding: .5rem .55rem; border: 1px solid #82bc7e66; border-radius: 1rem; background: #0b4337; color: #effbea; text-align: center; }
+.hole-card:hover, .hole-card:focus-visible { border-color: #c3f36f; background: #0d4d3d; outline: none; }
+.scorecard-cue { position: absolute; right: .28rem; bottom: .25rem; color: #c3f36f; font-size: .62rem; line-height: 1; }
 .hole-card span, .statusbar span { color: #b8d8c1; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
 .header-settings { padding: .42rem .45rem; font-size: .7rem; }
 
@@ -129,6 +131,17 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
 .close-button { border-radius: 50%; width: 2rem; height: 2rem; padding: 0; font-size: 1.2rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .5rem; }
 .apply-button { border: 0; background: #c3f36f; color: #10351d; }
+.scorecard-panel { display: grid; gap: .75rem; max-height: calc(100dvh - 2.5rem); padding: .5rem; }
+.score-summary { margin: -.15rem 0 0; color: #d8f7b0; font-size: .82rem; font-weight: 700; }
+.score-table-wrap { overflow: auto; border: 1px solid #83b87a66; border-radius: .7rem; }
+.score-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.score-table th, .score-table td { padding: .55rem .65rem; border-bottom: 1px solid #83b87a44; text-align: right; font-size: .82rem; }
+.score-table th:first-child, .score-table td:first-child { text-align: left; }
+.score-table th { position: sticky; top: 0; background: #0b4337; color: #d8f7b0; font-size: .67rem; letter-spacing: .08em; }
+.score-table tr:last-child td { border-bottom: 0; }
+.score-table .current-hole td { background: #c3f36f1f; }
+.score-table .score-over { color: #ffb18d; }
+.score-table .score-under { color: #c3f36f; }
 
 @media (max-width: 720px) {
   .game-shell { width: 100%; max-width: 100%; padding-inline: .65rem; }

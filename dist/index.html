@@ -17,10 +17,11 @@
           <p id="courseName" class="course-name">福岡・丘陵モデルコース</p>
         </div>
         <div class="topbar-actions">
-          <div class="hole-card" aria-label="現在のホール">
+          <button id="scoreCard" class="hole-card" type="button" aria-haspopup="dialog" aria-label="スコアカードを開く" title="スコアカードを開く">
             <span id="holeNumber">HOLE 01 / 03</span>
             <strong id="holePar">Par 4</strong>
-          </div>
+            <span class="scorecard-cue" aria-hidden="true">▦</span>
+          </button>
           <button id="openSettings" class="minor-button header-settings" type="button">設定</button>
         </div>
       </header>
@@ -101,6 +102,26 @@
         </div>
       </section>
     </main>
+
+    <dialog id="scoreDialog" aria-labelledby="scoreDialogTitle">
+      <form method="dialog" class="scorecard-panel">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">ROUND SCORE</p>
+            <h2 id="scoreDialogTitle">スコアカード</h2>
+          </div>
+          <button class="close-button" value="cancel" aria-label="閉じる">×</button>
+        </div>
+        <p id="scoreSummary" class="score-summary"></p>
+        <div class="score-table-wrap">
+          <table class="score-table">
+            <thead><tr><th>HOLE</th><th>PAR</th><th>SCORE</th><th>±PAR</th></tr></thead>
+            <tbody id="scoreTableBody"></tbody>
+          </table>
+        </div>
+        <div class="dialog-actions"><button class="apply-button" value="default">コースへ戻る</button></div>
+      </form>
+    </dialog>
 
     <dialog id="studioDialog">
       <form method="dialog" class="studio-panel">

@@ -23,6 +23,7 @@ const ui = {
   studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), undulation: document.querySelector('#undulation'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
   slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), undulationValue: document.querySelector('#undulationValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
+  scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
@@ -196,7 +197,49 @@ const state = {
   puttMissStart: 0,
   roundMode: 'official',
   practiceHoleIndex: 1,
+  holeScores: Array(bundledHoles.length).fill(null),
 };
+
+function resetScorecard() {
+  state.holeScores = Array(courseHoles.length).fill(null);
+  renderScorecard();
+}
+
+function recordHoleScore() {
+  if (state.holeScores[state.holeIndex] !== null) return;
+  state.holeScores[state.holeIndex] = state.strokes;
+  renderScorecard();
+}
+
+function parText(value) {
+  return value === 0 ? 'E' : `${value > 0 ? '+' : ''}${value}`;
+}
+
+function renderScorecard() {
+  if (!ui.scoreTableBody) return;
+  ui.scoreTableBody.replaceChildren();
+  let completedStrokes = 0, completedPar = 0, completedCount = 0;
+  courseHoles.forEach((hole, index) => {
+    const score = state.holeScores[index];
+    const row = document.createElement('tr');
+    if (index === state.holeIndex) row.classList.add('current-hole');
+    const values = [String(index + 1), String(hole.par)];
+    const scoreText = score ?? (index === state.holeIndex ? `プレー中 ${state.strokes}` : '—');
+    values.push(String(scoreText));
+    const difference = score === null ? '—' : parText(score - hole.par);
+    values.push(difference);
+    values.forEach((value, valueIndex) => {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      if (valueIndex === 3 && score !== null) cell.classList.add(score > hole.par ? 'score-over' : score < hole.par ? 'score-under' : 'score-even');
+      row.append(cell);
+    });
+    if (score !== null) { completedStrokes += score; completedPar += hole.par; completedCount += 1; }
+    ui.scoreTableBody.append(row);
+  });
+  const total = completedCount ? `${completedStrokes}打（${parText(completedStrokes - completedPar)}）` : '—';
+  ui.scoreSummary.textContent = `完了 ${completedCount} / ${courseHoles.length} ホール　合計 ${total}`;
+}
 
 function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function yards(meters) { return Math.max(0, Math.round(meters * 1.094)); }
@@ -545,6 +588,7 @@ function updateRoundModeControls() {
 function startSelectedRound() {
   state.roundMode = ui.roundMode.value;
   state.practiceHoleIndex = Number(ui.practiceHole.value);
+  resetScorecard();
   const holeIndex = state.roundMode === 'practice' ? state.practiceHoleIndex : 0;
   if (state.roundMode === 'official') randomizeOfficialWind();
   loadHole(holeIndex, false);
@@ -737,6 +781,7 @@ function updateUI() {
   ui.readingSummary.textContent = `${read.slopeText} / ${read.grainText}`;
   canvas.setAttribute('aria-label', onGreen() ? 'グリーンのパッティングビュー' : 'フェアウェイのプレイヤービュー');
   document.body.classList.toggle('putting-mode', onGreen() && (!state.animating || state.cupIn || state.puttMiss));
+  if (ui.scoreDialog.open) renderScorecard();
   drawTrajectoryProfile(selectedPlan);
   if (document.activeElement !== ui.courseTitle) ui.courseTitle.value = state.courseTitle;
   layoutCourseControls();
@@ -1397,6 +1442,7 @@ function finishPutt(result) {
     state.cameraAnchor = null;
     state.ball = { ...world.pin };
     state.cupIn = true;
+    recordHoleScore();
     state.cupCelebrationStart = performance.now();
     state.animating = true;
     setMessage('入ったー！ カップインです！');
@@ -1458,7 +1504,7 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
   } else if (onGreen()) {
     if (ui.club.value !== 'putter') { ui.club.value = 'putter'; ui.power.value = 50; ui.grip.value = 0; }
     const toPin = dist(state.ball, world.pin);
-    if (toPin < 1.8) { state.ball = { ...world.pin }; state.cupIn = true; setMessage('ナイスイン！ カップインです。'); }
+    if (toPin < 1.8) { state.ball = { ...world.pin }; state.cupIn = true; recordHoleScore(); setMessage('ナイスイン！ カップインです。'); }
     else setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
   } else if (lieFor() === '池') setMessage('池のすぐ手前。次のショットは安全に。');
   else if (lieFor() === 'バンカー') setMessage('バンカーにつかまりました。ウェッジで脱出しましょう。');
@@ -1472,6 +1518,7 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
 
 function reset() {
   const holeIndex = state.roundMode === 'practice' ? state.practiceHoleIndex : 0;
+  resetScorecard();
   if (state.roundMode === 'official') randomizeOfficialWind();
   loadHole(holeIndex, false);
   if (state.roundMode === 'practice') applyPracticeWind();
@@ -1497,6 +1544,7 @@ function importPack(pack) {
     state.courseTitle = generated.title;
     state.practiceHoleIndex = 0;
     setPracticeHoleOptions();
+    resetScorecard();
     loadHole(0, false);
     setMessage(`「${state.courseTitle}」を ${courseHoles.length} ホールの架空コースとして創造しました。データは送信されません。`);
     updateUI(); drawCourse();
@@ -1532,6 +1580,7 @@ ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', adv
 ui.reset.addEventListener('click', () => { reset(); showScreen('play'); });
 ui.openSettings.addEventListener('click', () => showScreen('settings'));
 ui.closeSettings.addEventListener('click', () => showScreen('play'));
+ui.scoreCard.addEventListener('click', () => { renderScorecard(); ui.scoreDialog.showModal(); });
 window.addEventListener('resize', () => { layoutCourseControls(); drawCourse(); });
 ui.roundMode.addEventListener('change', updateRoundModeControls);
 ui.startRound.addEventListener('click', () => { startSelectedRound(); showScreen('play'); });
