@@ -196,50 +196,30 @@
           </div>
           <button class="close-button" value="cancel" aria-label="閉じる">×</button>
         </div>
-        <p class="layout-editor-note">特徴を選ぶたびに、下の架空レイアウトが変化します。実在コースの形状を再現するものではありません。</p>
+        <p class="layout-editor-note">平面図ではノードをドラッグして経路を編集します。断面図では、選択したノードを上下へドラッグして高さを変えます。実在コースの形状を再現するものではありません。</p>
         <label class="layout-hole-picker" for="layoutHole">編集するホール <select id="layoutHole" aria-label="編集するホール"></select></label>
         <canvas id="layoutPreview" width="800" height="440" aria-label="編集中コースのレイアウトプレビュー"></canvas>
         <p id="layoutPreviewSummary" class="layout-preview-summary"></p>
         <section class="layout-profile-section" aria-labelledby="layoutProfileTitle">
           <div><h3 id="layoutProfileTitle">高低差の断面</h3><output id="layoutProfileSummary"></output></div>
           <canvas id="layoutProfile" width="800" height="250" aria-label="ティーからグリーンまでの高低差断面図"></canvas>
-          <p>ティーからグリーンへ進む中心線に沿った地面の高さです。山と谷は局所的な起伏として表示します。</p>
+          <p>ティーからグリーンへ進む主経路の高さです。選択したノードを上下へドラッグして、登り・下り・台地を設計できます。</p>
         </section>
         <section class="layout-controls" aria-label="ホールの特徴">
           <div class="layout-control-row">
-            <span>進行方向</span>
-            <div class="choice-buttons" role="group" aria-label="進行方向">
-              <button type="button" data-layout-field="dogleg" data-layout-value="none">ストレート</button>
-              <button type="button" data-layout-field="dogleg" data-layout-value="left">左ドッグレッグ</button>
-              <button type="button" data-layout-field="dogleg" data-layout-value="right">右ドッグレッグ</button>
-            </div>
+            <span>主経路</span>
+            <output id="layoutNodeInfo">ティーとグリーンの2ノード</output>
           </div>
           <div class="layout-control-row">
-            <span>曲がり具合</span>
-            <div class="nudge-control"><button type="button" data-layout-nudge="doglegStrength" data-delta="-1" aria-label="曲がり具合を弱くする">−</button><output id="doglegStrengthValue">標準</output><button type="button" data-layout-nudge="doglegStrength" data-delta="1" aria-label="曲がり具合を強くする">＋</button></div>
+            <span>ノード</span>
+            <div class="choice-buttons"><button id="addLayoutNode" type="button">選択区間に追加</button><button id="deleteLayoutNode" type="button">選択ノードを削除</button></div>
           </div>
           <div class="layout-control-row">
-            <span>高低差</span>
-            <div class="choice-buttons" role="group" aria-label="高低差">
-              <button type="button" data-layout-field="elevation" data-layout-value="downhill">下り</button>
-              <button type="button" data-layout-field="elevation" data-layout-value="level">フラット</button>
-              <button type="button" data-layout-field="elevation" data-layout-value="uphill">上り</button>
-            </div>
-          </div>
-          <div class="layout-control-row">
-            <span>高低差の度合い</span>
-            <div class="nudge-control"><button type="button" data-layout-nudge="elevationStrength" data-delta="-1" aria-label="高低差を弱くする">−</button><output id="elevationStrengthValue">標準</output><button type="button" data-layout-nudge="elevationStrength" data-delta="1" aria-label="高低差を強くする">＋</button></div>
-          </div>
-          <div class="layout-control-row">
-            <span>山</span>
-            <div class="nudge-control"><button type="button" data-layout-nudge="hill" data-delta="-1" aria-label="山を弱くする">−</button><output id="hillValue">なし</output><button type="button" data-layout-nudge="hill" data-delta="1" aria-label="山を強くする">＋</button></div>
-          </div>
-          <div class="layout-control-row">
-            <span>谷</span>
-            <div class="nudge-control"><button type="button" data-layout-nudge="valley" data-delta="-1" aria-label="谷を弱くする">−</button><output id="valleyValue">なし</output><button type="button" data-layout-nudge="valley" data-delta="1" aria-label="谷を強くする">＋</button></div>
+            <span>距離</span>
+            <div class="choice-buttons"><button id="adoptLayoutLength" type="button">現在長を採用</button><button id="fitLayoutToTarget" type="button">目標距離へ合わせる</button></div>
           </div>
         </section>
-        <p class="layout-editor-warning">変更を反映すると、このコースの生成済みレイアウトを作り直します。グリーンの個別調整は初期状態に戻ります。</p>
+        <p class="layout-editor-warning">目標距離は諸元表の値です。編集で現在長が変わったら、現在長を採用するか、現在の形を保ったまま目標距離へ合わせるかを選べます。変更を反映すると、生成済みレイアウトを作り直します。</p>
         <div class="dialog-actions layout-editor-actions">
           <button id="saveLayoutJson" class="minor-button" type="button">JSONを保存</button>
           <button id="applyLayoutChanges" class="apply-button" type="button">変更をコースへ反映</button>

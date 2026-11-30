@@ -25,7 +25,7 @@ const ui = {
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
   scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'), savedCourses: document.querySelector('#savedCourses'), loadSavedCourse: document.querySelector('#loadSavedCourse'), deleteSavedCourse: document.querySelector('#deleteSavedCourse'), courseLibraryInfo: document.querySelector('#courseLibraryInfo'), resumeRound: document.querySelector('#resumeRound'), roundResumeInfo: document.querySelector('#roundResumeInfo'),
-  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), doglegStrengthValue: document.querySelector('#doglegStrengthValue'), elevationStrengthValue: document.querySelector('#elevationStrengthValue'), hillValue: document.querySelector('#hillValue'), valleyValue: document.querySelector('#valleyValue'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
+  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), adoptLayoutLength: document.querySelector('#adoptLayoutLength'), fitLayoutToTarget: document.querySelector('#fitLayoutToTarget'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
 
@@ -54,6 +54,9 @@ let treesByHole = bundledTreesByHole;
 const COURSE_BRIEF_FORMAT = 'fairway-atelier-course-brief';
 const COURSE_BRIEF_VERSION = 1;
 let layoutDraft = null;
+let selectedLayoutNodeIndex = 1;
+let selectedLayoutSegmentIndex = 0;
+let layoutDrag = null;
 
 function cloneHazards(source) {
   return Object.fromEntries(Object.entries(source).map(([name, hazard]) => [name, hazard ? { ...hazard } : null]));
@@ -89,6 +92,14 @@ function validateCourseBrief(pack) {
     if (!hole || hole.number !== index + 1) fail(`holes[${index}].number`);
     if (!Number.isInteger(hole.par) || hole.par < 3 || hole.par > 5) fail(`holes[${index}].par`);
     if (!Number.isFinite(hole.lengthYd) || hole.lengthYd < 80 || hole.lengthYd > 700) fail(`holes[${index}].lengthYd`);
+    if (hole.layout !== undefined) {
+      const nodes = hole.layout?.nodes;
+      if (!hole.layout || typeof hole.layout !== 'object' || Array.isArray(hole.layout) || !Array.isArray(nodes) || nodes.length < 2 || nodes.length > 20) fail(`holes[${index}].layout.nodes`);
+      nodes.forEach((node, nodeIndex) => {
+        if (!node || typeof node.id !== 'string' || !node.id || !isNumberIn(node.x, -750, 750) || !isNumberIn(node.y, -750, 750) || !isNumberIn(node.z, -80, 80) || !isNumberIn(node.width, 12, 80)) fail(`holes[${index}].layout.nodes[${nodeIndex}]`);
+      });
+      if (nodes[0].kind !== 'tee' || nodes[nodes.length - 1].kind !== 'green') fail(`holes[${index}].layout.nodes の始点または終点`);
+    }
     if (hole.dogleg !== undefined && !doglegs.includes(hole.dogleg)) fail(`holes[${index}].dogleg`);
     if (hole.doglegStrength !== undefined && (!Number.isInteger(hole.doglegStrength) || hole.doglegStrength < 0 || hole.doglegStrength > 3)) fail(`holes[${index}].doglegStrength`);
     if (hole.elevation !== undefined && !elevations.includes(hole.elevation)) fail(`holes[${index}].elevation`);
@@ -104,13 +115,50 @@ function generatorNote(hole) {
   return `${hole.lengthYd}yd・Par ${hole.par} の諸元から生成した架空ホールです。`;
 }
 
+function routeLength(nodes) {
+  return nodes.slice(1).reduce((total, node, index) => total + Math.hypot(node.x - nodes[index].x, node.y - nodes[index].y), 0);
+}
+
+function initialRouteNodes(hole) {
+  const lengthM = hole.lengthYd * .9144;
+  const elevation = hole.elevation ?? 'level';
+  const strength = hole.elevationStrength ?? 1;
+  const endZ = elevation === 'uphill' ? strength * 4 : elevation === 'downhill' ? -strength * 4 : 0;
+  return [
+    { id: 'tee', kind: 'tee', x: 0, y: 0, z: 0, width: 30 },
+    { id: 'green', kind: 'green', x: 0, y: lengthM, z: endZ, width: 30 },
+  ];
+}
+
+function routeNodesFor(hole) {
+  return hole.layout?.nodes ?? initialRouteNodes(hole);
+}
+
+function routePointAt(nodes, progress) {
+  const total = routeLength(nodes);
+  let remaining = total * Math.max(0, Math.min(1, progress));
+  for (let index = 1; index < nodes.length; index += 1) {
+    const start = nodes[index - 1], end = nodes[index], length = Math.hypot(end.x - start.x, end.y - start.y);
+    if (remaining <= length || index === nodes.length - 1) {
+      const ratio = length ? remaining / length : 0;
+      return { x: start.x + (end.x - start.x) * ratio, y: start.y + (end.y - start.y) * ratio, z: start.z + (end.z - start.z) * ratio, width: start.width + (end.width - start.width) * ratio };
+    }
+    remaining -= length;
+  }
+  return nodes[nodes.length - 1];
+}
+
 function buildHoleFromBrief(briefHole, random, style) {
-  const lengthM = briefHole.lengthYd * 0.9144;
+  const routeNodes = routeNodesFor(briefHole).map(node => ({ ...node }));
+  const lengthM = routeLength(routeNodes);
+  const teeNode = routeNodes[0], greenNode = routeNodes[routeNodes.length - 1];
   const dogleg = briefHole.dogleg ?? (random() < .34 ? (random() < .5 ? 'left' : 'right') : 'none');
   const doglegStrength = briefHole.doglegStrength ?? 1;
-  const doglegX = dogleg === 'none' || doglegStrength === 0 ? 0 : (dogleg === 'left' ? -1 : 1) * Math.min(48, (10 + lengthM * (.025 + random() * .018)) * doglegStrength);
-  const greenY = Math.sqrt(Math.max(1, lengthM * lengthM - doglegX * doglegX));
+  const generatedDoglegX = dogleg === 'none' || doglegStrength === 0 ? 0 : (dogleg === 'left' ? -1 : 1) * Math.min(48, (10 + lengthM * (.025 + random() * .018)) * doglegStrength);
+  const doglegX = briefHole.layout ? greenNode.x : generatedDoglegX;
+  const greenY = briefHole.layout ? greenNode.y : Math.sqrt(Math.max(1, lengthM * lengthM - doglegX * doglegX));
   const greenX = doglegX;
+  if (!briefHole.layout) Object.assign(routeNodes[routeNodes.length - 1], { x: greenX, y: greenY });
   const elevation = briefHole.elevation ?? ['level', 'uphill', 'downhill'][Math.floor(random() * 3)];
   const elevationStrength = briefHole.elevationStrength ?? 1;
   const elevationSign = elevation === 'uphill' ? 1 : elevation === 'downhill' ? -1 : 0;
@@ -141,13 +189,13 @@ function buildHoleFromBrief(briefHole, random, style) {
   });
   const greenRadius = 13 + random() * 4;
   return {
-    par: briefHole.par, lengthYd: briefHole.lengthYd, generated: true, doglegX,
-    tee: { x: 0, y: 0 }, green: { x: greenX, y: greenY, r: greenRadius },
+    par: briefHole.par, lengthYd: briefHole.lengthYd, measuredLengthYd: lengthM / .9144, generated: true, doglegX,
+    tee: { x: teeNode.x, y: teeNode.y }, green: { x: greenX, y: greenY, r: greenRadius }, routeNodes,
     // lengthYd と初期の「残り」表示を一致させるため、生成時のピンはグリーン中心に置く。
     pin: { x: greenX, y: greenY },
     terrain: { slopeX: Math.round((random() - .5) * 6), slopeY: elevationSign * elevationStrength * 2 + Math.round((random() - .5) * 2), speed: 1 + Math.floor(random() * 3), undulation, grainX: Math.round((random() - .5) * 8), grainY: Math.round((random() - .5) * 8) },
     fairway: {
-      slopeX: (random() - .5) * .035 * terrainFactor, slopeY,
+      slopeX: (random() - .5) * .035 * terrainFactor, slopeY, routeNodes,
       features: [
         ...(hill ? [{ x: doglegX * .28 - 10 + random() * 20, y: featureY * .82, radius: featureRadius * (.6 + hill * .14), height: hill * 2.4 * terrainFactor }] : []),
         ...(valley ? [{ x: doglegX * .65 - 10 + random() * 20, y: Math.min(greenY - 18, featureY * 1.24), radius: featureRadius * (.6 + valley * .14), height: -valley * 2.25 * terrainFactor }] : []),
@@ -177,6 +225,25 @@ function currentLayoutHole() {
   return layoutDraft?.holes[Number(ui.layoutHole.value)];
 }
 
+function editableRoute(hole) {
+  if (!hole.layout) hole.layout = { nodes: initialRouteNodes(hole) };
+  return hole.layout.nodes;
+}
+
+function layoutCanvasProjection(nodes) {
+  const padding = 54, width = ui.layoutPreview.width, height = ui.layoutPreview.height;
+  const minX = Math.min(...nodes.map(node => node.x - node.width / 2)) - 24;
+  const maxX = Math.max(...nodes.map(node => node.x + node.width / 2)) + 24;
+  const minY = Math.min(...nodes.map(node => node.y)) - 22;
+  const maxY = Math.max(...nodes.map(node => node.y)) + 22;
+  const scale = Math.min((width - padding * 2) / Math.max(1, maxX - minX), (height - padding * 2) / Math.max(1, maxY - minY));
+  return {
+    project: point => ({ x: padding + (point.x - minX) * scale, y: height - padding - (point.y - minY) * scale }),
+    unproject: point => ({ x: minX + (point.x - padding) / scale, y: minY + (height - padding - point.y) / scale }),
+    scale,
+  };
+}
+
 function setLayoutEditorAvailability() {
   const editable = Boolean(state.activeCourseSource && state.activeCourseId !== BUNDLED_COURSE_ID);
   ui.openLayoutEditor.disabled = !editable;
@@ -196,29 +263,17 @@ function drawLayoutPreview() {
   const sky = previewContext.createLinearGradient(0, 0, 0, height);
   sky.addColorStop(0, '#1a6646'); sky.addColorStop(1, '#09382d');
   previewContext.fillStyle = sky; previewContext.fillRect(0, 0, width, height);
-  const margin = 52;
-  const scaleY = (height - margin * 2) / Math.max(1, generated.green.y);
-  const scaleX = Math.min(5.3, scaleY * 1.45);
-  const project = point => ({ x: width / 2 + point.x * scaleX, y: height - margin - point.y * scaleY });
-  const tee = project(generated.tee), green = project(generated.green);
-  const bend = project({ x: generated.doglegX * .55, y: generated.green.y * .52 });
-  previewContext.beginPath(); previewContext.moveTo(tee.x, tee.y);
-  previewContext.quadraticCurveTo(bend.x, bend.y, green.x, green.y);
-  previewContext.lineWidth = 102; previewContext.lineCap = 'round'; previewContext.strokeStyle = '#3f8b50'; previewContext.stroke();
-  previewContext.lineWidth = 76; previewContext.strokeStyle = '#70bf68'; previewContext.stroke();
   const briefHole = layoutDraft.holes[index];
-  const elevation = briefHole.elevation ?? 'level';
-  const elevationStrength = briefHole.elevationStrength ?? 1;
-  if (elevation !== 'level' && elevationStrength) {
-    const arrowStart = project({ x: generated.doglegX * .18, y: generated.green.y * .27 });
-    const arrowEnd = project({ x: generated.doglegX * .72, y: generated.green.y * .73 });
-    previewContext.save(); previewContext.strokeStyle = elevation === 'uphill' ? '#fff2adcc' : '#8bdff0cc'; previewContext.fillStyle = previewContext.strokeStyle; previewContext.lineWidth = 3 + elevationStrength;
-    previewContext.setLineDash([8, 7]); previewContext.beginPath(); previewContext.moveTo(arrowStart.x, arrowStart.y); previewContext.lineTo(arrowEnd.x, arrowEnd.y); previewContext.stroke(); previewContext.setLineDash([]);
-    const angle = Math.atan2(arrowEnd.y - arrowStart.y, arrowEnd.x - arrowStart.x); previewContext.translate(arrowEnd.x, arrowEnd.y); previewContext.rotate(angle); previewContext.beginPath(); previewContext.moveTo(0, 0); previewContext.lineTo(-13, -7); previewContext.lineTo(-13, 7); previewContext.closePath(); previewContext.fill(); previewContext.restore();
-  }
+  const nodes = editableRoute(briefHole);
+  const { project, scale } = layoutCanvasProjection(nodes);
+  const tee = project(generated.tee), green = project(generated.green);
+  previewContext.beginPath(); nodes.forEach((node, nodeIndex) => { const point = project(node); nodeIndex ? previewContext.lineTo(point.x, point.y) : previewContext.moveTo(point.x, point.y); });
+  previewContext.lineWidth = 38 * scale; previewContext.lineCap = 'round'; previewContext.lineJoin = 'round'; previewContext.strokeStyle = '#3f8b50'; previewContext.stroke();
+  previewContext.beginPath(); nodes.forEach((node, nodeIndex) => { const point = project(node); nodeIndex ? previewContext.lineTo(point.x, point.y) : previewContext.moveTo(point.x, point.y); });
+  previewContext.lineWidth = 28 * scale; previewContext.strokeStyle = '#70bf68'; previewContext.stroke();
   generated.fairway.features.forEach(feature => {
     const p = project(feature);
-    const radius = Math.max(18, feature.radius * scaleX);
+    const radius = Math.max(18, feature.radius * scale);
     const gradient = previewContext.createRadialGradient(p.x - radius * .2, p.y - radius * .2, 2, p.x, p.y, radius);
     if (feature.height >= 0) { gradient.addColorStop(0, '#e6f6a980'); gradient.addColorStop(1, '#92c56d00'); }
     else { gradient.addColorStop(0, '#174d47aa'); gradient.addColorStop(1, '#174d4700'); }
@@ -226,15 +281,22 @@ function drawLayoutPreview() {
     previewContext.fillStyle = feature.height >= 0 ? '#dff4a8' : '#8bd2ca'; previewContext.font = '700 19px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText(feature.height >= 0 ? '山' : '谷', p.x, p.y + 7);
   });
   if (generated.hazards.water) {
-    const p = project(generated.hazards.water); previewContext.fillStyle = '#2c92bdcc'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, generated.hazards.water.rx * scaleX, generated.hazards.water.ry * scaleY, 0, 0, Math.PI * 2); previewContext.fill();
+    const p = project(generated.hazards.water); previewContext.fillStyle = '#2c92bdcc'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, generated.hazards.water.rx * scale, generated.hazards.water.ry * scale, 0, 0, Math.PI * 2); previewContext.fill();
   }
   if (generated.hazards.bunker) {
-    const p = project(generated.hazards.bunker); previewContext.fillStyle = '#e6ca7c'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, generated.hazards.bunker.rx * scaleX, generated.hazards.bunker.ry * scaleY, 0, 0, Math.PI * 2); previewContext.fill();
+    const p = project(generated.hazards.bunker); previewContext.fillStyle = '#e6ca7c'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, generated.hazards.bunker.rx * scale, generated.hazards.bunker.ry * scale, 0, 0, Math.PI * 2); previewContext.fill();
   }
   generated.trees.forEach(tree => { const p = project(tree); previewContext.fillStyle = '#17472e'; previewContext.beginPath(); previewContext.arc(p.x, p.y, 7, 0, Math.PI * 2); previewContext.fill(); });
-  previewContext.fillStyle = '#d8f7b0'; previewContext.beginPath(); previewContext.arc(green.x, green.y, generated.green.r * scaleX, 0, Math.PI * 2); previewContext.fill();
+  previewContext.fillStyle = '#d8f7b0'; previewContext.beginPath(); previewContext.ellipse(green.x, green.y, generated.green.r * scale * 1.25, generated.green.r * scale * .82, 0, 0, Math.PI * 2); previewContext.fill();
   previewContext.fillStyle = '#ecf8e2'; previewContext.fillRect(tee.x - 10, tee.y - 4, 20, 8);
   previewContext.strokeStyle = '#fff'; previewContext.lineWidth = 3; previewContext.beginPath(); previewContext.moveTo(green.x, green.y); previewContext.lineTo(green.x, green.y - 22); previewContext.stroke();
+  nodes.forEach((node, nodeIndex) => {
+    const p = project(node), selected = nodeIndex === selectedLayoutNodeIndex;
+    previewContext.fillStyle = node.kind === 'tee' ? '#f5e69a' : node.kind === 'green' ? '#f3fff0' : '#c6f477';
+    previewContext.strokeStyle = selected ? '#ffdf72' : '#063b2d'; previewContext.lineWidth = selected ? 5 : 3;
+    previewContext.beginPath(); previewContext.arc(p.x, p.y, selected ? 12 : 9, 0, Math.PI * 2); previewContext.fill(); previewContext.stroke();
+    previewContext.fillStyle = '#effbea'; previewContext.font = '700 14px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText(nodeIndex === 0 ? 'TEE' : nodeIndex === nodes.length - 1 ? 'GREEN' : String(nodeIndex), p.x, p.y - 16);
+  });
   drawLayoutProfile(generated);
 }
 
@@ -254,7 +316,7 @@ function drawLayoutProfile(hole) {
   const padding = { left: 46, right: 34, top: 25, bottom: 34 };
   const samples = Array.from({ length: 81 }, (_, index) => {
     const progress = index / 80;
-    const point = { x: hole.doglegX * Math.sin(progress * Math.PI / 2), y: hole.green.y * progress };
+    const point = routePointAt(hole.routeNodes ?? [{ x: 0, y: 0, z: 0, width: 30 }, { x: hole.green.x, y: hole.green.y, z: 0, width: 30 }], progress);
     return { progress, height: generatedFairwayHeight(hole, point) };
   });
   const low = Math.min(...samples.map(sample => sample.height));
@@ -287,30 +349,28 @@ function drawLayoutProfile(hole) {
   profileContext.fillText('ティー', xFor(0), height - 10); profileContext.fillText('グリーン', xFor(1), height - 10);
   profileContext.fillStyle = '#b8d8c1'; profileContext.textAlign = 'right'; profileContext.font = '600 13px system-ui';
   profileContext.fillText(`${maxHeight.toFixed(1)} m`, padding.left - 8, yFor(maxHeight) + 5); profileContext.fillText(`${minHeight.toFixed(1)} m`, padding.left - 8, yFor(minHeight) + 5);
+  const route = hole.routeNodes ?? [];
+  const total = routeLength(route) || 1;
+  let covered = 0;
+  route.forEach((node, index) => {
+    if (index) covered += Math.hypot(node.x - route[index - 1].x, node.y - route[index - 1].y);
+    const x = xFor(covered / total), y = yFor(generatedFairwayHeight(hole, node));
+    profileContext.fillStyle = index === selectedLayoutNodeIndex ? '#ffdf72' : '#eaffd7'; profileContext.strokeStyle = '#063b2d'; profileContext.lineWidth = 2;
+    profileContext.beginPath(); profileContext.arc(x, y, index === selectedLayoutNodeIndex ? 8 : 6, 0, Math.PI * 2); profileContext.fill(); profileContext.stroke();
+  });
   ui.layoutProfileSummary.textContent = `グリーンまで ${difference >= 0 ? '+' : ''}${difference.toFixed(1)} m　最高差 ${(high - low).toFixed(1)} m`;
 }
 
 function renderLayoutEditor() {
   const hole = currentLayoutHole();
   if (!hole) return;
-  const doglegStrength = hole.doglegStrength ?? 1;
-  const elevationStrength = hole.elevationStrength ?? 1;
-  const hill = hole.terrain?.hill ?? 0;
-  const valley = hole.terrain?.valley ?? 0;
-  ui.doglegStrengthValue.textContent = layoutStrengthText(doglegStrength);
-  ui.elevationStrengthValue.textContent = layoutStrengthText(elevationStrength);
-  ui.hillValue.textContent = layoutStrengthText(hill);
-  ui.valleyValue.textContent = layoutStrengthText(valley);
-  document.querySelectorAll('[data-layout-field]').forEach(button => {
-    const field = button.dataset.layoutField;
-    const value = hole[field] ?? (field === 'elevation' ? 'level' : 'none');
-    const selected = value === button.dataset.layoutValue;
-    button.classList.toggle('is-selected', selected);
-    button.setAttribute('aria-pressed', String(selected));
-  });
-  const shape = { none: 'ストレート', left: '左ドッグレッグ', right: '右ドッグレッグ' }[hole.dogleg ?? 'none'];
-  const grade = { downhill: '下り', level: 'フラット', uphill: '上り' }[hole.elevation ?? 'level'];
-  ui.layoutPreviewSummary.textContent = `HOLE ${String(Number(ui.layoutHole.value) + 1).padStart(2, '0')} ・ ${hole.lengthYd} yd / Par ${hole.par}　${shape}・${grade}`;
+  const nodes = editableRoute(hole);
+  selectedLayoutNodeIndex = Math.max(0, Math.min(nodes.length - 1, selectedLayoutNodeIndex));
+  selectedLayoutSegmentIndex = Math.max(0, Math.min(nodes.length - 2, selectedLayoutSegmentIndex));
+  const measuredYd = routeLength(nodes) / .9144, difference = measuredYd - hole.lengthYd;
+  ui.layoutNodeInfo.textContent = `${nodes.length} ノード ／ 選択: ${selectedLayoutNodeIndex === 0 ? 'ティー（固定）' : selectedLayoutNodeIndex === nodes.length - 1 ? 'グリーン' : `中間 ${selectedLayoutNodeIndex}`}`;
+  ui.deleteLayoutNode.disabled = selectedLayoutNodeIndex === 0 || selectedLayoutNodeIndex === nodes.length - 1;
+  ui.layoutPreviewSummary.textContent = `HOLE ${String(Number(ui.layoutHole.value) + 1).padStart(2, '0')} ・ Par ${hole.par}　目標 ${hole.lengthYd} yd ／ 現在 ${Math.round(measuredYd)} yd（${difference >= 0 ? '+' : ''}${Math.round(difference)} yd）`;
   drawLayoutPreview();
 }
 
@@ -323,7 +383,9 @@ function openLayoutEditor() {
     option.value = String(index); option.textContent = `HOLE ${String(index + 1).padStart(2, '0')} ・ Par ${hole.par} ・ ${hole.lengthYd} yd`;
     ui.layoutHole.append(option);
   });
+  layoutDraft.holes.forEach(editableRoute);
   ui.layoutHole.value = String(Math.min(state.holeIndex, layoutDraft.holes.length - 1));
+  selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0;
   renderLayoutEditor();
   ui.layoutEditorDialog.showModal();
 }
@@ -1123,6 +1185,17 @@ function startSelectedRound() {
 function fairwayHeight(point) {
   const terrain = currentHole().fairway;
   let height = terrain.slopeX * point.x + terrain.slopeY * point.y;
+  if (terrain.routeNodes?.length >= 2) {
+    let nearest = null;
+    for (let index = 1; index < terrain.routeNodes.length; index += 1) {
+      const start = terrain.routeNodes[index - 1], end = terrain.routeNodes[index];
+      const dx = end.x - start.x, dy = end.y - start.y, lengthSquared = dx * dx + dy * dy;
+      const ratio = lengthSquared ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared)) : 0;
+      const x = start.x + dx * ratio, y = start.y + dy * ratio, distanceSquared = (point.x - x) ** 2 + (point.y - y) ** 2;
+      if (!nearest || distanceSquared < nearest.distanceSquared) nearest = { distanceSquared, z: start.z + (end.z - start.z) * ratio };
+    }
+    if (nearest) height += nearest.z;
+  }
   for (const feature of terrain.features) {
     const dx = point.x - feature.x, dy = point.y - feature.y;
     height += feature.height * Math.exp(-(dx * dx + dy * dy) / (2 * feature.radius * feature.radius));
@@ -1239,8 +1312,9 @@ function loadHole(index, announce = true) {
   state.holeIndex = Math.max(0, Math.min(courseHoles.length - 1, index));
   const hole = currentHole();
   Object.assign(world.green, hole.green); Object.assign(world.pin, hole.pin);
-  world.h = Math.max(195, hole.green.y + 28);
-  world.w = Math.max(100, Math.abs(hole.green.x) * 2 + 100);
+  const route = hole.routeNodes ?? [hole.tee, hole.green];
+  world.h = Math.max(195, ...route.map(node => node.y + 28));
+  world.w = Math.max(100, ...route.map(node => Math.abs(node.x) * 2 + node.width + 70));
   hazards = hole.hazards ? cloneHazards(hole.hazards) : cloneHazards(bundledHazards);
   state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null; state.flightHeight = 0;
   state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.groundRolling = false; state.groundTrail = []; state.cupIn = false; state.cupSuspense = false; state.cupCelebrationStart = 0; state.puttMiss = false; state.puttMissStart = 0; state.animating = false;
@@ -1345,6 +1419,17 @@ function drawCourse() {
 function fairwayOutline() {
   const hole = currentHole();
   if (!hole.generated) return [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
+  if (hole.routeNodes?.length >= 2) {
+    const left = [], right = [];
+    hole.routeNodes.forEach((node, index, nodes) => {
+      const previous = nodes[Math.max(0, index - 1)], next = nodes[Math.min(nodes.length - 1, index + 1)];
+      const dx = next.x - previous.x, dy = next.y - previous.y, magnitude = Math.hypot(dx, dy) || 1;
+      const normal = { x: dy / magnitude, y: -dx / magnitude };
+      left.push({ x: node.x + normal.x * node.width / 2, y: node.y + normal.y * node.width / 2 });
+      right.push({ x: node.x - normal.x * node.width / 2, y: node.y - normal.y * node.width / 2 });
+    });
+    return [...left, ...right.reverse()];
+  }
   const left = [], right = [];
   for (let index = 0; index <= 9; index += 1) {
     const progress = index / 9;
@@ -2191,23 +2276,72 @@ ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTi
 ui.exportCourse.addEventListener('click', exportPack);
 ui.importCourse.addEventListener('click', () => ui.courseFile.click());
 ui.openLayoutEditor.addEventListener('click', openLayoutEditor);
-ui.layoutHole.addEventListener('change', renderLayoutEditor);
-document.querySelectorAll('[data-layout-field]').forEach(button => button.addEventListener('click', () => {
-  const hole = currentLayoutHole();
-  if (!hole) return;
-  hole[button.dataset.layoutField] = button.dataset.layoutValue;
+ui.layoutHole.addEventListener('change', () => { selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; renderLayoutEditor(); });
+function canvasPointerPosition(event, canvasElement) {
+  const rect = canvasElement.getBoundingClientRect();
+  return { x: (event.clientX - rect.left) * canvasElement.width / rect.width, y: (event.clientY - rect.top) * canvasElement.height / rect.height };
+}
+function nearestLayoutSegment(point, nodes, project) {
+  let best = { index: 0, distance: Infinity };
+  for (let index = 1; index < nodes.length; index += 1) {
+    const start = project(nodes[index - 1]), end = project(nodes[index]), dx = end.x - start.x, dy = end.y - start.y;
+    const ratio = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy || 1)));
+    const distance = Math.hypot(point.x - (start.x + dx * ratio), point.y - (start.y + dy * ratio));
+    if (distance < best.distance) best = { index: index - 1, distance };
+  }
+  return best;
+}
+ui.layoutPreview.addEventListener('pointerdown', event => {
+  const hole = currentLayoutHole(); if (!hole) return;
+  const nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), { project } = layoutCanvasProjection(nodes);
+  const hit = nodes.map((node, index) => ({ index, distance: Math.hypot(project(node).x - point.x, project(node).y - point.y) })).sort((a, b) => a.distance - b.distance)[0];
+  if (hit?.distance <= 18) {
+    selectedLayoutNodeIndex = hit.index;
+    selectedLayoutSegmentIndex = Math.max(0, Math.min(nodes.length - 2, hit.index === nodes.length - 1 ? hit.index - 1 : hit.index));
+    if (hit.index !== 0) { layoutDrag = { kind: 'xy', index: hit.index }; ui.layoutPreview.setPointerCapture(event.pointerId); }
+  } else {
+    const segment = nearestLayoutSegment(point, nodes, project); selectedLayoutSegmentIndex = segment.index;
+  }
   renderLayoutEditor();
-}));
-document.querySelectorAll('[data-layout-nudge]').forEach(button => button.addEventListener('click', () => {
-  const hole = currentLayoutHole();
-  if (!hole) return;
-  const field = button.dataset.layoutNudge;
-  const current = field === 'hill' || field === 'valley' ? (hole.terrain?.[field] ?? 0) : (hole[field] ?? 1);
-  const next = Math.max(0, Math.min(3, current + Number(button.dataset.delta)));
-  if (field === 'hill' || field === 'valley') hole.terrain = { ...(hole.terrain ?? {}), [field]: next };
-  else hole[field] = next;
+});
+ui.layoutPreview.addEventListener('pointermove', event => {
+  if (layoutDrag?.kind !== 'xy') return;
+  const hole = currentLayoutHole(), nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), { unproject } = layoutCanvasProjection(nodes);
+  const position = unproject(point), node = nodes[layoutDrag.index]; node.x = Math.round(position.x * 10) / 10; node.y = Math.round(position.y * 10) / 10;
   renderLayoutEditor();
-}));
+});
+function endLayoutDrag() { layoutDrag = null; }
+ui.layoutPreview.addEventListener('pointerup', endLayoutDrag); ui.layoutPreview.addEventListener('pointercancel', endLayoutDrag);
+ui.layoutProfile.addEventListener('pointerdown', event => {
+  const hole = currentLayoutHole(); if (!hole) return;
+  const nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutProfile), total = routeLength(nodes) || 1;
+  let covered = 0, hit = { index: 0, distance: Infinity };
+  nodes.forEach((node, index) => { if (index) covered += Math.hypot(node.x - nodes[index - 1].x, node.y - nodes[index - 1].y); const x = 46 + covered / total * (ui.layoutProfile.width - 80); const distance = Math.abs(point.x - x); if (distance < hit.distance) hit = { index, distance }; });
+  selectedLayoutNodeIndex = hit.index;
+  if (hit.distance < 22 && hit.index !== 0) { layoutDrag = { kind: 'z', index: hit.index, y: point.y }; ui.layoutProfile.setPointerCapture(event.pointerId); }
+  renderLayoutEditor();
+});
+ui.layoutProfile.addEventListener('pointermove', event => {
+  if (layoutDrag?.kind !== 'z') return;
+  const point = canvasPointerPosition(event, ui.layoutProfile), node = editableRoute(currentLayoutHole())[layoutDrag.index];
+  node.z = Math.max(-80, Math.min(80, Math.round((node.z + (layoutDrag.y - point.y) * .06) * 10) / 10)); layoutDrag.y = point.y;
+  renderLayoutEditor();
+});
+ui.layoutProfile.addEventListener('pointerup', endLayoutDrag); ui.layoutProfile.addEventListener('pointercancel', endLayoutDrag);
+ui.addLayoutNode.addEventListener('click', () => {
+  const nodes = editableRoute(currentLayoutHole()), index = selectedLayoutSegmentIndex, start = nodes[index], end = nodes[index + 1];
+  const node = { id: `n${Date.now().toString(36)}`, kind: 'fairway', x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2, width: (start.width + end.width) / 2 };
+  nodes.splice(index + 1, 0, node); selectedLayoutNodeIndex = index + 1; renderLayoutEditor();
+});
+ui.deleteLayoutNode.addEventListener('click', () => {
+  const nodes = editableRoute(currentLayoutHole()); if (selectedLayoutNodeIndex === 0 || selectedLayoutNodeIndex === nodes.length - 1) return;
+  nodes.splice(selectedLayoutNodeIndex, 1); selectedLayoutNodeIndex = Math.max(1, selectedLayoutNodeIndex - 1); selectedLayoutSegmentIndex = Math.max(0, selectedLayoutNodeIndex - 1); renderLayoutEditor();
+});
+ui.adoptLayoutLength.addEventListener('click', () => { const hole = currentLayoutHole(); hole.lengthYd = Math.round(routeLength(editableRoute(hole)) / .9144); renderLayoutEditor(); });
+ui.fitLayoutToTarget.addEventListener('click', () => {
+  const hole = currentLayoutHole(), nodes = editableRoute(hole), scale = hole.lengthYd * .9144 / Math.max(.1, routeLength(nodes)), tee = nodes[0];
+  nodes.slice(1).forEach(node => { node.x = tee.x + (node.x - tee.x) * scale; node.y = tee.y + (node.y - tee.y) * scale; }); renderLayoutEditor();
+});
 ui.saveLayoutJson.addEventListener('click', () => {
   if (!layoutDraft) return;
   try { validateCourseBrief(layoutDraft); downloadCourseBrief(layoutDraft); }
