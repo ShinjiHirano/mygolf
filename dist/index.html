@@ -56,7 +56,7 @@
             <label class="course-vertical-control" for="grip"><span>短く</span><output id="gripValue">標準</output><input id="grip" type="range" min="0" max="100" value="0" /></label>
           </div>
           <div class="course-aim-control">
-            <label for="aim">狙い <output id="aimValue">0°</output></label>
+            <label for="aim">微調整 <output id="aimValue">0°</output><button id="openAimMap" type="button">方位を決める</button></label>
             <div class="course-aim-adjust">
               <input id="aim" type="range" min="-28" max="28" step="0.5" value="0" />
               <span class="aim-nudge-buttons" aria-label="狙いの微調整">
@@ -216,7 +216,11 @@
           </div>
           <div class="layout-control-row">
             <span>距離</span>
-            <div class="choice-buttons"><button id="adoptLayoutLength" type="button">現在長を採用</button><button id="fitLayoutToTarget" type="button">目標距離へ合わせる</button></div>
+            <div class="choice-buttons"><button id="adoptLayoutLength" type="button">現在長を採用</button><button id="fitLayoutToTarget" type="button">編集前距離に合わせる</button></div>
+          </div>
+          <div class="layout-control-row">
+            <label for="layoutTotalLength">総延長を設定</label>
+            <div class="length-setter"><input id="layoutTotalLength" type="number" min="80" max="700" step="1" inputmode="numeric" aria-label="総延長（ヤード）" /><span>yd</span><button id="setLayoutTotalLength" type="button">適用</button></div>
           </div>
           <div class="layout-control-row">
             <label for="fairwayWidth">フェアウェイ幅 <output id="fairwayWidthValue"></output></label>
@@ -243,11 +247,21 @@
             <output id="placementHint">要素を選び、平面図をクリック</output>
           </div>
         </section>
-        <p class="layout-editor-warning">目標距離は諸元表の値です。編集で現在長が変わったら、現在長を採用するか、現在の形を保ったまま目標距離へ合わせるかを選べます。変更を反映すると、生成済みレイアウトを作り直します。</p>
+        <p class="layout-editor-warning">編集前Ydは、この編集を始めた時点の諸元値です。編集で現在長が変わったら、現在長を採用するか、編集前距離へ合わせるかを選べます。総延長を設定すると、新しい距離へレイアウト全体を合わせます。</p>
         <div class="dialog-actions layout-editor-actions">
           <button id="saveLayoutJson" class="minor-button" type="button">JSONを保存</button>
           <button id="applyLayoutChanges" class="apply-button" type="button">変更をコースへ反映</button>
         </div>
+      </form>
+    </dialog>
+
+    <dialog id="aimMapDialog" aria-labelledby="aimMapTitle">
+      <form method="dialog" class="aim-map-panel">
+        <div class="dialog-heading"><div><p class="eyebrow">SHOT DIRECTION</p><h2 id="aimMapTitle">方位を決める</h2></div><button class="close-button" value="cancel" aria-label="閉じる">×</button></div>
+        <p>平面図のボールから伸びる黄色い線をドラッグして、大きな方向を決めます。</p>
+        <canvas id="aimMap" class="course-aim-map" width="360" height="360" aria-label="平面図で狙いを設定"></canvas>
+        <p id="aimMapDirection" class="aim-map-direction"></p>
+        <div class="dialog-actions"><button class="apply-button" value="default">この方位に向く</button></div>
       </form>
     </dialog>
 
