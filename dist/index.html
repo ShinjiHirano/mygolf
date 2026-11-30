@@ -218,6 +218,30 @@
             <span>距離</span>
             <div class="choice-buttons"><button id="adoptLayoutLength" type="button">現在長を採用</button><button id="fitLayoutToTarget" type="button">目標距離へ合わせる</button></div>
           </div>
+          <div class="layout-control-row">
+            <label for="fairwayWidth">フェアウェイ幅 <output id="fairwayWidthValue"></output></label>
+            <input id="fairwayWidth" type="range" min="18" max="60" step="1" />
+          </div>
+          <div class="layout-control-row">
+            <label for="firstCutWidth">ファーストカット <output id="firstCutWidthValue"></output></label>
+            <input id="firstCutWidth" type="range" min="0" max="12" step="1" />
+          </div>
+          <div class="layout-control-row">
+            <span>グリーン楕円</span>
+            <div class="choice-buttons"><button id="greenWider" type="button">横を広げる</button><button id="greenDeeper" type="button">奥へ伸ばす</button></div>
+          </div>
+          <div class="layout-control-row">
+            <span>配置する要素</span>
+            <div class="choice-buttons"><button data-place-mode="water" type="button">池を置く</button><button data-place-mode="bunker" type="button">バンカーを置く</button><button data-place-mode="tree" type="button">特別な木</button><button data-place-mode="grove" type="button">林を置く</button></div>
+          </div>
+          <div class="layout-control-row">
+            <label for="treeHeight">木の高さ <output id="treeHeightValue"></output></label>
+            <input id="treeHeight" type="range" min="7" max="24" step="1" value="14" />
+          </div>
+          <div class="layout-control-row">
+            <span>配置の操作</span>
+            <output id="placementHint">要素を選び、平面図をクリック</output>
+          </div>
         </section>
         <p class="layout-editor-warning">目標距離は諸元表の値です。編集で現在長が変わったら、現在長を採用するか、現在の形を保ったまま目標距離へ合わせるかを選べます。変更を反映すると、生成済みレイアウトを作り直します。</p>
         <div class="dialog-actions layout-editor-actions">

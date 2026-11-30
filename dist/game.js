@@ -25,7 +25,7 @@ const ui = {
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
   scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'), savedCourses: document.querySelector('#savedCourses'), loadSavedCourse: document.querySelector('#loadSavedCourse'), deleteSavedCourse: document.querySelector('#deleteSavedCourse'), courseLibraryInfo: document.querySelector('#courseLibraryInfo'), resumeRound: document.querySelector('#resumeRound'), roundResumeInfo: document.querySelector('#roundResumeInfo'),
-  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), adoptLayoutLength: document.querySelector('#adoptLayoutLength'), fitLayoutToTarget: document.querySelector('#fitLayoutToTarget'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
+  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), adoptLayoutLength: document.querySelector('#adoptLayoutLength'), fitLayoutToTarget: document.querySelector('#fitLayoutToTarget'), fairwayWidth: document.querySelector('#fairwayWidth'), fairwayWidthValue: document.querySelector('#fairwayWidthValue'), firstCutWidth: document.querySelector('#firstCutWidth'), firstCutWidthValue: document.querySelector('#firstCutWidthValue'), greenWider: document.querySelector('#greenWider'), greenDeeper: document.querySelector('#greenDeeper'), treeHeight: document.querySelector('#treeHeight'), treeHeightValue: document.querySelector('#treeHeightValue'), placementHint: document.querySelector('#placementHint'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
 
@@ -57,6 +57,8 @@ let layoutDraft = null;
 let selectedLayoutNodeIndex = 1;
 let selectedLayoutSegmentIndex = 0;
 let layoutDrag = null;
+let layoutPlacementMode = null;
+let selectedLayoutObject = null;
 
 function cloneHazards(source) {
   return Object.fromEntries(Object.entries(source).map(([name, hazard]) => [name, hazard ? { ...hazard } : null]));
@@ -121,12 +123,9 @@ function routeLength(nodes) {
 
 function initialRouteNodes(hole) {
   const lengthM = hole.lengthYd * .9144;
-  const elevation = hole.elevation ?? 'level';
-  const strength = hole.elevationStrength ?? 1;
-  const endZ = elevation === 'uphill' ? strength * 4 : elevation === 'downhill' ? -strength * 4 : 0;
   return [
     { id: 'tee', kind: 'tee', x: 0, y: 0, z: 0, width: 30 },
-    { id: 'green', kind: 'green', x: 0, y: lengthM, z: endZ, width: 30 },
+    { id: 'green', kind: 'green', x: 0, y: lengthM, z: 0, width: 30 },
   ];
 }
 
@@ -148,34 +147,40 @@ function routePointAt(nodes, progress) {
   return nodes[nodes.length - 1];
 }
 
+function routeFrameAt(nodes, progress, lateral = 0) {
+  const here = routePointAt(nodes, progress), before = routePointAt(nodes, Math.max(0, progress - .002)), after = routePointAt(nodes, Math.min(1, progress + .002));
+  const dx = after.x - before.x, dy = after.y - before.y, length = Math.hypot(dx, dy) || 1;
+  return { x: here.x + dy / length * lateral, y: here.y - dx / length * lateral, z: here.z, rotation: Math.atan2(dy, dx) };
+}
+
+function routeAnchorForPoint(nodes, point) {
+  const total = routeLength(nodes) || 1;
+  let covered = 0, best = { distance: Infinity, progress: 0, lateral: 0 };
+  for (let index = 1; index < nodes.length; index += 1) {
+    const start = nodes[index - 1], end = nodes[index], dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy) || 1;
+    const ratio = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (length * length)));
+    const x = start.x + dx * ratio, y = start.y + dy * ratio, lateral = (point.x - x) * dy / length - (point.y - y) * dx / length;
+    const distance = Math.hypot(point.x - x, point.y - y);
+    if (distance < best.distance) best = { distance, progress: (covered + length * ratio) / total, lateral };
+    covered += length;
+  }
+  return { progress: best.progress, lateral: best.lateral };
+}
+
 function buildHoleFromBrief(briefHole, random, style) {
   const routeNodes = routeNodesFor(briefHole).map(node => ({ ...node }));
   const lengthM = routeLength(routeNodes);
   const teeNode = routeNodes[0], greenNode = routeNodes[routeNodes.length - 1];
-  const dogleg = briefHole.dogleg ?? (random() < .34 ? (random() < .5 ? 'left' : 'right') : 'none');
-  const doglegStrength = briefHole.doglegStrength ?? 1;
-  const generatedDoglegX = dogleg === 'none' || doglegStrength === 0 ? 0 : (dogleg === 'left' ? -1 : 1) * Math.min(48, (10 + lengthM * (.025 + random() * .018)) * doglegStrength);
-  const doglegX = briefHole.layout ? greenNode.x : generatedDoglegX;
-  const greenY = briefHole.layout ? greenNode.y : Math.sqrt(Math.max(1, lengthM * lengthM - doglegX * doglegX));
-  const greenX = doglegX;
-  if (!briefHole.layout) Object.assign(routeNodes[routeNodes.length - 1], { x: greenX, y: greenY });
-  const elevation = briefHole.elevation ?? ['level', 'uphill', 'downhill'][Math.floor(random() * 3)];
-  const elevationStrength = briefHole.elevationStrength ?? 1;
-  const elevationSign = elevation === 'uphill' ? 1 : elevation === 'downhill' ? -1 : 0;
-  const greenCharacter = briefHole.greenCharacter ?? ['subtle', 'two-tier', 'bold'][Math.floor(random() * 3)];
-  const undulation = { flat: 0, subtle: 1, 'two-tier': 2, bold: 3 }[greenCharacter];
-  const hazardInput = briefHole.hazards ?? (random() < .72 ? [random() < .5 ? 'bunker-left' : 'bunker-right'] : []);
+  const layout = briefHole.layout;
+  const doglegX = greenNode.x;
+  const greenY = greenNode.y;
+  const greenX = greenNode.x;
+  const hazardInput = briefHole.hazards ?? [];
   const hasWater = hazardInput.some(hazard => hazard.startsWith('water-'));
   const hasBunker = hazardInput.some(hazard => hazard.startsWith('bunker-')) || !hasWater;
   const waterSide = hazardInput.find(hazard => hazard.startsWith('water-'))?.endsWith('left') ? -1 : 1;
   const bunkerSide = hazardInput.find(hazard => hazard.startsWith('bunker-'))?.endsWith('right') ? 1 : -1;
-  const featureY = lengthM * (.34 + random() * .34);
-  const featureRadius = Math.max(18, Math.min(42, lengthM * .105));
-  const terrainFactor = { hills: 1.25, parkland: .82, coastal: .55 }[style];
-  const slopeY = (elevationSign * elevationStrength * (.010 + random() * .012) + (random() - .5) * .008) * terrainFactor;
-  const hill = briefHole.terrain?.hill ?? 0;
-  const valley = briefHole.terrain?.valley ?? 0;
-  const treeDensity = briefHole.treeDensity ?? (lengthM > 330 ? 'medium' : 'low');
+  const treeDensity = layout ? 'none' : (briefHole.treeDensity ?? 'none');
   const treeCount = { none: 0, low: 2, medium: 5, high: 8 }[treeDensity];
   const trees = Array.from({ length: treeCount }, (_, index) => {
     const progress = .16 + (index + random()) / Math.max(1, treeCount) * .70;
@@ -187,26 +192,35 @@ function buildHoleFromBrief(briefHole, random, style) {
       canopyRadius: 4.7 + random() * 1.4, canopyBase: 2.8 + random() * .6, canopyTop: 11.5 + random() * 3,
     };
   });
-  const greenRadius = 13 + random() * 4;
+  const greenShape = layout?.green ?? { radiusX: 16, radiusY: 11 };
+  const greenRadius = Math.max(greenShape.radiusX, greenShape.radiusY);
+  const objects = layout?.objects;
+  const anchoredHazard = (object, fallback) => object ? (() => { const point = routeFrameAt(routeNodes, object.anchor.progress, object.anchor.lateral); return { x: point.x, y: point.y, rx: object.rx, ry: object.ry, rotation: point.rotation }; })() : fallback;
+  const placedTrees = (objects?.trees ?? []).map(tree => {
+    const point = routeFrameAt(routeNodes, tree.anchor.progress, tree.anchor.lateral);
+    return { x: point.x, y: point.y, trunkRadius: 1.1, trunkHeight: tree.height * .22, canopyRadius: tree.canopyRadius, canopyBase: tree.height * .28, canopyTop: tree.height };
+  });
+  const groveTrees = (objects?.groves ?? []).flatMap(grove => Array.from({ length: 9 }, (_, index) => {
+    const angle = index * 2.4, radius = 4 + (index % 3) * 4;
+    const forward = Math.sin(angle) * radius, lateral = Math.cos(angle) * radius;
+    const point = routeFrameAt(routeNodes, grove.anchor.progress + forward / Math.max(1, lengthM), grove.anchor.lateral + lateral);
+    return { x: point.x, y: point.y, trunkRadius: 1, trunkHeight: 2.5, canopyRadius: 4.6 + (index % 2), canopyBase: 3, canopyTop: grove.height };
+  }));
   return {
     par: briefHole.par, lengthYd: briefHole.lengthYd, measuredLengthYd: lengthM / .9144, generated: true, doglegX,
-    tee: { x: teeNode.x, y: teeNode.y }, green: { x: greenX, y: greenY, r: greenRadius }, routeNodes,
+    tee: { x: teeNode.x, y: teeNode.y }, green: { x: greenX, y: greenY, r: greenRadius, radiusX: greenShape.radiusX, radiusY: greenShape.radiusY }, routeNodes,
     // lengthYd と初期の「残り」表示を一致させるため、生成時のピンはグリーン中心に置く。
     pin: { x: greenX, y: greenY },
-    terrain: { slopeX: Math.round((random() - .5) * 6), slopeY: elevationSign * elevationStrength * 2 + Math.round((random() - .5) * 2), speed: 1 + Math.floor(random() * 3), undulation, grainX: Math.round((random() - .5) * 8), grainY: Math.round((random() - .5) * 8) },
+    // 諸元JSONを読み込んだ直後は完全フラット。高低差はレイアウト編集のノードZでだけ与える。
+    terrain: { slopeX: 0, slopeY: 0, speed: 2, undulation: 0, grainX: 0, grainY: 0 },
     fairway: {
-      slopeX: (random() - .5) * .035 * terrainFactor, slopeY, routeNodes,
-      features: [
-        ...(hill ? [{ x: doglegX * .28 - 10 + random() * 20, y: featureY * .82, radius: featureRadius * (.6 + hill * .14), height: hill * 2.4 * terrainFactor }] : []),
-        ...(valley ? [{ x: doglegX * .65 - 10 + random() * 20, y: Math.min(greenY - 18, featureY * 1.24), radius: featureRadius * (.6 + valley * .14), height: -valley * 2.25 * terrainFactor }] : []),
-        ...(!hill && !valley ? [{ x: doglegX * .45 + (random() - .5) * 20, y: featureY, radius: featureRadius, height: (elevationSign * elevationStrength * 2.6 + (random() - .5) * 4.4) * terrainFactor }] : []),
-      ],
+      slopeX: 0, slopeY: 0, routeNodes, features: [],
     },
     hazards: {
-      water: hasWater ? { x: doglegX * .52 + waterSide * (22 + random() * 10), y: greenY * (.42 + random() * .2), rx: 10 + random() * 7, ry: 12 + random() * 9, rotation: (random() - .5) * .8 } : null,
-      bunker: hasBunker ? { x: greenX + bunkerSide * (greenRadius + 7 + random() * 7), y: greenY - (8 + random() * 17), rx: 8 + random() * 6, ry: 4 + random() * 4, rotation: (random() - .5) * .8 } : null,
+      water: anchoredHazard(objects?.water, hasWater ? { x: doglegX * .52 + waterSide * 28, y: greenY * .5, rx: 14, ry: 16, rotation: 0 } : null),
+      bunker: anchoredHazard(objects?.bunker, hasBunker ? { x: greenX + bunkerSide * (greenRadius + 10), y: greenY - 16, rx: 11, ry: 6, rotation: 0 } : null),
     },
-    trees, note: generatorNote(briefHole),
+    trees: layout ? [...placedTrees, ...groveTrees] : trees, note: generatorNote(briefHole),
   };
 }
 
@@ -227,6 +241,9 @@ function currentLayoutHole() {
 
 function editableRoute(hole) {
   if (!hole.layout) hole.layout = { nodes: initialRouteNodes(hole) };
+  hole.layout.nodes.forEach(node => { if (node.firstCut === undefined) node.firstCut = 5; });
+  hole.layout.green ??= { radiusX: 16, radiusY: 11 };
+  hole.layout.objects ??= { water: null, bunker: null, trees: [], groves: [] };
   return hole.layout.nodes;
 }
 
@@ -267,10 +284,18 @@ function drawLayoutPreview() {
   const nodes = editableRoute(briefHole);
   const { project, scale } = layoutCanvasProjection(nodes);
   const tee = project(generated.tee), green = project(generated.green);
-  previewContext.beginPath(); nodes.forEach((node, nodeIndex) => { const point = project(node); nodeIndex ? previewContext.lineTo(point.x, point.y) : previewContext.moveTo(point.x, point.y); });
-  previewContext.lineWidth = 38 * scale; previewContext.lineCap = 'round'; previewContext.lineJoin = 'round'; previewContext.strokeStyle = '#3f8b50'; previewContext.stroke();
-  previewContext.beginPath(); nodes.forEach((node, nodeIndex) => { const point = project(node); nodeIndex ? previewContext.lineTo(point.x, point.y) : previewContext.moveTo(point.x, point.y); });
-  previewContext.lineWidth = 28 * scale; previewContext.strokeStyle = '#70bf68'; previewContext.stroke();
+  const drawRibbon = (extra, color) => {
+    const left = [], right = [];
+    nodes.forEach((node, nodeIndex) => {
+      const previous = nodes[Math.max(0, nodeIndex - 1)], next = nodes[Math.min(nodes.length - 1, nodeIndex + 1)];
+      const dx = next.x - previous.x, dy = next.y - previous.y, length = Math.hypot(dx, dy) || 1, half = node.width / 2 + extra(node);
+      left.push(project({ x: node.x + dy / length * half, y: node.y - dx / length * half }));
+      right.push(project({ x: node.x - dy / length * half, y: node.y + dx / length * half }));
+    });
+    previewContext.beginPath(); [...left, ...right.reverse()].forEach((point, pointIndex) => pointIndex ? previewContext.lineTo(point.x, point.y) : previewContext.moveTo(point.x, point.y)); previewContext.closePath(); previewContext.fillStyle = color; previewContext.fill();
+  };
+  drawRibbon(node => node.firstCut ?? 0, '#4d9d58');
+  drawRibbon(() => 0, '#70bf68');
   generated.fairway.features.forEach(feature => {
     const p = project(feature);
     const radius = Math.max(18, feature.radius * scale);
@@ -287,7 +312,11 @@ function drawLayoutPreview() {
     const p = project(generated.hazards.bunker); previewContext.fillStyle = '#e6ca7c'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, generated.hazards.bunker.rx * scale, generated.hazards.bunker.ry * scale, 0, 0, Math.PI * 2); previewContext.fill();
   }
   generated.trees.forEach(tree => { const p = project(tree); previewContext.fillStyle = '#17472e'; previewContext.beginPath(); previewContext.arc(p.x, p.y, 7, 0, Math.PI * 2); previewContext.fill(); });
-  previewContext.fillStyle = '#d8f7b0'; previewContext.beginPath(); previewContext.ellipse(green.x, green.y, generated.green.r * scale * 1.25, generated.green.r * scale * .82, 0, 0, Math.PI * 2); previewContext.fill();
+  previewContext.fillStyle = '#d8f7b0'; previewContext.beginPath(); previewContext.ellipse(green.x, green.y, generated.green.radiusX * scale, generated.green.radiusY * scale, 0, 0, Math.PI * 2); previewContext.fill();
+  if (selectedLayoutObject) {
+    const object = selectedLayoutObjectData(briefHole);
+    if (object) { const p = project(routeFrameAt(nodes, object.anchor.progress, object.anchor.lateral)); previewContext.strokeStyle = '#ffdf72'; previewContext.lineWidth = 4; previewContext.beginPath(); previewContext.arc(p.x, p.y, 17, 0, Math.PI * 2); previewContext.stroke(); }
+  }
   previewContext.fillStyle = '#ecf8e2'; previewContext.fillRect(tee.x - 10, tee.y - 4, 20, 8);
   previewContext.strokeStyle = '#fff'; previewContext.lineWidth = 3; previewContext.beginPath(); previewContext.moveTo(green.x, green.y); previewContext.lineTo(green.x, green.y - 22); previewContext.stroke();
   nodes.forEach((node, nodeIndex) => {
@@ -370,6 +399,12 @@ function renderLayoutEditor() {
   const measuredYd = routeLength(nodes) / .9144, difference = measuredYd - hole.lengthYd;
   ui.layoutNodeInfo.textContent = `${nodes.length} ノード ／ 選択: ${selectedLayoutNodeIndex === 0 ? 'ティー（固定）' : selectedLayoutNodeIndex === nodes.length - 1 ? 'グリーン' : `中間 ${selectedLayoutNodeIndex}`}`;
   ui.deleteLayoutNode.disabled = selectedLayoutNodeIndex === 0 || selectedLayoutNodeIndex === nodes.length - 1;
+  const selectedNode = nodes[selectedLayoutNodeIndex];
+  ui.fairwayWidth.value = String(selectedNode.width); ui.firstCutWidth.value = String(selectedNode.firstCut ?? 5);
+  ui.fairwayWidthValue.textContent = `${selectedNode.width} m`; ui.firstCutWidthValue.textContent = `${selectedNode.firstCut ?? 5} m`;
+  ui.treeHeightValue.textContent = `${ui.treeHeight.value} m`;
+  const objectName = selectedLayoutObject && { water: '池', bunker: 'バンカー', tree: '特別な木', grove: '林' }[selectedLayoutObject.kind];
+  ui.placementHint.textContent = layoutPlacementMode ? `${{ water: '池', bunker: 'バンカー', tree: '特別な木', grove: '林' }[layoutPlacementMode]}を置く場所を平面図でクリック` : objectName ? `選択中: ${objectName}（平面図でドラッグして移動）` : '要素を選び、平面図をクリック';
   ui.layoutPreviewSummary.textContent = `HOLE ${String(Number(ui.layoutHole.value) + 1).padStart(2, '0')} ・ Par ${hole.par}　目標 ${hole.lengthYd} yd ／ 現在 ${Math.round(measuredYd)} yd（${difference >= 0 ? '+' : ''}${Math.round(difference)} yd）`;
   drawLayoutPreview();
 }
@@ -385,7 +420,7 @@ function openLayoutEditor() {
   });
   layoutDraft.holes.forEach(editableRoute);
   ui.layoutHole.value = String(Math.min(state.holeIndex, layoutDraft.holes.length - 1));
-  selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0;
+  selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; selectedLayoutObject = null;
   renderLayoutEditor();
   ui.layoutEditorDialog.showModal();
 }
@@ -799,7 +834,7 @@ async function initializeCourseLibrary() {
 
 function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function yards(meters) { return Math.max(0, Math.round(meters * 1.094)); }
-function onGreen(p = state.ball) { return dist(p, world.green) < world.green.r; }
+function onGreen(p = state.ball) { const rx = world.green.radiusX ?? world.green.r, ry = world.green.radiusY ?? world.green.r; return ((p.x - world.green.x) / rx) ** 2 + ((p.y - world.green.y) / ry) ** 2 < 1; }
 function showScreen(name) {
   ui.playScreen.hidden = name !== 'play';
   ui.settingsScreen.hidden = name !== 'settings';
@@ -1416,7 +1451,7 @@ function drawCourse() {
   drawFairwayPlayerView();
 }
 
-function fairwayOutline() {
+function fairwayOutline(extraWidth = 0) {
   const hole = currentHole();
   if (!hole.generated) return [{x:-12,y:0},{x:-18,y:35},{x:-9,y:73},{x:-14,y:115},{x:-7,y:145},{x:-12,y:170},{x:12,y:170},{x:9,y:145},{x:16,y:115},{x:9,y:73},{x:18,y:35},{x:12,y:0}];
   if (hole.routeNodes?.length >= 2) {
@@ -1425,8 +1460,9 @@ function fairwayOutline() {
       const previous = nodes[Math.max(0, index - 1)], next = nodes[Math.min(nodes.length - 1, index + 1)];
       const dx = next.x - previous.x, dy = next.y - previous.y, magnitude = Math.hypot(dx, dy) || 1;
       const normal = { x: dy / magnitude, y: -dx / magnitude };
-      left.push({ x: node.x + normal.x * node.width / 2, y: node.y + normal.y * node.width / 2 });
-      right.push({ x: node.x - normal.x * node.width / 2, y: node.y - normal.y * node.width / 2 });
+      const width = node.width / 2 + extraWidth + (extraWidth ? (node.firstCut ?? 0) : 0);
+      left.push({ x: node.x + normal.x * width, y: node.y + normal.y * width });
+      right.push({ x: node.x - normal.x * width, y: node.y - normal.y * width });
     });
     return [...left, ...right.reverse()];
   }
@@ -1568,6 +1604,8 @@ function drawFairwayPlayerView() {
   const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#277da9'); sky.addColorStop(1, '#a7d9e3'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
   const ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#4d8d59'); ground.addColorStop(1, '#245a3d'); ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
   // フェアウェイの輪郭も高さマップで投影する。格子はこの面の上に重ねて地形を読ませる。
+  const firstCut = fairwayOutline(1);
+  ctx.beginPath(); firstCut.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#4d9d58'; ctx.fill();
   const fairway = fairwayOutline();
   ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#63bb6b'; ctx.fill();
   // 距離感を作る地面の格子。低い目線ではより強く収束する。
@@ -1595,7 +1633,7 @@ function drawFairwayPlayerView() {
   if (hazards.water) drawGroundEllipse(hazards.water, view, '#2d83b3', '#a6e0ef');
   if (hazards.bunker) drawGroundEllipse(hazards.bunker, view, '#d9c682', '#f0df9d');
   // グリーンも onGreen() と同じ半径を地面に投影する。
-  drawGroundEllipse({ x: world.green.x, y: world.green.y, rx: world.green.r, ry: world.green.r, rotation: 0 }, view, '#a6da72', '#edffd0');
+  drawGroundEllipse({ x: world.green.x, y: world.green.y, rx: world.green.radiusX ?? world.green.r, ry: world.green.radiusY ?? world.green.r, rotation: 0 }, view, '#a6da72', '#edffd0');
   const pin = courseLevelProject(world.pin, view); const flagHeight = Math.max(18, 1100 / (pin.depth + 18));
   ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = Math.max(2, 5 / (pin.depth / 14 + 1)); ctx.beginPath(); ctx.moveTo(pin.x, pin.y); ctx.lineTo(pin.x, pin.y - flagHeight); ctx.stroke();
   ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x, pin.y - flagHeight); ctx.lineTo(pin.x + flagHeight * .62, pin.y - flagHeight * .82); ctx.lineTo(pin.x, pin.y - flagHeight * .64); ctx.closePath(); ctx.fill();
@@ -2276,7 +2314,7 @@ ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTi
 ui.exportCourse.addEventListener('click', exportPack);
 ui.importCourse.addEventListener('click', () => ui.courseFile.click());
 ui.openLayoutEditor.addEventListener('click', openLayoutEditor);
-ui.layoutHole.addEventListener('change', () => { selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; renderLayoutEditor(); });
+ui.layoutHole.addEventListener('change', () => { selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; selectedLayoutObject = null; renderLayoutEditor(); });
 function canvasPointerPosition(event, canvasElement) {
   const rect = canvasElement.getBoundingClientRect();
   return { x: (event.clientX - rect.left) * canvasElement.width / rect.width, y: (event.clientY - rect.top) * canvasElement.height / rect.height };
@@ -2291,9 +2329,38 @@ function nearestLayoutSegment(point, nodes, project) {
   }
   return best;
 }
+function layoutObjectHit(hole, nodes, project, point) {
+  const objects = hole.layout.objects, candidates = [];
+  ['water', 'bunker'].forEach(kind => { if (objects[kind]) candidates.push({ kind, object: objects[kind], index: null, radius: 28 }); });
+  objects.trees.forEach((object, index) => candidates.push({ kind: 'tree', object, index, radius: 16 }));
+  objects.groves.forEach((object, index) => candidates.push({ kind: 'grove', object, index, radius: 34 }));
+  return candidates.map(candidate => {
+    const frame = routeFrameAt(nodes, candidate.object.anchor.progress, candidate.object.anchor.lateral), screen = project(frame);
+    return { ...candidate, distance: Math.hypot(screen.x - point.x, screen.y - point.y) };
+  }).filter(candidate => candidate.distance <= candidate.radius).sort((a, b) => a.distance - b.distance)[0] ?? null;
+}
+function selectedLayoutObjectData(hole) {
+  if (!selectedLayoutObject) return null;
+  const objects = hole.layout.objects;
+  return selectedLayoutObject.index === null ? objects[selectedLayoutObject.kind] : objects[`${selectedLayoutObject.kind}s`]?.[selectedLayoutObject.index];
+}
 ui.layoutPreview.addEventListener('pointerdown', event => {
   const hole = currentLayoutHole(); if (!hole) return;
   const nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), { project } = layoutCanvasProjection(nodes);
+  if (layoutPlacementMode) {
+    const position = layoutCanvasProjection(nodes).unproject(point), anchor = routeAnchorForPoint(nodes, position), objects = hole.layout.objects;
+    if (layoutPlacementMode === 'water') objects.water = { anchor, rx: 15, ry: 18 };
+    if (layoutPlacementMode === 'bunker') objects.bunker = { anchor, rx: 11, ry: 6 };
+    if (layoutPlacementMode === 'tree') objects.trees.push({ id: `tree-${Date.now()}`, anchor, height: Number(ui.treeHeight.value), canopyRadius: 5.5 });
+    if (layoutPlacementMode === 'grove') objects.groves.push({ id: `grove-${Date.now()}`, anchor, height: Number(ui.treeHeight.value) });
+    layoutPlacementMode = null; renderLayoutEditor(); return;
+  }
+  const objectHit = layoutObjectHit(hole, nodes, project, point);
+  if (objectHit) {
+    selectedLayoutObject = { kind: objectHit.kind, index: objectHit.index };
+    layoutDrag = { kind: 'object', object: selectedLayoutObject }; ui.layoutPreview.setPointerCapture(event.pointerId);
+    renderLayoutEditor(); return;
+  }
   const hit = nodes.map((node, index) => ({ index, distance: Math.hypot(project(node).x - point.x, project(node).y - point.y) })).sort((a, b) => a.distance - b.distance)[0];
   if (hit?.distance <= 18) {
     selectedLayoutNodeIndex = hit.index;
@@ -2305,6 +2372,11 @@ ui.layoutPreview.addEventListener('pointerdown', event => {
   renderLayoutEditor();
 });
 ui.layoutPreview.addEventListener('pointermove', event => {
+  if (layoutDrag?.kind === 'object') {
+    const hole = currentLayoutHole(), nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), position = layoutCanvasProjection(nodes).unproject(point);
+    const object = selectedLayoutObjectData(hole); if (object) object.anchor = routeAnchorForPoint(nodes, position);
+    renderLayoutEditor(); return;
+  }
   if (layoutDrag?.kind !== 'xy') return;
   const hole = currentLayoutHole(), nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), { unproject } = layoutCanvasProjection(nodes);
   const position = unproject(point), node = nodes[layoutDrag.index]; node.x = Math.round(position.x * 10) / 10; node.y = Math.round(position.y * 10) / 10;
@@ -2342,6 +2414,12 @@ ui.fitLayoutToTarget.addEventListener('click', () => {
   const hole = currentLayoutHole(), nodes = editableRoute(hole), scale = hole.lengthYd * .9144 / Math.max(.1, routeLength(nodes)), tee = nodes[0];
   nodes.slice(1).forEach(node => { node.x = tee.x + (node.x - tee.x) * scale; node.y = tee.y + (node.y - tee.y) * scale; }); renderLayoutEditor();
 });
+ui.fairwayWidth.addEventListener('input', () => { const node = editableRoute(currentLayoutHole())[selectedLayoutNodeIndex]; node.width = Number(ui.fairwayWidth.value); renderLayoutEditor(); });
+ui.firstCutWidth.addEventListener('input', () => { const node = editableRoute(currentLayoutHole())[selectedLayoutNodeIndex]; node.firstCut = Number(ui.firstCutWidth.value); renderLayoutEditor(); });
+ui.greenWider.addEventListener('click', () => { const green = currentLayoutHole().layout.green; green.radiusX = Math.min(28, green.radiusX + 2); renderLayoutEditor(); });
+ui.greenDeeper.addEventListener('click', () => { const green = currentLayoutHole().layout.green; green.radiusY = Math.min(24, green.radiusY + 2); renderLayoutEditor(); });
+ui.treeHeight.addEventListener('input', renderLayoutEditor);
+document.querySelectorAll('[data-place-mode]').forEach(button => button.addEventListener('click', () => { layoutPlacementMode = button.dataset.placeMode; renderLayoutEditor(); }));
 ui.saveLayoutJson.addEventListener('click', () => {
   if (!layoutDraft) return;
   try { validateCourseBrief(layoutDraft); downloadCourseBrief(layoutDraft); }
