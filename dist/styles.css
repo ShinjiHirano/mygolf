@@ -77,6 +77,11 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .play-screen { border-top: 0; border-radius: 0 0 1rem 1rem; overflow: hidden; }
 .play-decision { background: #07382d; }
 .play-decision .next-hole { width: calc(100% - 1.4rem); margin: .45rem .7rem .65rem; }
+.shot-review { display: grid; gap: .55rem; margin-top: .75rem; }
+.shot-review label { font-size: .78rem; font-weight: 800; color: #dff6ca; }
+.shot-review select { border: 1px solid #85bb79; border-radius: .45rem; background: #0a513f; color: #f3ffe9; padding: .4rem; }
+.shot-review canvas { width: 100%; aspect-ratio: 5 / 3; border: 1px solid #78af6d; border-radius: .55rem; background: #073d30; }
+.shot-review p { margin: 0; color: #cce8bf; font-size: .76rem; line-height: 1.45; }
 .settings-screen { display: grid; gap: .85rem; margin-top: 0; padding: .9rem; border-radius: 0 0 1rem 1rem; }
 .screen-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .screen-heading h2 { font-size: 1.35rem; }

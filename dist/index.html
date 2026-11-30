@@ -78,6 +78,7 @@
       <section id="playScreen" class="mobile-screen play-screen" aria-label="プレイ画面">
         <p class="caddie-row" role="status"><span class="caddie-label">キャディ</span><span id="message">フェアウェイ中央を狙ってみよう。</span></p>
         <div class="play-decision" aria-label="ショットの実行">
+          <button id="nextPoint" class="minor-button next-hole" type="button" hidden>次に行く</button>
           <button id="nextHole" class="minor-button next-hole" type="button" hidden>次のホールへ</button>
         </div>
       </section>
@@ -140,6 +141,7 @@
         <div class="scorecard-tabs" role="tablist" aria-label="スコア表示">
           <button id="showCurrentScore" class="minor-button" type="button" role="tab" aria-selected="true">このラウンド</button>
           <button id="showScoreHistory" class="minor-button" type="button" role="tab" aria-selected="false">過去のスコア</button>
+          <button id="showShotReview" class="minor-button" type="button" role="tab" aria-selected="false">ショット振り返り</button>
         </div>
         <div class="score-table-wrap">
           <table class="score-table">
@@ -150,6 +152,12 @@
         <div id="scoreHistoryPanel" class="score-history" hidden>
           <p id="scoreHistoryInfo"></p>
           <div class="score-table-wrap"><table class="score-table"><thead><tr><th>日付</th><th>コース</th><th>SCORE</th><th>±PAR</th></tr></thead><tbody id="scoreHistoryBody"></tbody></table></div>
+        </div>
+        <div id="shotReviewPanel" class="shot-review" hidden>
+          <label for="reviewHole">振り返るホール</label>
+          <select id="reviewHole" aria-label="振り返るホール"></select>
+          <canvas id="shotReviewMap" width="800" height="480" aria-label="ショット停止位置の固定平面図"></canvas>
+          <p id="shotReviewInfo"></p>
         </div>
         <div class="dialog-actions"><button class="apply-button" value="default">コースへ戻る</button></div>
       </form>

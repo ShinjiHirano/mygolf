@@ -18,14 +18,14 @@ function resizeCourseCanvas() {
 const ui = {
   aim: document.querySelector('#aim'), aimLeft: document.querySelector('#aimLeft'), aimRight: document.querySelector('#aimRight'), aimMap: aimMapCanvas, openAimMap: document.querySelector('#openAimMap'), aimMapDialog: document.querySelector('#aimMapDialog'), aimMapDirection: document.querySelector('#aimMapDirection'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'), treeClearance: document.querySelector('#treeClearance'), treeClearanceLabel: document.querySelector('#treeClearanceLabel'), trajectory: document.querySelector('#trajectory'), trajectoryPanel: document.querySelector('#trajectoryPanel'), trajectorySummary: document.querySelector('#trajectorySummary'),
-  hit: document.querySelector('#hit'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), roundMode: document.querySelector('#roundMode'), practiceHole: document.querySelector('#practiceHole'), practiceHoleLabel: document.querySelector('#practiceHoleLabel'), practiceWindControls: document.querySelector('#practiceWindControls'), practiceWindDirection: document.querySelector('#practiceWindDirection'), practiceWindStrength: document.querySelector('#practiceWindStrength'), startRound: document.querySelector('#startRound'), roundInfo: document.querySelector('#roundInfo'),
+  hit: document.querySelector('#hit'), nextPoint: document.querySelector('#nextPoint'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), roundMode: document.querySelector('#roundMode'), practiceHole: document.querySelector('#practiceHole'), practiceHoleLabel: document.querySelector('#practiceHoleLabel'), practiceWindControls: document.querySelector('#practiceWindControls'), practiceWindDirection: document.querySelector('#practiceWindDirection'), practiceWindStrength: document.querySelector('#practiceWindStrength'), startRound: document.querySelector('#startRound'), roundInfo: document.querySelector('#roundInfo'),
   playScreen: document.querySelector('#playScreen'), settingsScreen: document.querySelector('#settingsScreen'), openSettings: document.querySelector('#openSettings'), closeSettings: document.querySelector('#closeSettings'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
   studio: document.querySelector('#studio'), dialog: document.querySelector('#studioDialog'), slopeX: document.querySelector('#slopeX'), slopeY: document.querySelector('#slopeY'), greenSpeed: document.querySelector('#greenSpeed'), undulation: document.querySelector('#undulation'), grainX: document.querySelector('#grainX'), grainY: document.querySelector('#grainY'),
   slopeXValue: document.querySelector('#slopeXValue'), slopeYValue: document.querySelector('#slopeYValue'), greenSpeedValue: document.querySelector('#greenSpeedValue'), undulationValue: document.querySelector('#undulationValue'), grainXValue: document.querySelector('#grainXValue'), grainYValue: document.querySelector('#grainYValue'), restoreTerrain: document.querySelector('#restoreTerrain'),
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
-  scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'),
+  scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), showShotReview: document.querySelector('#showShotReview'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'), shotReviewPanel: document.querySelector('#shotReviewPanel'), reviewHole: document.querySelector('#reviewHole'), shotReviewMap: document.querySelector('#shotReviewMap'), shotReviewInfo: document.querySelector('#shotReviewInfo'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'), savedCourses: document.querySelector('#savedCourses'), loadSavedCourse: document.querySelector('#loadSavedCourse'), deleteSavedCourse: document.querySelector('#deleteSavedCourse'), courseLibraryInfo: document.querySelector('#courseLibraryInfo'), resumeRound: document.querySelector('#resumeRound'), roundResumeInfo: document.querySelector('#roundResumeInfo'),
   openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), adoptLayoutLength: document.querySelector('#adoptLayoutLength'), fitLayoutToTarget: document.querySelector('#fitLayoutToTarget'), layoutTotalLength: document.querySelector('#layoutTotalLength'), setLayoutTotalLength: document.querySelector('#setLayoutTotalLength'), fairwayWidth: document.querySelector('#fairwayWidth'), fairwayWidthValue: document.querySelector('#fairwayWidthValue'), firstCutWidth: document.querySelector('#firstCutWidth'), firstCutWidthValue: document.querySelector('#firstCutWidthValue'), greenWider: document.querySelector('#greenWider'), greenDeeper: document.querySelector('#greenDeeper'), treeHeight: document.querySelector('#treeHeight'), treeHeightValue: document.querySelector('#treeHeightValue'), placementHint: document.querySelector('#placementHint'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
@@ -168,6 +168,44 @@ function routeAnchorForPoint(nodes, point) {
     covered += length;
   }
   return { progress: best.progress, lateral: best.lateral };
+}
+
+// ノード間を「幅を持つカプセル（線分＋両端の丸）」として扱う。
+// 直角の折れ目も各区間の和集合になるため、表示とライ判定の基準にできる。
+function routeBandRadius(node, includeFirstCut = false) {
+  return node.width / 2 + (includeFirstCut ? (node.firstCut ?? 0) : 0);
+}
+
+function routeSurfaceAt(nodes, point) {
+  let inFirstCut = false;
+  for (let index = 1; index < nodes.length; index += 1) {
+    const start = nodes[index - 1], end = nodes[index];
+    const dx = end.x - start.x, dy = end.y - start.y, lengthSq = dx * dx + dy * dy || 1;
+    const ratio = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSq));
+    const closestX = start.x + dx * ratio, closestY = start.y + dy * ratio;
+    const distance = Math.hypot(point.x - closestX, point.y - closestY);
+    const fairwayRadius = routeBandRadius({ width: start.width + (end.width - start.width) * ratio });
+    const firstCut = (start.firstCut ?? 0) + ((end.firstCut ?? 0) - (start.firstCut ?? 0)) * ratio;
+    if (distance <= fairwayRadius) return 'フェアウェイ';
+    if (distance <= fairwayRadius + firstCut) inFirstCut = true;
+  }
+  return inFirstCut ? 'ファーストカット' : 'ラフ';
+}
+
+// 画面の左右ではなく、ホールを進む向きから見た左右を返す。
+// 視点を回しても「左ラフ／右ラフ」の説明が変わらないための基準。
+function routeSideForPoint(nodes, point) {
+  let best = null;
+  for (let index = 1; index < nodes.length; index += 1) {
+    const start = nodes[index - 1], end = nodes[index], dx = end.x - start.x, dy = end.y - start.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const ratio = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (length * length)));
+    const x = start.x + dx * ratio, y = start.y + dy * ratio;
+    const lateral = (point.x - x) * dy / length - (point.y - y) * dx / length;
+    const distance = Math.hypot(point.x - x, point.y - y);
+    if (!best || distance < best.distance) best = { distance, lateral };
+  }
+  return best ? (best.lateral >= 0 ? '右' : '左') : null;
 }
 
 function buildHoleFromBrief(briefHole, random, style) {
@@ -466,7 +504,14 @@ const state = {
   coarseAim: 0,
   // 飛球中だけ、打つ前の位置をカメラの基準に保つ。
   cameraAnchor: null,
+  // 着弾結果を確認する間は、打った時点の視点を保つ。
+  awaitingNextPoint: false,
+  // ショット開始時の視線。飛球中にピン方向へカメラが戻らないために保持する。
+  flightView: null,
   flightHeight: 0,
+  // 検証用: 予測線とは別に、実際に計算した球の地上投影を次打まで残す。
+  actualShotTrail: [],
+  lastShot: null,
   puttRolling: false,
   puttTrail: [],
   approachRolling: false,
@@ -482,6 +527,8 @@ const state = {
   roundMode: 'official',
   practiceHoleIndex: 1,
   holeScores: Array(bundledHoles.length).fill(null),
+  shotHistory: Array.from({ length: bundledHoles.length }, () => []),
+  currentShotRecord: null,
   activeCourseId: 'bundled',
   activeCourseSource: null,
   activeRoundId: null,
@@ -490,6 +537,8 @@ const state = {
 
 function resetScorecard() {
   state.holeScores = Array(courseHoles.length).fill(null);
+  state.shotHistory = Array.from({ length: courseHoles.length }, () => []);
+  state.currentShotRecord = null;
   renderScorecard();
 }
 
@@ -499,6 +548,29 @@ function recordHoleScore() {
   renderScorecard();
   queueActiveRoundSave();
   archiveCompletedRound().catch(error => { ui.roundResumeInfo.textContent = `スコアを確定できませんでした: ${error.message}`; });
+}
+
+function beginShotRecord(plan) {
+  state.currentShotRecord = {
+    holeIndex: state.holeIndex,
+    number: state.strokes + 1,
+    club: plan.club,
+    lieBefore: lieFor(),
+    start: { ...state.ball },
+    landing: { ...plan.landing },
+    stop: null,
+  };
+}
+
+function finishShotRecord(stop) {
+  const record = state.currentShotRecord;
+  if (!record || record.holeIndex !== state.holeIndex) return;
+  record.stop = { ...stop };
+  record.lieAfter = lieFor(stop);
+  if (!Array.isArray(state.shotHistory[state.holeIndex])) state.shotHistory[state.holeIndex] = [];
+  state.shotHistory[state.holeIndex].push(record);
+  state.currentShotRecord = null;
+  queueActiveRoundSave();
 }
 
 function parText(value) {
@@ -614,6 +686,8 @@ function roundSnapshot() {
     practiceHoleIndex: state.practiceHoleIndex,
     holeIndex: state.holeIndex,
     holeScores: cloneCourseData(state.holeScores),
+    shotHistory: cloneCourseData(state.shotHistory),
+    currentShotRecord: cloneCourseData(state.currentShotRecord),
     pars: courseHoles.map(hole => hole.par),
     strokes: state.strokes,
     ball: cloneCourseData(state.ball),
@@ -684,6 +758,8 @@ async function resumeSavedRound() {
   updateRoundModeControls();
   ui.practiceHole.value = String(state.practiceHoleIndex);
   state.holeScores = Array.isArray(round.holeScores) ? cloneCourseData(round.holeScores) : Array(courseHoles.length).fill(null);
+  state.shotHistory = Array.isArray(round.shotHistory) ? cloneCourseData(round.shotHistory) : Array.from({ length: courseHoles.length }, () => []);
+  state.currentShotRecord = round.currentShotRecord ? cloneCourseData(round.currentShotRecord) : null;
   loadHole(round.holeIndex, false);
   state.strokes = round.strokes;
   state.ball = cloneCourseData(round.ball);
@@ -715,11 +791,80 @@ async function renderScoreHistory() {
   });
 }
 
+function populateReviewHoleOptions() {
+  const selected = Number(ui.reviewHole.value);
+  ui.reviewHole.replaceChildren();
+  courseHoles.forEach((hole, index) => {
+    const option = document.createElement('option');
+    option.value = String(index); option.textContent = `HOLE ${String(index + 1).padStart(2, '0')} ・ Par ${hole.par}`;
+    ui.reviewHole.append(option);
+  });
+  ui.reviewHole.value = String(Number.isInteger(selected) && selected < courseHoles.length ? selected : state.holeIndex);
+}
+
+function drawShotReview() {
+  const holeIndex = Number(ui.reviewHole.value);
+  const hole = courseHoles[holeIndex];
+  const shots = state.shotHistory[holeIndex] ?? [];
+  const review = ui.shotReviewMap, reviewCtx = review.getContext('2d');
+  const nodes = hole.routeNodes ?? [hole.tee, hole.green];
+  const points = [...nodes, hole.tee, hole.green, ...shots.flatMap(shot => [shot.start, shot.landing, shot.stop].filter(Boolean))];
+  const pad = 34;
+  const minX = Math.min(...points.map(point => point.x)) - 32, maxX = Math.max(...points.map(point => point.x)) + 32;
+  const minY = Math.min(...points.map(point => point.y)) - 20, maxY = Math.max(...points.map(point => point.y)) + 20;
+  const scale = Math.min((review.width - pad * 2) / Math.max(1, maxX - minX), (review.height - pad * 2) / Math.max(1, maxY - minY));
+  const point = value => ({ x: pad + (value.x - minX) * scale, y: review.height - pad - (value.y - minY) * scale });
+  reviewCtx.clearRect(0, 0, review.width, review.height);
+  reviewCtx.fillStyle = '#073d30'; reviewCtx.fillRect(0, 0, review.width, review.height);
+  reviewCtx.strokeStyle = '#9ad58b24'; reviewCtx.lineWidth = 1;
+  for (let x = pad; x < review.width - pad; x += 40) { reviewCtx.beginPath(); reviewCtx.moveTo(x, pad); reviewCtx.lineTo(x, review.height - pad); reviewCtx.stroke(); }
+  for (let y = pad; y < review.height - pad; y += 40) { reviewCtx.beginPath(); reviewCtx.moveTo(pad, y); reviewCtx.lineTo(review.width - pad, y); reviewCtx.stroke(); }
+  const drawRibbon = (includeFirstCut, color) => {
+    reviewCtx.fillStyle = color;
+    for (let index = 1; index < nodes.length; index += 1) {
+      const start = nodes[index - 1], end = nodes[index], dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy) || 1;
+      const normal = { x: dy / length, y: -dx / length }, startRadius = routeBandRadius(start, includeFirstCut), endRadius = routeBandRadius(end, includeFirstCut);
+      const corners = [{ x: start.x + normal.x * startRadius, y: start.y + normal.y * startRadius }, { x: end.x + normal.x * endRadius, y: end.y + normal.y * endRadius }, { x: end.x - normal.x * endRadius, y: end.y - normal.y * endRadius }, { x: start.x - normal.x * startRadius, y: start.y - normal.y * startRadius }];
+      reviewCtx.beginPath(); corners.forEach((corner, cornerIndex) => { const p = point(corner); cornerIndex ? reviewCtx.lineTo(p.x, p.y) : reviewCtx.moveTo(p.x, p.y); }); reviewCtx.closePath(); reviewCtx.fill();
+    }
+    nodes.forEach(node => { const p = point(node), radius = routeBandRadius(node, includeFirstCut) * scale; reviewCtx.beginPath(); reviewCtx.arc(p.x, p.y, radius, 0, Math.PI * 2); reviewCtx.fill(); });
+  };
+  drawRibbon(true, '#4d9d58'); drawRibbon(false, '#70bf68');
+  const green = point(hole.green), greenX = (hole.green.radiusX ?? hole.green.r) * scale, greenY = (hole.green.radiusY ?? hole.green.r) * scale;
+  reviewCtx.fillStyle = '#d8f7b0'; reviewCtx.beginPath(); reviewCtx.ellipse(green.x, green.y, greenX, greenY, 0, 0, Math.PI * 2); reviewCtx.fill();
+  const tee = point(hole.tee); reviewCtx.fillStyle = '#fff1c6'; reviewCtx.beginPath(); reviewCtx.arc(tee.x, tee.y, 8, 0, Math.PI * 2); reviewCtx.fill();
+  shots.forEach(shot => {
+    if (!shot.stop) return;
+    const start = point(shot.start), landing = point(shot.landing), stop = point(shot.stop);
+    reviewCtx.setLineDash([7, 6]); reviewCtx.strokeStyle = '#fff08a'; reviewCtx.lineWidth = 3; reviewCtx.beginPath(); reviewCtx.moveTo(start.x, start.y); reviewCtx.lineTo(landing.x, landing.y); reviewCtx.stroke();
+    reviewCtx.setLineDash([]); reviewCtx.strokeStyle = '#5fe4f3'; reviewCtx.lineWidth = 4; reviewCtx.beginPath(); reviewCtx.moveTo(landing.x, landing.y); reviewCtx.lineTo(stop.x, stop.y); reviewCtx.stroke();
+    reviewCtx.fillStyle = '#ffad4d'; reviewCtx.beginPath(); reviewCtx.arc(landing.x, landing.y, 6, 0, Math.PI * 2); reviewCtx.fill();
+    reviewCtx.fillStyle = '#fffdf5'; reviewCtx.beginPath(); reviewCtx.arc(stop.x, stop.y, 8, 0, Math.PI * 2); reviewCtx.fill(); reviewCtx.strokeStyle = '#163a29'; reviewCtx.lineWidth = 2; reviewCtx.stroke();
+    reviewCtx.fillStyle = '#f5ffcf'; reviewCtx.font = '800 18px ui-rounded, sans-serif'; reviewCtx.fillText(String(shot.number), stop.x + 10, stop.y - 9);
+  });
+  reviewCtx.fillStyle = '#d9f3cf'; reviewCtx.font = '700 16px ui-rounded, sans-serif'; reviewCtx.fillText('TEE', tee.x - 16, tee.y + 25); reviewCtx.fillText('GREEN', green.x - 24, green.y - greenY - 10);
+  ui.shotReviewInfo.textContent = shots.length
+    ? `黄色の点線＝キャリー、青線＝ラン、白丸＝最終停止位置。${shots.length}打の実座標を固定平面図に表示しています。`
+    : 'このホールはまだショット記録がありません。';
+}
+
+function showShotReview() {
+  ui.scoreTableBody.parentElement.parentElement.hidden = true;
+  ui.scoreHistoryPanel.hidden = true;
+  ui.shotReviewPanel.hidden = false;
+  ui.showCurrentScore.setAttribute('aria-selected', 'false');
+  ui.showScoreHistory.setAttribute('aria-selected', 'false');
+  ui.showShotReview.setAttribute('aria-selected', 'true');
+  populateReviewHoleOptions(); drawShotReview();
+}
+
 function showScoreHistory(showHistory) {
   ui.scoreTableBody.parentElement.parentElement.hidden = showHistory;
   ui.scoreHistoryPanel.hidden = !showHistory;
+  ui.shotReviewPanel.hidden = true;
   ui.showCurrentScore.setAttribute('aria-selected', String(!showHistory));
   ui.showScoreHistory.setAttribute('aria-selected', String(showHistory));
+  ui.showShotReview.setAttribute('aria-selected', 'false');
   if (showHistory) renderScoreHistory().catch(error => { ui.scoreHistoryInfo.textContent = `履歴を読み込めませんでした: ${error.message}`; });
 }
 
@@ -894,11 +1039,24 @@ function courseForwardTarget(origin) {
 function wrapAim(value) { return ((value + 180) % 360 + 360) % 360 - 180; }
 function totalAim() { return wrapAim(state.coarseAim + Number(ui.aim.value)); }
 
+// 次打の初期姿勢は、現在地からピンへ真っすぐ向ける。
+// ドッグレッグを刻むなどの戦略的な向き変更は、この後ユーザーが決める。
+function aimAtPin() {
+  const base = cameraView(false);
+  const dx = world.pin.x - state.ball.x, dy = world.pin.y - state.ball.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const forward = { x: dx / length, y: dy / length };
+  const angle = Math.atan2(forward.x * base.right.x + forward.y * base.right.y, forward.x * base.forward.x + forward.y * base.forward.y) * 180 / Math.PI;
+  state.coarseAim = wrapAim(angle);
+  ui.aim.value = '0';
+}
+
 // 狙い（Yaw）を先に水平座標へ適用し、その後に目線高さの投影を行う。
 // includeAim=false はショット計算用の、主経路そのままの基準方向。
 function cameraView(includeAim = true) {
   // 停止中は必ずボールを視点の原点にする。飛球中だけカメラアンカーで追う。
-  const trackingFlight = state.animating && state.cameraAnchor;
+  const trackingFlight = (state.animating || state.awaitingNextPoint) && state.cameraAnchor;
+  const heldFlightView = trackingFlight ? state.flightView : null;
   const origin = trackingFlight ? state.cameraAnchor : state.ball;
   const target = trackingFlight ? world.pin : courseForwardTarget(origin);
   const dx = target.x - origin.x;
@@ -908,9 +1066,12 @@ function cameraView(includeAim = true) {
   // カップイン直後は方向がゼロになるため、コースの前方を仮の視線にする。
   const baseForward = rawRemaining < .01 ? { x: 0, y: 1 } : { x: dx / remaining, y: dy / remaining };
   const baseRight = { x: baseForward.y, y: -baseForward.x };
-  const cameraAngle = trackingFlight || !includeAim ? 0 : totalAim() * Math.PI / 180;
-  const forward = { x: baseForward.x * Math.cos(cameraAngle) + baseRight.x * Math.sin(cameraAngle), y: baseForward.y * Math.cos(cameraAngle) + baseRight.y * Math.sin(cameraAngle) };
-  const right = { x: forward.y, y: -forward.x };
+  // 大きな方位だけが背景／カメラを回す。微調整はショットのターゲット線にだけ反映する。
+  const cameraAngle = trackingFlight || !includeAim ? 0 : state.coarseAim * Math.PI / 180;
+  const aimedForward = { x: baseForward.x * Math.cos(cameraAngle) + baseRight.x * Math.sin(cameraAngle), y: baseForward.y * Math.cos(cameraAngle) + baseRight.y * Math.sin(cameraAngle) };
+  // 飛球表示ではピンを追って向きを変えず、打つ直前にユーザーが決めた景色を保つ。
+  const forward = heldFlightView ? heldFlightView.forward : aimedForward;
+  const right = heldFlightView ? heldFlightView.right : { x: forward.y, y: -forward.x };
   // 画面上の支点はボールだが、仮想カメラはその少し後方に置く。狙いを回すと
   // このカメラ位置がボールを中心に移動するため、低い目線でも自然な見回しになる。
   const eyeBack = 4 + Math.max(0, Math.min(2, state.viewHeight)) * 2.5;
@@ -918,7 +1079,8 @@ function cameraView(includeAim = true) {
   // 視線は次の区間へ向けても、ズーム量はピンまでの距離を基準にする。
   // そうしないと、55m先を向く長いホールで急に寄りすぎてしまう。
   const scaleDistance = trackingFlight ? remaining : Math.max(remaining, Math.min(160, dist(origin, world.pin)));
-  const scale = scaleDistance > 125 ? 2.8 : scaleDistance > 55 ? 2.8 + (125 - scaleDistance) * .029 : 4.83 + (55 - scaleDistance) * .072;
+  const computedScale = scaleDistance > 125 ? 2.8 : scaleDistance > 55 ? 2.8 + (125 - scaleDistance) * .029 : 4.83 + (55 - scaleDistance) * .072;
+  const scale = heldFlightView ? heldFlightView.scale : computedScale;
   return { forward, right, scale, origin, eye };
 }
 function project(point, view = cameraView()) {
@@ -931,15 +1093,55 @@ function project(point, view = cameraView()) {
 }
 function map(x, y) { return project({ x, y }); }
 
+// 描画に使うフェアウェイ多角形と同じ輪郭で、ライも判定する。
+// 経路を曲げたホールでは旧来の直線的な world.w / world.h 判定では一致しない。
+function pointInPolygon(point, polygon) {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const current = polygon[index], before = polygon[previous];
+    const crosses = (current.y > point.y) !== (before.y > point.y)
+      && point.x < (before.x - current.x) * (point.y - current.y) / (before.y - current.y) + current.x;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
 function lieFor(p = state.ball) {
   if (onGreen(p)) return 'グリーン';
   if (inHazard(p, hazards.bunker)) return 'バンカー';
   if (inHazard(p, hazards.water)) return '池';
-  if (Math.abs(p.x) > Math.max(45, world.w / 2) || p.y < -12 || p.y > world.h + 12) return 'ラフ';
-  return dist(p, currentHole().tee) < 18 ? 'ティー' : 'フェアウェイ';
+  if (dist(p, currentHole().tee) < 18) return 'ティー';
+  const nodes = currentHole().routeNodes;
+  if (nodes?.length >= 2) return routeSurfaceAt(nodes, p);
+  if (pointInPolygon(p, fairwayOutline())) return 'フェアウェイ';
+  if (pointInPolygon(p, fairwayOutline(1))) return 'ファーストカット';
+  return 'ラフ';
+}
+
+function lieStatusLabel(point = state.ball) {
+  const lie = lieFor(point);
+  if (lie !== 'ラフ' && lie !== 'ファーストカット') return lie;
+  const nodes = currentHole().routeNodes;
+  const side = nodes?.length >= 2 ? routeSideForPoint(nodes, point) : null;
+  return side ? `${side}${lie}` : lie;
+}
+
+function caddieLieComment(stage, point = state.ball) {
+  const lie = lieFor(point);
+  const detail = {
+    'ティー': 'ティーです。',
+    'フェアウェイ': 'フェアウェイです。',
+    'ファーストカット': `${lieStatusLabel(point)}です。フェアウェイより少し芝が絡みます。`,
+    'ラフ': `${lieStatusLabel(point)}です。芝の抵抗を見ましょう。`,
+    'バンカー': 'バンカーです。まず脱出を優先しましょう。',
+    '池': '池です。救済地点を確認しましょう。',
+    'グリーン': 'グリーンです。ラインを読みましょう。',
+  }[lie];
+  return `${stage}：${detail}`;
 }
 
 function lieMultiplier(lie, club) {
+  if (lie === 'ファーストカット') return .9;
   if (lie === 'ラフ') return .78;
   if (lie === 'バンカー') return .48;
   if (lie === 'グリーン' && club !== 'putter') return .5;
@@ -963,7 +1165,7 @@ function landingRollDistance(club, range, lie) {
   if (club === 'putter') return 0;
   const loft = clubLofts[club] ?? 45;
   const lowLoft = Math.max(0, Math.min(1, (60 - loft) / 50));
-  const surfaceFactor = { 'ティー': .82, 'フェアウェイ': .95, 'ラフ': .38, 'バンカー': .12, 'グリーン': .5 }[lie] ?? .8;
+  const surfaceFactor = { 'ティー': .82, 'フェアウェイ': .95, 'ファーストカット': .72, 'ラフ': .38, 'バンカー': .12, 'グリーン': .5 }[lie] ?? .8;
   const ratio = .01 + .12 * lowLoft * lowLoft;
   return Math.max(.25, Math.min(28, range * ratio * surfaceFactor));
 }
@@ -985,7 +1187,7 @@ function wedgeBackspin(club, power, gripFactor, lie) {
   const impactQuality = compactImpactQuality(power);
   const impactSpeed = state.headSpeed * (.72 + power * .35) * gripFactor * impactQuality;
   const crispStrike = Math.max(0, Math.min(1, (impactSpeed - 28) / 7));
-  const contact = lie === 'フェアウェイ' || lie === 'ティー' ? 1 : lie === 'ラフ' ? .28 : lie === 'バンカー' ? .16 : .5;
+  const contact = lie === 'フェアウェイ' || lie === 'ティー' ? 1 : lie === 'ファーストカット' ? .7 : lie === 'ラフ' ? .28 : lie === 'バンカー' ? .16 : .5;
   return wedgeFactor * Math.pow(crispStrike, 1.2) * impactQuality * contact;
 }
 
@@ -1123,6 +1325,7 @@ function segmentDistance(start, end, point) {
 
 function finishTapInIfEligible() {
   if (!onGreen() || state.cupIn || dist(state.ball, world.pin) >= TAP_IN_DISTANCE) return false;
+  const start = { ...state.ball };
   state.ball = { ...world.pin };
   state.cupIn = true;
   state.cameraAnchor = null;
@@ -1134,6 +1337,8 @@ function finishTapInIfEligible() {
   state.approachTrail = [];
   state.groundTrail = [];
   state.strokes += 1;
+  if (!Array.isArray(state.shotHistory[state.holeIndex])) state.shotHistory[state.holeIndex] = [];
+  state.shotHistory[state.holeIndex].push({ holeIndex: state.holeIndex, number: state.strokes, club: 'putter', lieBefore: 'グリーン', start, landing: { ...world.pin }, stop: { ...world.pin }, lieAfter: 'グリーン', tapIn: true });
   recordHoleScore();
   setMessage('OK。残り 0yd をタップイン（+1打）しました。');
   updateUI(); drawCourse();
@@ -1397,13 +1602,13 @@ function loadHole(index, announce = true) {
   world.h = Math.max(195, ...route.map(node => node.y + 28));
   world.w = Math.max(100, ...route.map(node => Math.abs(node.x) * 2 + node.width + 70));
   hazards = hole.hazards ? cloneHazards(hole.hazards) : cloneHazards(bundledHazards);
-  state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null; state.flightHeight = 0;
-  state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.groundRolling = false; state.groundTrail = []; state.cupIn = false; state.cupSuspense = false; state.cupCelebrationStart = 0; state.puttMiss = false; state.puttMissStart = 0; state.animating = false;
+  state.ball = { ...hole.tee }; state.strokes = 0; state.cameraAnchor = null; state.awaitingNextPoint = false; state.flightView = null; state.flightHeight = 0;
+  state.puttRolling = false; state.puttTrail = []; state.approachRolling = false; state.approachTrail = []; state.groundRolling = false; state.groundTrail = []; state.actualShotTrail = []; state.lastShot = null; state.cupIn = false; state.cupSuspense = false; state.cupCelebrationStart = 0; state.puttMiss = false; state.puttMissStart = 0; state.animating = false;
   state.slopeX = hole.terrain.slopeX; state.slopeY = hole.terrain.slopeY; state.greenSpeed = hole.terrain.speed;
   state.undulation = hole.terrain.undulation; state.grain = { x: hole.terrain.grainX, y: hole.terrain.grainY };
   ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
   ui.undulation.value = state.undulation; ui.grainX.value = state.grain.x; ui.grainY.value = state.grain.y;
-  ui.club.value = hole.par === 3 ? 'iron6' : 'driver'; ui.power.value = 80; ui.grip.value = 0; ui.aim.value = 0; state.coarseAim = 0;
+  ui.club.value = hole.par === 3 ? 'iron6' : 'driver'; ui.power.value = 80; ui.grip.value = 0; ui.aim.value = 0; state.coarseAim = 0; aimAtPin();
   if (announce) setMessage(`HOLE ${String(state.holeIndex + 1).padStart(2, '0')}・Par ${hole.par}。ティーショットです。${hole.note ? ` ${hole.note}` : ''}`);
   updateUI(); drawCourse();
 }
@@ -1428,17 +1633,18 @@ function advanceHole() {
 function updateUI() {
   const remaining = dist(state.ball, world.pin);
   ui.distance.textContent = `${yards(remaining)} yd`;
-  ui.lie.textContent = lieFor();
+  ui.lie.textContent = lieStatusLabel();
   ui.wind.textContent = windText();
   ui.strokes.textContent = state.strokes;
   ui.holeNumber.textContent = `HOLE ${String(state.holeIndex + 1).padStart(2, '0')} / ${String(courseHoles.length).padStart(2, '0')}`;
   ui.holePar.textContent = `Par ${currentHole().par}`;
+  ui.nextPoint.hidden = !state.awaitingNextPoint;
   ui.nextHole.hidden = !state.cupIn;
   ui.nextHole.textContent = state.roundMode === 'practice' ? '同じホールをもう一度' : state.holeIndex >= courseHoles.length - 1 ? `${courseHoles.length}ホールを最初から` : '次のホールへ';
   ui.roundInfo.textContent = state.roundMode === 'practice'
     ? `練習ラウンド：HOLE ${String(state.practiceHoleIndex + 1).padStart(2, '0')} ／ 設定した風で反復`
     : `公式ラウンド：${courseHoles.length}ホールを順番にプレイ ／ 各ホールでランダム風`;
-  ui.hit.disabled = state.animating || state.cupIn;
+  ui.hit.disabled = state.animating || state.cupIn || state.awaitingNextPoint;
   ui.shotShape.disabled = ui.club.value === 'putter';
   ui.aimValue.textContent = `方向 ${totalAim() > 0 ? '+' : ''}${totalAim().toFixed(0)}° ／ 微調整 ${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}° · ブレ±${accuracyWindow().toFixed(1)}°`;
   ui.powerValue.textContent = `${ui.power.value}%`;
@@ -1527,6 +1733,52 @@ function fairwayOutline(extraWidth = 0) {
   return [...left, ...right.reverse()];
 }
 
+// 描画も routeSurfaceAt() と同じ「区間カプセルの和集合」にする。
+// 一本の多角形へ無理につなぐと、直角の折れ目で見た目の内外が反転し得る。
+function drawRouteRibbon(view, includeFirstCut, fill) {
+  const nodes = currentHole().routeNodes;
+  if (!nodes?.length || nodes.length < 2) return false;
+  ctx.fillStyle = fill;
+  for (let index = 1; index < nodes.length; index += 1) {
+    const start = nodes[index - 1], end = nodes[index];
+    const dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy) || 1;
+    const normal = { x: dy / length, y: -dx / length };
+    const startRadius = routeBandRadius(start, includeFirstCut), endRadius = routeBandRadius(end, includeFirstCut);
+    const corners = [
+      { x: start.x + normal.x * startRadius, y: start.y + normal.y * startRadius },
+      { x: end.x + normal.x * endRadius, y: end.y + normal.y * endRadius },
+      { x: end.x - normal.x * endRadius, y: end.y - normal.y * endRadius },
+      { x: start.x - normal.x * startRadius, y: start.y - normal.y * startRadius },
+    ];
+    ctx.beginPath();
+    corners.forEach((point, cornerIndex) => { const q = courseLevelProject(point, view); cornerIndex ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
+    ctx.closePath(); ctx.fill();
+  }
+  nodes.forEach(node => drawGroundEllipse({ x: node.x, y: node.y, rx: routeBandRadius(node, includeFirstCut), ry: routeBandRadius(node, includeFirstCut), rotation: 0 }, view, fill));
+  return true;
+}
+
+function drawRouteRibbonOnMap(map, point, scale, includeFirstCut, fill) {
+  const nodes = currentHole().routeNodes;
+  if (!nodes?.length || nodes.length < 2) return false;
+  map.fillStyle = fill;
+  for (let index = 1; index < nodes.length; index += 1) {
+    const start = nodes[index - 1], end = nodes[index];
+    const dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy) || 1;
+    const normal = { x: dy / length, y: -dx / length };
+    const startRadius = routeBandRadius(start, includeFirstCut), endRadius = routeBandRadius(end, includeFirstCut);
+    const corners = [
+      { x: start.x + normal.x * startRadius, y: start.y + normal.y * startRadius },
+      { x: end.x + normal.x * endRadius, y: end.y + normal.y * endRadius },
+      { x: end.x - normal.x * endRadius, y: end.y - normal.y * endRadius },
+      { x: start.x - normal.x * startRadius, y: start.y - normal.y * startRadius },
+    ];
+    map.beginPath(); corners.forEach((value, cornerIndex) => { const p = point(value); cornerIndex ? map.lineTo(p.x, p.y) : map.moveTo(p.x, p.y); }); map.closePath(); map.fill();
+  }
+  nodes.forEach(node => { const p = point(node), radius = routeBandRadius(node, includeFirstCut) * scale; map.beginPath(); map.arc(p.x, p.y, radius, 0, Math.PI * 2); map.fill(); });
+  return true;
+}
+
 function drawAimMap() {
   if (onGreen() || !ui.aimMapDialog.open) return;
   const map = aimMapContext, W = aimMapCanvas.width, H = aimMapCanvas.height, ball = state.ball;
@@ -1541,8 +1793,12 @@ function drawAimMap() {
   map.clearRect(0, 0, W, H); map.fillStyle = '#073d30ee'; map.fillRect(0, 0, W, H);
   map.strokeStyle = '#9ad58b33'; map.lineWidth = 1;
   for (let step = -2; step <= 2; step += 1) { const offset = step * radius / 2; map.beginPath(); map.moveTo(center.x + offset * scale, 0); map.lineTo(center.x + offset * scale, H); map.stroke(); map.beginPath(); map.moveTo(0, center.y + offset * scale); map.lineTo(W, center.y + offset * scale); map.stroke(); }
-  const firstCut = fairwayOutline(1), fairway = fairwayOutline();
-  [[firstCut, '#4d9d58'], [fairway, '#70bf68']].forEach(([outline, color]) => { map.beginPath(); outline.forEach((value, index) => { const p = point(value); index ? map.lineTo(p.x, p.y) : map.moveTo(p.x, p.y); }); map.closePath(); map.fillStyle = color; map.fill(); });
+  if (!drawRouteRibbonOnMap(map, point, scale, true, '#4d9d58')) {
+    const firstCut = fairwayOutline(1); map.beginPath(); firstCut.forEach((value, index) => { const p = point(value); index ? map.lineTo(p.x, p.y) : map.moveTo(p.x, p.y); }); map.closePath(); map.fillStyle = '#4d9d58'; map.fill();
+  }
+  if (!drawRouteRibbonOnMap(map, point, scale, false, '#70bf68')) {
+    const fairway = fairwayOutline(); map.beginPath(); fairway.forEach((value, index) => { const p = point(value); index ? map.lineTo(p.x, p.y) : map.moveTo(p.x, p.y); }); map.closePath(); map.fillStyle = '#70bf68'; map.fill();
+  }
   if (hazards.water) { const p = point(hazards.water); map.fillStyle = '#2c92bd'; map.beginPath(); map.ellipse(p.x, p.y, hazards.water.rx * scale, hazards.water.ry * scale, 0, 0, Math.PI * 2); map.fill(); }
   if (hazards.bunker) { const p = point(hazards.bunker); map.fillStyle = '#e6ca7c'; map.beginPath(); map.ellipse(p.x, p.y, hazards.bunker.rx * scale, hazards.bunker.ry * scale, 0, 0, Math.PI * 2); map.fill(); }
   activeTrees().forEach(tree => { const p = point(tree); map.fillStyle = '#17472e'; map.beginPath(); map.arc(p.x, p.y, Math.max(3, tree.canopyRadius * scale), 0, Math.PI * 2); map.fill(); });
@@ -1685,10 +1941,12 @@ function drawFairwayPlayerView() {
   const sky = ctx.createLinearGradient(0, 0, 0, horizon); sky.addColorStop(0, '#277da9'); sky.addColorStop(1, '#a7d9e3'); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
   const ground = ctx.createLinearGradient(0, horizon, 0, H); ground.addColorStop(0, '#4d8d59'); ground.addColorStop(1, '#245a3d'); ctx.fillStyle = ground; ctx.fillRect(0, horizon, W, H - horizon);
   // フェアウェイの輪郭も高さマップで投影する。格子はこの面の上に重ねて地形を読ませる。
-  const firstCut = fairwayOutline(1);
-  ctx.beginPath(); firstCut.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#4d9d58'; ctx.fill();
-  const fairway = fairwayOutline();
-  ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#63bb6b'; ctx.fill();
+  if (!drawRouteRibbon(view, true, '#4d9d58')) {
+    const firstCut = fairwayOutline(1); ctx.beginPath(); firstCut.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#4d9d58'; ctx.fill();
+  }
+  if (!drawRouteRibbon(view, false, '#63bb6b')) {
+    const fairway = fairwayOutline(); ctx.beginPath(); fairway.forEach((point, index) => { const q = courseLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }); ctx.closePath(); ctx.fillStyle = '#63bb6b'; ctx.fill();
+  }
   // 距離感を作る地面の格子。低い目線ではより強く収束する。
   ctx.strokeStyle = '#c9edaf38'; ctx.lineWidth = 1.5;
   [12, 25, 45, 70, 105, 145, 190, 250].forEach(distance => {
@@ -1718,9 +1976,51 @@ function drawFairwayPlayerView() {
   const pin = courseLevelProject(world.pin, view); const flagHeight = Math.max(18, 1100 / (pin.depth + 18));
   ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = Math.max(2, 5 / (pin.depth / 14 + 1)); ctx.beginPath(); ctx.moveTo(pin.x, pin.y); ctx.lineTo(pin.x, pin.y - flagHeight); ctx.stroke();
   ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x, pin.y - flagHeight); ctx.lineTo(pin.x + flagHeight * .62, pin.y - flagHeight * .82); ctx.lineTo(pin.x, pin.y - flagHeight * .64); ctx.closePath(); ctx.fill();
-  if (!state.animating) {
-    const plan = shotPlan(), ball = courseLevelProject(state.ball, view), target = courseLevelProject(plan.stop, view);
-    ctx.setLineDash([8, 10]); ctx.strokeStyle = '#f4ffb1bb'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(target.x, target.y); ctx.stroke(); ctx.setLineDash([]);
+  // 検証用の水色実線。予測の黄色ドットと重ねて、実際の曲がり・ランを確認できる。
+  if (state.actualShotTrail.length > 1) {
+    ctx.save(); ctx.lineCap = 'round';
+    const tracePath = () => {
+      ctx.beginPath();
+      state.actualShotTrail.forEach((point, index) => {
+        const q = courseLevelProject(point, view);
+        index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y);
+      });
+    };
+    tracePath(); ctx.strokeStyle = '#073d46d9'; ctx.lineWidth = 16; ctx.stroke();
+    tracePath(); ctx.strokeStyle = '#5fe4f3'; ctx.lineWidth = 8; ctx.stroke();
+    ctx.restore();
+  }
+  // 停止後にもキャリー着弾とラン後の停止を区別して残す。ドッグレッグ端での検証用。
+  if (!state.animating && state.lastShot) {
+    const landing = courseLevelProject(state.lastShot.landing, view);
+    const stop = courseLevelProject(state.lastShot.stop, view);
+    ctx.save(); ctx.lineWidth = 5; ctx.font = '700 30px ui-rounded, sans-serif';
+    ctx.strokeStyle = '#063b47'; ctx.fillStyle = '#5fe4f3'; ctx.beginPath(); ctx.arc(landing.x, landing.y, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#d9ffff'; ctx.fillText('実着弾', landing.x + 19, landing.y - 12);
+    if (Math.hypot(state.lastShot.stop.x - state.lastShot.landing.x, state.lastShot.stop.y - state.lastShot.landing.y) > .25) {
+      ctx.strokeStyle = '#4b2610'; ctx.fillStyle = '#ffad4d'; ctx.beginPath(); ctx.arc(stop.x, stop.y, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff1c4'; ctx.fillText('停止', stop.x + 17, stop.y + 30);
+    }
+    ctx.restore();
+  }
+  // 結果確認中は直前ショットの実着弾／停止だけを見せる。
+  // 次打の黄色い予測線まで重ねると、着弾マーカーが三重になってしまう。
+  if (!state.animating && !state.awaitingNextPoint) {
+    const plan = shotPlan(), ball = courseLevelProject(state.ball, view), landing = courseLevelProject(plan.landing, view), target = courseLevelProject(plan.stop, view);
+    // Canvas は高解像度で描画して縮小表示されるため、画面上で約4pxになる太さを使う。
+    // 赤は着弾旗に譲り、狙い線は丸い黄のドットで自然に視線を誘導する。
+    const aimLineWidth = Math.max(12, W / 95);
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.setLineDash([2, aimLineWidth * 2.1]);
+    ctx.strokeStyle = '#16372dcc'; ctx.lineWidth = aimLineWidth * 1.62; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(target.x, target.y); ctx.stroke();
+    ctx.strokeStyle = '#fff08a'; ctx.lineWidth = aimLineWidth; ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(target.x, target.y); ctx.stroke();
+    ctx.restore();
+    // 赤旗はランを含まない着弾予想地点。停止地点までの破線とは役割を分ける。
+    // 高解像度 Canvas の縮小後にも、旗が最低でも約10pxに見える大きさを保証する。
+    const flagSize = Math.max(34, Math.min(78, 1600 / (landing.depth + 18)));
+    ctx.strokeStyle = '#fff3df'; ctx.lineWidth = Math.max(4, flagSize * .12); ctx.beginPath(); ctx.moveTo(landing.x, landing.y); ctx.lineTo(landing.x, landing.y - flagSize * 1.7); ctx.stroke();
+    ctx.fillStyle = '#ef5b54'; ctx.beginPath(); ctx.moveTo(landing.x, landing.y - flagSize * 1.7); ctx.lineTo(landing.x + flagSize * .92, landing.y - flagSize * 1.42); ctx.lineTo(landing.x, landing.y - flagSize * 1.12); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff5bf'; ctx.font = '700 30px ui-rounded, sans-serif'; ctx.fillText('着弾', landing.x + flagSize + 8, landing.y - flagSize * 1.2);
   }
   const rollTrail = state.groundRolling ? state.groundTrail : state.approachTrail;
   if (rollTrail.length > 1) {
@@ -2000,21 +2300,24 @@ function drawLabels(view) {
 }
 
 function hit() {
-  if (state.animating || state.cupIn) return;
+  if (state.animating || state.cupIn || state.awaitingNextPoint) return;
   ensureActiveRoundRecord();
   const lie = lieFor();
   if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; ui.aim.value = 0; queueActiveRoundSave(); setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
   const intendedPlan = shotPlan();
+  // UI に表示していた景色を、そのまま飛球表示の基準として固定する。
+  const selectedView = cameraView();
   const impact = impactForShot();
   const plan = shotPlan(impact);
+  beginShotRecord(plan);
   // 狙いはこのショットの計算に使い切る。次の一打は常に正面から組み立てる。
   ui.aim.value = 0;
   // グリーンへ届くショットは、まず計算上の着地点へ落とし、その後の転がりを
   // 別アニメーションで見せる。グリーン外では landing と stop は同じ。
   const target = plan.landing;
   const isPutt = intendedPlan.club === 'putter' && intendedPlan.lie === 'グリーン';
-  if (isPutt) { startPutt(plan); return; }
-  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.flightHeight = 0; state.animating = true; state.strokes += 1; queueActiveRoundSave(); ui.hit.disabled = true; setMessage('ボールを追っています…');
+  if (isPutt) { state.actualShotTrail = []; state.lastShot = null; startPutt(plan); return; }
+  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.flightView = { forward: { ...selectedView.forward }, right: { ...selectedView.right }, scale: selectedView.scale }; state.flightHeight = 0; state.actualShotTrail = [{ ...start }]; state.lastShot = { landing: { ...plan.landing }, stop: { ...plan.stop } }; state.animating = true; state.strokes += 1; queueActiveRoundSave(); ui.hit.disabled = true; setMessage('ボールを追っています…（水色＝実際の軌跡）');
   const side = { x: plan.direction.y, y: -plan.direction.x };
   // 打ち出しはフェースの向きへ、横回転の影響は飛行の後半ほど大きくする。
   const launchPoint = { x: start.x + plan.direction.x * plan.range * .45 + side.x * plan.curve * .06, y: start.y + plan.direction.y * plan.range * .45 + side.y * plan.curve * .06 };
@@ -2029,21 +2332,31 @@ function hit() {
     const treeHit = treeCollisionAlong(previousBall, state.ball, previousHeight, state.flightHeight);
     if (treeHit) {
       state.ball = { ...treeHit.point }; state.flightHeight = treeHit.height;
+      state.actualShotTrail.push({ ...state.ball });
       drawCourse();
       window.setTimeout(() => finishShot(treeHit.point, impact, treeHit), 180);
       return;
     }
+    state.actualShotTrail.push({ ...state.ball });
     drawCourse();
     if (t < 1) requestAnimationFrame(frame);
     else if (onGreen(target)) {
       state.flightHeight = 0;
       drawCourse();
-      window.setTimeout(() => startApproachRoll(plan, impact), 130);
+      setMessage(`${caddieLieComment('着弾', target)} グリーン上のランを確認します。`);
+      updateUI();
+      window.setTimeout(() => startApproachRoll(plan, impact), 650);
     } else if (plan.rollDistance > .15) {
       state.flightHeight = 0;
       drawCourse();
-      window.setTimeout(() => startGroundRoll(plan, impact), 90);
-    } else finishShot(target, impact);
+      setMessage(`${caddieLieComment('着弾', target)} このあと ${yards(plan.rollDistance)} yd のランを追います。`);
+      updateUI();
+      window.setTimeout(() => startGroundRoll(plan, impact), 650);
+    } else {
+      setMessage(caddieLieComment('着弾', target));
+      updateUI();
+      window.setTimeout(() => finishShot(target, impact), 600);
+    }
   }
   requestAnimationFrame(frame);
 }
@@ -2052,6 +2365,8 @@ function hit() {
 // 距離が大きい／ロフトが立つほどリリースは伸びるが、グリーン外へ転がり出ることもある。
 function startApproachRoll(plan, impact) {
   const start = { ...state.ball };
+  // グリーン上のランは、ショット時の景色ではなくカップ周辺を追う。
+  state.flightView = null;
   // 強いウェッジショットほど初速を早く殺し、逆回転へ移りやすくする。
   const release = Math.max(.2, Math.min(6.5, plan.rollDistance * (1 + (state.greenSpeed - 1) * .18) * (1 - plan.backspin * .62)));
   const rollingDeceleration = puttRollingDeceleration();
@@ -2125,6 +2440,7 @@ function startGroundRoll(plan, impact) {
       y: start.y + (plan.stop.y - start.y) * ease,
     };
     state.groundTrail.push({ ...state.ball });
+    state.actualShotTrail.push({ ...state.ball });
     drawCourse();
     if (t < 1) requestAnimationFrame(frame);
     else finishShot(plan.stop, impact);
@@ -2134,6 +2450,7 @@ function startGroundRoll(plan, impact) {
 
 function startPutt(plan) {
   const start = { ...state.ball };
+  state.flightView = null;
   // パワーから求めた距離と、実際に減速する値を同じ係数で結ぶ。
   // 平坦・無芝目なら50%はピンまで、以降はロングパットの領域へ伸びる。
   const rollingDeceleration = puttRollingDeceleration();
@@ -2220,6 +2537,7 @@ function startPutt(plan) {
 
 function finishPutt(result) {
   state.ball = { ...result.position };
+  finishShotRecord(state.ball);
   state.flightHeight = 0;
   state.puttRolling = false;
   state.puttTrail = [];
@@ -2276,9 +2594,13 @@ function finishPutt(result) {
 
 function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = null) {
   state.ball = target;
+  finishShotRecord(state.ball);
+  if (state.lastShot) state.lastShot.stop = { ...target };
   state.flightHeight = 0;
-  // 着地後はアンカーを外す。次の描画で停止地点が画面下に来る。
-  state.cameraAnchor = null;
+  // フェアウェイ上では結果確認中に、打った時点の景色を保つ。
+  // グリーン上だけはパット画面へ即座に切り替える。
+  state.awaitingNextPoint = !onGreen();
+  if (!state.awaitingNextPoint) { state.cameraAnchor = null; state.flightView = null; }
   state.puttRolling = false;
   state.puttTrail = [];
   state.approachRolling = false;
@@ -2287,20 +2609,35 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
   state.groundTrail = [];
   if (treeHit) {
     const part = treeHit.part === 'trunk' ? '幹' : '葉';
-    setMessage(`木の${part}に当たって落ちました。低くくぐるか、樹冠を越える高さを選びましょう。`);
+    setMessage(`停止：木の${part}に当たって ${lieFor()}です。低くくぐるか、樹冠を越える高さを選びましょう。`);
   } else if (onGreen()) {
     if (ui.club.value !== 'putter') { ui.club.value = 'putter'; ui.power.value = 50; ui.grip.value = 0; }
     const toPin = dist(state.ball, world.pin);
     if (finishTapInIfEligible()) return;
-    setMessage(`グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
-  } else if (lieFor() === '池') setMessage('池のすぐ手前。次のショットは安全に。');
-  else if (lieFor() === 'バンカー') setMessage('バンカーにつかまりました。ウェッジで脱出しましょう。');
+    setMessage(`停止：グリーンオン。カップまで ${yards(toPin)} yd、格子を読んでパット。`);
+  } else if (lieFor() === '池') setMessage('停止：池のすぐ手前です。次のショットは安全に。');
+  else if (lieFor() === 'バンカー') setMessage('停止：バンカーです。ウェッジで脱出しましょう。');
   else {
     const directionNote = Math.abs(impact.launchError) < .15 ? '' : ` 打ち出しは${impact.launchError > 0 ? '右' : '左'}へ ${Math.abs(impact.launchError).toFixed(1)}°。`;
     const curveNote = Math.abs(impact.spinAxis) < .4 ? '' : ` ${impact.spinAxis < 0 ? 'ドロー' : 'フェード'}回転がかかりました。`;
-    setMessage(`${lieFor()}です。風と残り距離を読んで次の一打へ。${directionNote}${curveNote}`);
+    setMessage(`停止：${lieStatusLabel()}です。風と残り距離を読んで次の一打へ。${directionNote}${curveNote}`);
   }
-  state.animating = false; ui.hit.disabled = false; queueActiveRoundSave(); updateUI(); drawCourse();
+  state.animating = false;
+  if (state.awaitingNextPoint) setMessage(`${ui.message.textContent} 結果を確認したら「次に行く」。`);
+  queueActiveRoundSave(); updateUI(); drawCourse();
+}
+
+function moveToNextPoint() {
+  if (!state.awaitingNextPoint) return;
+  state.awaitingNextPoint = false;
+  state.cameraAnchor = null;
+  state.flightView = null;
+  aimAtPin();
+  // 検証表示は結果確認のためだけに残していたものなので、次打の準備で片付ける。
+  state.actualShotTrail = [];
+  state.lastShot = null;
+  setMessage(`${caddieLieComment('到着')} 風と残り距離を読んで次の一打へ。`);
+  updateUI(); drawCourse();
 }
 
 function reset() {
@@ -2383,13 +2720,15 @@ ui.aimMap.addEventListener('pointerup', () => { aimMapDragging = false; });
 ui.aimMap.addEventListener('pointercancel', () => { aimMapDragging = false; });
 ui.experience.addEventListener('input', () => { state.experience = Number(ui.experience.value); updateUI(); drawCourse(); });
 ui.headSpeed.addEventListener('input', () => { state.headSpeed = Number(ui.headSpeed.value); updateUI(); drawCourse(); });
-ui.hit.addEventListener('click', hit); ui.nextHole.addEventListener('click', advanceHole);
+ui.hit.addEventListener('click', hit); ui.nextPoint.addEventListener('click', moveToNextPoint); ui.nextHole.addEventListener('click', advanceHole);
 ui.reset.addEventListener('click', () => { reset(); showScreen('play'); });
 ui.openSettings.addEventListener('click', () => showScreen('settings'));
 ui.closeSettings.addEventListener('click', () => showScreen('play'));
 ui.scoreCard.addEventListener('click', () => { renderScorecard(); showScoreHistory(false); ui.scoreDialog.showModal(); });
 ui.showCurrentScore.addEventListener('click', () => showScoreHistory(false));
 ui.showScoreHistory.addEventListener('click', () => showScoreHistory(true));
+ui.showShotReview.addEventListener('click', showShotReview);
+ui.reviewHole.addEventListener('change', drawShotReview);
 ui.openAimMap.addEventListener('click', () => { ui.aimMapDialog.showModal(); drawAimMap(); });
 window.addEventListener('resize', () => { layoutCourseControls(); drawCourse(); });
 ui.roundMode.addEventListener('change', updateRoundModeControls);
