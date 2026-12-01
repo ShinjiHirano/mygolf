@@ -29,9 +29,12 @@ h2 { font-size: 1.5rem; }
 .hole-card span, .statusbar span { color: #b8d8c1; font-size: .7rem; font-weight: 800; letter-spacing: .08em; }
 .header-settings { padding: .42rem .45rem; font-size: .7rem; }
 
-.statusbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: space-between; gap: .75rem; padding: .75rem 1rem; border: 1px solid #7ba97a55; border-radius: 1rem 1rem 0 0; background: #07382d; }
+.statusbar { display: grid; grid-template-columns: minmax(3.1rem, .9fr) minmax(4.5rem, 1.35fr) minmax(3.9rem, .95fr) minmax(2.5rem, .55fr) auto; justify-content: space-between; gap: .45rem; padding: .75rem 1rem; border: 1px solid #7ba97a55; border-radius: 1rem 1rem 0 0; background: #07382d; }
+.statusbar, .play-screen, .course-stage, .course-trajectory, .swing-panel { width: 100%; max-width: 100%; min-width: 0; }
 .statusbar div { flex: 1 1 0; min-width: 0; display: grid; gap: .15rem; }
 .statusbar strong { font-size: clamp(.9rem, 2.5vw, 1.2rem); white-space: nowrap; }
+.statusbar .status-next { align-self: center; min-width: 3.35rem; }
+.status-next button { width: 100%; min-height: 2.35rem; padding: .25rem .35rem; border-color: #c3f36f; background: #396a40; color: #f4ffdc; font-size: .72rem; }
 
 .course-stage { position: relative; overflow: hidden; aspect-ratio: 12 / 7; min-height: 220px; border: 1px solid #7ba97a55; border-top: 0; background: #1d6741; box-shadow: inset 0 0 3rem #002b1a99; }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; }
@@ -69,14 +72,12 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .aim-nudge-buttons button { min-width: 0; height: 1.25rem; padding: 0; border: 1px solid #9ccf89; border-radius: .28rem; background: #1a6042; color: #f1ffd9; font-size: .62rem; font-weight: 900; line-height: 1; }
 .aim-nudge-buttons button:active { transform: translateY(1px); background: #2b7c53; }
 .course-hit { position: absolute; right: .45rem; bottom: .35rem; width: 4.75rem; min-height: 2.6rem; padding: .2rem; border-radius: .65rem; font-size: .82rem; grid-column: auto; }
-.caddie-row { display: flex; align-items: baseline; gap: .65rem; min-height: 2.8rem; margin: 0; padding: .65rem 1rem; border-inline: 1px solid #7ba97a55; background: #052f26; color: #eaf8df; font-size: .88rem; line-height: 1.45; }
+.caddie-row { display: flex; align-items: baseline; gap: .5rem; min-height: 2.2rem; margin: 0; padding: .42rem .7rem; background: #052f26; color: #eaf8df; font-size: .76rem; line-height: 1.4; }
 .caddie-label { flex: 0 0 auto; border-radius: 999px; background: #bddf81; color: #153e24; padding: .15rem .45rem; font-size: .67rem; font-weight: 900; letter-spacing: .08em; }
 
 /* コース上で操作を完結し、ラウンド設定だけを別画面にする。 */
 .mobile-screen { border: 1px solid #7ba97a55; background: #07382d; }
-.play-screen { border-top: 0; border-radius: 0 0 1rem 1rem; overflow: hidden; }
-.play-decision { background: #07382d; }
-.play-decision .next-hole { width: calc(100% - 1.4rem); margin: .45rem .7rem .65rem; }
+.play-screen { border-top: 0; border-radius: 0; overflow: hidden; }
 .shot-review { display: grid; gap: .55rem; margin-top: .75rem; }
 .shot-review label { font-size: .78rem; font-weight: 800; color: #dff6ca; }
 .shot-review select { border: 1px solid #85bb79; border-radius: .45rem; background: #0a513f; color: #f3ffe9; padding: .4rem; }
@@ -90,7 +91,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .settings-screen .reading-controls > label:not(.toggle):not(.view-height) { display: grid; grid-template-columns: auto minmax(5rem, 1fr); align-items: center; gap: .55rem; color: #cde9c7; font-size: .8rem; }
 .settings-screen .reading-controls > input { accent-color: #c0ef72; }
 #layoutEditorHint { margin: -.05rem 0 .2rem; color: #b8d8c1; font-size: .72rem; line-height: 1.4; }
-body[data-screen="settings"] .topbar, body[data-screen="settings"] .statusbar, body[data-screen="settings"] .course-stage, body[data-screen="settings"] .course-trajectory { display: none; }
+body[data-screen="settings"] .topbar, body[data-screen="settings"] .statusbar, body[data-screen="settings"] .course-stage, body[data-screen="settings"] .course-trajectory, body[data-screen="settings"] .swing-panel { display: none; }
 
 /* グリーン上はプレイ情報を残しつつ、クラブハウス的なヘッダーを外して読みに集中させる。 */
 body.putting-mode .game-shell { padding-top: 0; }
@@ -144,6 +145,21 @@ input[type="range"] { accent-color: #c0ef72; width: 100%; }
 .trajectory-panel > div span { color: #d8f7b0; font-variant-numeric: tabular-nums; }
 .trajectory-panel canvas { width: 100%; height: 6.5rem; border-radius: .35rem; background: #0b402f; }
 .trajectory-panel p { margin: 0; font-size: .64rem; }
+.swing-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; gap: .35rem .55rem; margin-top: .45rem; padding: .55rem .65rem; border: 1px solid #9ccf89aa; border-radius: .8rem; background: linear-gradient(135deg, #063c30, #08291f); box-shadow: inset 0 1px #dfffb522; }
+.swing-track-wrap { display: grid; grid-column: 1; grid-row: 1; min-width: 0; align-items: center; }
+.swing-track { position: relative; height: 1.1rem; border: 1px solid #7fb77b; border-radius: 999px; background: linear-gradient(90deg, #0c312a 0 48%, #315e3c 48% 52%, #0c312a 52%); box-shadow: inset 0 .1rem .25rem #0008; }
+.swing-track::before { position: absolute; top: 50%; right: .45rem; left: .45rem; height: .12rem; transform: translateY(-50%); border-radius: 999px; background: #cde9c766; content: ""; }
+.swing-target-zone { position: absolute; top: .1rem; bottom: .1rem; left: 44%; width: 12%; border: 1px solid #e7ff9b; border-radius: 999px; background: #c3f36f33; box-shadow: 0 0 .65rem #c3f36f55; }
+.swing-power-zone { position: absolute; top: .16rem; right: 6%; width: 8%; bottom: .16rem; border-radius: 999px; background: #ffcf5a77; box-shadow: 0 0 .45rem #ffcf5a88; }
+.swing-putt-reference { display: none; position: absolute; top: -.2rem; bottom: -.2rem; left: 26.5%; width: 2px; transform: translateX(-50%); background: #9ee7ff; box-shadow: 0 0 .35rem #9ee7ff; }
+.swing-panel[data-mode="putt"] .swing-power-zone { display: none; }
+.swing-panel[data-mode="putt"] .swing-putt-reference { display: block; }
+.swing-center-line { position: absolute; top: -.18rem; bottom: -.18rem; left: 50%; width: 2px; transform: translateX(-50%); background: #f9ffd8; box-shadow: 0 0 .35rem #f9ffd8; }
+.swing-marker { position: absolute; top: 50%; width: 1.15rem; height: 1.15rem; transform: translate(-50%, -50%); border: 2px solid #fffbd2; border-radius: 50%; background: #f5a950; box-shadow: 0 0 0 .16rem #e8794c66, 0 0 .7rem #ffbf61; transition: background .12s, box-shadow .12s; }
+.swing-panel[data-phase="impact"] .swing-marker { background: #f7fbcf; box-shadow: 0 0 0 .16rem #c3f36f77, 0 0 .9rem #efffc6; }
+.swing-feedback { grid-column: 1; grid-row: 2; margin: 0; color: #bcdabb; font-size: .7rem; line-height: 1.35; }
+.swing-hit { grid-column: 2; grid-row: 1 / span 2; width: 4.35rem; min-width: 0; min-height: 2.35rem; padding: .25rem; font-size: .84rem; }
+.swing-hit:disabled { cursor: not-allowed; opacity: .5; filter: saturate(.45); }
 .aim-map-panel { display: grid; gap: .75rem; padding: .5rem; }
 .aim-map-panel > p { margin: 0; color: #c0d7bd; font-size: .8rem; line-height: 1.45; }
 #aimMapDialog { width: min(27rem, calc(100% - 1.25rem)); }

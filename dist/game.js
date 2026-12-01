@@ -18,7 +18,7 @@ function resizeCourseCanvas() {
 const ui = {
   aim: document.querySelector('#aim'), aimLeft: document.querySelector('#aimLeft'), aimRight: document.querySelector('#aimRight'), aimMap: aimMapCanvas, openAimMap: document.querySelector('#openAimMap'), aimMapDialog: document.querySelector('#aimMapDialog'), aimMapDirection: document.querySelector('#aimMapDirection'), power: document.querySelector('#power'), grip: document.querySelector('#grip'), experience: document.querySelector('#experience'), headSpeed: document.querySelector('#headSpeed'), club: document.querySelector('#club'), shotShape: document.querySelector('#shotShape'),
   aimValue: document.querySelector('#aimValue'), powerValue: document.querySelector('#powerValue'), gripValue: document.querySelector('#gripValue'), experienceValue: document.querySelector('#experienceValue'), headSpeedValue: document.querySelector('#headSpeedValue'), clubDistance: document.querySelector('#clubDistance'), treeClearance: document.querySelector('#treeClearance'), treeClearanceLabel: document.querySelector('#treeClearanceLabel'), trajectory: document.querySelector('#trajectory'), trajectoryPanel: document.querySelector('#trajectoryPanel'), trajectorySummary: document.querySelector('#trajectorySummary'),
-  hit: document.querySelector('#hit'), nextPoint: document.querySelector('#nextPoint'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), roundMode: document.querySelector('#roundMode'), practiceHole: document.querySelector('#practiceHole'), practiceHoleLabel: document.querySelector('#practiceHoleLabel'), practiceWindControls: document.querySelector('#practiceWindControls'), practiceWindDirection: document.querySelector('#practiceWindDirection'), practiceWindStrength: document.querySelector('#practiceWindStrength'), startRound: document.querySelector('#startRound'), roundInfo: document.querySelector('#roundInfo'),
+  hit: document.querySelector('#hit'), swingPanel: document.querySelector('#swingPanel'), swingMarker: document.querySelector('#swingMarker'), swingFeedback: document.querySelector('#swingFeedback'), nextPoint: document.querySelector('#nextPoint'), nextHole: document.querySelector('#nextHole'), reset: document.querySelector('#reset'), roundMode: document.querySelector('#roundMode'), practiceHole: document.querySelector('#practiceHole'), practiceHoleLabel: document.querySelector('#practiceHoleLabel'), practiceWindControls: document.querySelector('#practiceWindControls'), practiceWindDirection: document.querySelector('#practiceWindDirection'), practiceWindStrength: document.querySelector('#practiceWindStrength'), startRound: document.querySelector('#startRound'), roundInfo: document.querySelector('#roundInfo'),
   playScreen: document.querySelector('#playScreen'), settingsScreen: document.querySelector('#settingsScreen'), openSettings: document.querySelector('#openSettings'), closeSettings: document.querySelector('#closeSettings'),
   distance: document.querySelector('#distance'), lie: document.querySelector('#lie'), wind: document.querySelector('#wind'), strokes: document.querySelector('#strokes'),
   message: document.querySelector('#message'), readGreen: document.querySelector('#readGreen'), viewHeight: document.querySelector('#viewHeight'), viewHeightValue: document.querySelector('#viewHeightValue'), greenKey: document.querySelector('#greenKey'), readingSummary: document.querySelector('#readingSummary'),
@@ -533,7 +533,14 @@ const state = {
   activeCourseSource: null,
   activeRoundId: null,
   roundStartedAt: null,
+  // マーカー入力の結果。インパクト処理が一度だけ読み取り、次の一打へ持ち越さない。
+  swingResult: null,
 };
+
+const swing = { phase: 'ready', position: 0, follow: null, top: null, puttStrength: null, previousTime: 0, timer: null, motion: 0 };
+const SWING_SPEED = 1.05;
+const FOLLOW_DISTANCE_BONUS = .1;
+const PERFECT_IMPACT_SPOT = .025;
 
 function resetScorecard() {
   state.holeScores = Array(courseHoles.length).fill(null);
@@ -1156,7 +1163,7 @@ function flightApex(plan) {
   const speedEffect = .82 + headSpeedFactor() * .18;
   // 距離の短い高ロフトでも十分に上がるよう、ロフトを到達高へ強く反映する。
   // これにより、短いウェッジは木の下を抜く／上を越す判断に使える。
-  return Math.min(38, Math.max(3, plan.range * (.09 + loft / 180) * speedEffect));
+  return Math.min(38, Math.max(3, plan.range * (.09 + loft / 180) * speedEffect * (plan.apexMultiplier ?? 1)));
 }
 
 // キャリー後のランは、低ロフトほど前へ進み、高ロフトほどその場に止まる簡易モデル。
@@ -1192,7 +1199,7 @@ function wedgeBackspin(club, power, gripFactor, lie) {
 }
 
 // 狙い線、弾道、停止地点で必ず同じ計算を使う。
-function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
+function shotPlan(impact = { launchError: 0, spinAxis: 0, powerMultiplier: 1, apexMultiplier: 1 }) {
   const lie = lieFor();
   const club = ui.club.value;
   const directDriver = directDriverAdjustment(lie, club);
@@ -1206,12 +1213,12 @@ function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
     x: view.forward.x * Math.cos(angle) + view.right.x * Math.sin(angle),
     y: view.forward.y * Math.cos(angle) + view.right.y * Math.sin(angle),
   };
-  const normalRange = clubs[club] * headSpeedFactor() * power * gripFactor * lieMultiplier(lie, club) * directDriver.carryFactor;
+  const normalRange = clubs[club] * headSpeedFactor() * power * gripFactor * lieMultiplier(lie, club) * directDriver.carryFactor * (impact.powerMultiplier ?? 1);
   // パットは 50% を平坦時の基準タッチにする。強い側は少なくとも
   // 20m（約22yd）まで伸ばし、長いパットでは残り距離の2倍まで打てる。
   // 前半は細かく、後半だけ伸びを強めるため、基準タッチ付近を調整しやすい。
   const range = lie === 'グリーン' && club === 'putter'
-    ? putterRange(dist(state.ball, world.pin), power) * gripFactor
+    ? putterRange(dist(state.ball, world.pin), power) * gripFactor * (impact.powerMultiplier ?? 1)
     : normalRange;
   // フェース向きと軌道との差（スピン軸）が大きいほど、飛行中に横へ曲がる。
   const shapeFactor = club === 'putter' ? 0 : Math.max(.42, Math.min(.98, clubs[club] / 205));
@@ -1226,7 +1233,7 @@ function shotPlan(impact = { launchError: 0, spinAxis: 0 }) {
   const rollDistance = landingRollDistance(club, range, lie);
   const backspin = wedgeBackspin(club, power, gripFactor, lie);
   const stop = { x: landing.x + direction.x * rollDistance, y: landing.y + direction.y * rollDistance };
-  return { lie, club, range, direction, landing, stop, rollDistance, backspin, curve, impact, directDriver };
+  return { lie, club, range, direction, landing, stop, rollDistance, backspin, curve, impact, directDriver, apexMultiplier: impact.apexMultiplier ?? 1 };
 }
 
 function normalize(vector) {
@@ -1244,16 +1251,6 @@ function putterRange(remaining, power) {
 }
 
 function nextRandom() { state.seed = (state.seed * 9301 + 49297) % 233280; return state.seed / 233280; }
-// 力む前のコンパクトな振りではフェースが戻りやすい。振り上げすぎるほど誤差が急増する。
-function accuracyWindow() {
-  const power = Number(ui.power.value) / 100;
-  const underswing = Math.max(0, .72 - power) / .72;
-  const overswing = Math.max(0, power - .82) / .18;
-  const swingError = .9 + underswing * .55 + Math.pow(overswing, 1.45) * 9.8;
-  const clubFactor = ui.club.value === 'putter' ? .35 : 1;
-  const experienceFactor = 1 - Number(ui.experience.value) / 100 * .75;
-  return swingError * clubFactor * experienceFactor * directDriverAdjustment().accuracyFactor;
-}
 const shotShapePresets = {
   straight: { face: 0, path: 0 },
   draw: { face: 2.5, path: 5.5 },
@@ -1264,12 +1261,23 @@ const shotShapePresets = {
 function impactForShot() {
   const isPutt = ui.club.value === 'putter';
   const preset = isPutt ? shotShapePresets.straight : shotShapePresets[ui.shotShape.value];
-  const spread = accuracyWindow();
-  // 共通誤差を持たせることで、フェースと軌道が完全に無関係にはならない。
-  const common = (nextRandom() * 2 - 1) * spread * .3;
-  const face = preset.face + common + (nextRandom() * 2 - 1) * spread * .55;
-  const path = preset.path + common + (nextRandom() * 2 - 1) * spread * .7;
-  return { shape: isPutt ? 'straight' : ui.shotShape.value, face, path, launchError: face * .75 + path * .25, spinAxis: isPutt ? 0 : face - path };
+  const manual = state.swingResult ?? { impactOffset: 0, accuracyPenalty: 1, contact: 'sweet', powerMultiplier: 1, apexMultiplier: 1 };
+  state.swingResult = null;
+  // ずれはランダムではなく、インパクト位置とトップの大きさから決まる。
+  // 大きいトップほど同じずれが大きな打ち出し・曲がりにつながる。
+  const impactError = manual.impactOffset * manual.accuracyPenalty;
+  const face = preset.face + impactError * 6;
+  const path = preset.path + impactError * 10;
+  return {
+    shape: isPutt ? 'straight' : ui.shotShape.value,
+    face, path,
+    launchError: face * .75 + path * .25,
+    spinAxis: isPutt ? 0 : face - path,
+    powerMultiplier: manual.powerMultiplier,
+    apexMultiplier: manual.apexMultiplier,
+    contact: manual.contact,
+    summary: manual.summary,
+  };
 }
 
 // グリーンの傾きは 1 ステップ = 1.2 %。初期値 (右 2 / 奥 1) でも
@@ -1405,6 +1413,156 @@ function windText() {
   return `${dirs[index]} ${strength.toFixed(1)} m/s`;
 }
 function setMessage(text) { ui.message.textContent = text; }
+
+function renderSwing(feedback) {
+  ui.swingMarker.style.left = `${50 + swing.position * 47}%`;
+  ui.swingPanel.dataset.phase = swing.phase;
+  ui.swingPanel.dataset.mode = onGreen() && ui.club.value === 'putter' ? 'putt' : 'swing';
+  if (feedback !== undefined) {
+    ui.swingFeedback.textContent = feedback;
+    ui.swingFeedback.hidden = !feedback;
+  }
+}
+
+function stopSwingMarker() {
+  // 直前の移動が実行待ちでも、新しい段階のマーカーを上書きできないよう、
+  // 移動ごとに世代を切り替える。
+  swing.motion += 1;
+  if (swing.timer !== null) window.clearInterval(swing.timer);
+  swing.timer = null;
+  swing.previousTime = 0;
+}
+
+function moveSwingMarker(direction) {
+  stopSwingMarker();
+  const motion = swing.motion;
+  swing.previousTime = performance.now();
+  swing.timer = window.setInterval(() => {
+    if (motion !== swing.motion) return;
+    const now = performance.now();
+    const elapsed = Math.min(60, now - swing.previousTime) / 1000;
+    swing.previousTime = now;
+    swing.position = Math.max(-1, Math.min(1, swing.position + direction * elapsed * SWING_SPEED));
+    renderSwing();
+    // 端まで来たら止める。押し逃しても、その位置で段階を確定できる。
+    if (swing.position <= -1 || swing.position >= 1) {
+      window.clearInterval(swing.timer);
+      swing.timer = null;
+    }
+  }, 16);
+}
+
+function resetSwing(feedback = '') {
+  stopSwingMarker();
+  swing.phase = 'ready'; swing.position = 0; swing.follow = null; swing.top = null; swing.puttStrength = null;
+  renderSwing(feedback);
+}
+
+function finalizeFullSwingInput() {
+  const impactOffset = swing.position;
+  const top = swing.top ?? .8;
+  const follow = swing.follow ?? 0;
+  // 大きく振りかぶるほど速く振れる一方で、芯の許容帯は狭くなる。
+  const sweetSpot = .16 - top * .07;
+  const perfectSpot = Math.min(PERFECT_IMPACT_SPOT, sweetSpot);
+  const outsideSweetSpot = Math.max(0, Math.abs(impactOffset) - sweetSpot);
+  const missSeverity = outsideSweetSpot / (1 - sweetSpot);
+  const contact = missSeverity > 0 ? 'miss' : Math.abs(impactOffset) <= perfectSpot ? 'perfect' : 'sweet';
+  // セーフゾーンは方向・飛距離の減衰を防ぐだけ。最大5%の真芯ボーナスは
+  // 中央±2.5%のごく狭い帯に限定する。
+  const impactMultiplier = contact === 'perfect'
+    ? 1 + .05 * (1 - Math.abs(impactOffset) / perfectSpot)
+    : contact === 'sweet'
+      ? 1
+    : Math.max(.5, 1 - missSeverity * (.32 + top * .18));
+  const followMultiplier = 1 + follow * FOLLOW_DISTANCE_BONUS;
+  const accuracyPenalty = 1 + top * .9;
+  const apexMultiplier = contact === 'miss' ? Math.max(.68, 1 - missSeverity * .3) : 1;
+  const contactText = contact === 'perfect' ? '真芯！' : contact === 'sweet' ? '芯で捉えました' : 'インパクトがずれました';
+  const topText = `トップ ${Math.round(top * 100)}%`;
+  const followText = `フォロー +${Math.round(follow * FOLLOW_DISTANCE_BONUS * 100)}%`;
+  return {
+    impactOffset, contact, accuracyPenalty, powerMultiplier: followMultiplier * impactMultiplier, apexMultiplier,
+    summary: `${contactText} ／ ${topText} ／ ${followText}`,
+  };
+}
+
+function finalizePuttInput() {
+  const impactOffset = swing.position;
+  const touch = swing.puttStrength ?? .5;
+  const safeSpot = .1;
+  const perfectSpot = PERFECT_IMPACT_SPOT;
+  const missSeverity = Math.max(0, Math.abs(impactOffset) - safeSpot) / (1 - safeSpot);
+  const contact = missSeverity > 0 ? 'miss' : Math.abs(impactOffset) <= perfectSpot ? 'perfect' : 'sweet';
+  // 平坦でピンまで届く 50% を基準に、タッチは振り幅と線形に結ぶ。
+  // インパクトは方向・距離のわずかな補正だけに留め、パットの読みを残す。
+  const impactMultiplier = contact === 'perfect'
+    ? 1.02
+    : contact === 'sweet'
+      ? 1
+      : Math.max(.72, 1 - missSeverity * .28);
+  const contactText = contact === 'perfect' ? '真芯！' : contact === 'sweet' ? '芯で捉えました' : 'インパクトがずれました';
+  return {
+    impactOffset, contact, accuracyPenalty: 1, powerMultiplier: impactMultiplier, apexMultiplier: 1,
+    summary: `${contactText} ／ タッチ ${Math.round(touch * 100)}%`,
+  };
+}
+
+function advanceSwing() {
+  if (state.animating || state.cupIn || state.awaitingNextPoint) return;
+  const putting = onGreen() && ui.club.value === 'putter';
+  if (putting) {
+    if (swing.phase === 'ready') {
+      swing.position = 0; swing.phase = 'putt-strength';
+      renderSwing('');
+      moveSwingMarker(-1);
+      return;
+    }
+    if (swing.phase === 'putt-strength') {
+      swing.puttStrength = Math.abs(swing.position);
+      ui.power.value = String(Math.max(5, Math.round(swing.puttStrength * 100)));
+      swing.phase = 'putt-impact';
+      renderSwing('');
+      moveSwingMarker(1);
+      updateUI(); drawCourse();
+      return;
+    }
+    const result = finalizePuttInput();
+    state.swingResult = result;
+    stopSwingMarker();
+    swing.phase = 'ready'; swing.position = 0; swing.puttStrength = null;
+    renderSwing(result.summary);
+    hit();
+    return;
+  }
+  if (swing.phase === 'ready') {
+    swing.position = 0; swing.phase = 'follow';
+    renderSwing('');
+    moveSwingMarker(-1);
+    return;
+  }
+  if (swing.phase === 'follow') {
+    swing.follow = Math.abs(swing.position); swing.phase = 'top';
+    renderSwing('');
+    moveSwingMarker(1);
+    return;
+  }
+  if (swing.phase === 'top') {
+    swing.top = Math.max(0, swing.position);
+    ui.power.value = String(Math.max(5, Math.round(swing.top * 100)));
+    swing.phase = 'impact';
+    renderSwing('');
+    moveSwingMarker(-1);
+    updateUI(); drawCourse();
+    return;
+  }
+  const result = finalizeFullSwingInput();
+  state.swingResult = result;
+  stopSwingMarker();
+  swing.phase = 'ready'; swing.position = 0; swing.follow = null; swing.top = null;
+  renderSwing(result.summary);
+  hit();
+}
 
 // 公式ラウンドではホールごとに、方角と強さの両方を抽選する。
 function randomizeOfficialWind() {
@@ -1609,6 +1767,8 @@ function loadHole(index, announce = true) {
   ui.slopeX.value = state.slopeX; ui.slopeY.value = state.slopeY; ui.greenSpeed.value = state.greenSpeed;
   ui.undulation.value = state.undulation; ui.grainX.value = state.grain.x; ui.grainY.value = state.grain.y;
   ui.club.value = hole.par === 3 ? 'iron6' : 'driver'; ui.power.value = 80; ui.grip.value = 0; ui.aim.value = 0; state.coarseAim = 0; aimAtPin();
+  state.swingResult = null;
+  resetSwing();
   if (announce) setMessage(`HOLE ${String(state.holeIndex + 1).padStart(2, '0')}・Par ${hole.par}。ティーショットです。${hole.note ? ` ${hole.note}` : ''}`);
   updateUI(); drawCourse();
 }
@@ -1640,13 +1800,17 @@ function updateUI() {
   ui.holePar.textContent = `Par ${currentHole().par}`;
   ui.nextPoint.hidden = !state.awaitingNextPoint;
   ui.nextHole.hidden = !state.cupIn;
-  ui.nextHole.textContent = state.roundMode === 'practice' ? '同じホールをもう一度' : state.holeIndex >= courseHoles.length - 1 ? `${courseHoles.length}ホールを最初から` : '次のホールへ';
+  const nextHoleAction = state.roundMode === 'practice' ? '同じホールをもう一度' : state.holeIndex >= courseHoles.length - 1 ? `${courseHoles.length}ホールを最初から` : '次のホールへ';
+  ui.nextHole.textContent = '次へ';
+  ui.nextHole.setAttribute('aria-label', nextHoleAction);
+  ui.nextHole.title = nextHoleAction;
   ui.roundInfo.textContent = state.roundMode === 'practice'
     ? `練習ラウンド：HOLE ${String(state.practiceHoleIndex + 1).padStart(2, '0')} ／ 設定した風で反復`
     : `公式ラウンド：${courseHoles.length}ホールを順番にプレイ ／ 各ホールでランダム風`;
   ui.hit.disabled = state.animating || state.cupIn || state.awaitingNextPoint;
+  renderSwing();
   ui.shotShape.disabled = ui.club.value === 'putter';
-  ui.aimValue.textContent = `方向 ${totalAim() > 0 ? '+' : ''}${totalAim().toFixed(0)}° ／ 微調整 ${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}° · ブレ±${accuracyWindow().toFixed(1)}°`;
+  ui.aimValue.textContent = `方向 ${totalAim() > 0 ? '+' : ''}${totalAim().toFixed(0)}° ／ 微調整 ${Number(ui.aim.value) > 0 ? '+' : ''}${ui.aim.value}° · リズムで決定`;
   ui.powerValue.textContent = `${ui.power.value}%`;
   ui.gripValue.textContent = Number(ui.grip.value) === 0 ? '標準' : `短め ${ui.grip.value}%`;
   ui.experienceValue.textContent = `${state.experience < 30 ? '見習い' : state.experience < 70 ? '中級' : '熟練'} ${state.experience}`;
@@ -2303,7 +2467,7 @@ function hit() {
   if (state.animating || state.cupIn || state.awaitingNextPoint) return;
   ensureActiveRoundRecord();
   const lie = lieFor();
-  if (lie === '池') { state.ball = { x: 10, y: 70 }; state.strokes += 1; ui.aim.value = 0; queueActiveRoundSave(); setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
+  if (lie === '池') { state.swingResult = null; state.ball = { x: 10, y: 70 }; state.strokes += 1; ui.aim.value = 0; queueActiveRoundSave(); setMessage('池ポチャ。1打罰で救済地点から。'); updateUI(); drawCourse(); return; }
   const intendedPlan = shotPlan();
   // UI に表示していた景色を、そのまま飛球表示の基準として固定する。
   const selectedView = cameraView();
@@ -2317,7 +2481,7 @@ function hit() {
   const target = plan.landing;
   const isPutt = intendedPlan.club === 'putter' && intendedPlan.lie === 'グリーン';
   if (isPutt) { state.actualShotTrail = []; state.lastShot = null; startPutt(plan); return; }
-  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.flightView = { forward: { ...selectedView.forward }, right: { ...selectedView.right }, scale: selectedView.scale }; state.flightHeight = 0; state.actualShotTrail = [{ ...start }]; state.lastShot = { landing: { ...plan.landing }, stop: { ...plan.stop } }; state.animating = true; state.strokes += 1; queueActiveRoundSave(); ui.hit.disabled = true; setMessage('ボールを追っています…（水色＝実際の軌跡）');
+  const start = { ...state.ball }; state.cameraAnchor = { ...start }; state.flightView = { forward: { ...selectedView.forward }, right: { ...selectedView.right }, scale: selectedView.scale }; state.flightHeight = 0; state.actualShotTrail = [{ ...start }]; state.lastShot = { landing: { ...plan.landing }, stop: { ...plan.stop } }; state.animating = true; state.strokes += 1; queueActiveRoundSave(); ui.hit.disabled = true; setMessage(`${impact.summary ?? 'インパクト'}。ボールを追っています…（水色＝実際の軌跡）`);
   const side = { x: plan.direction.y, y: -plan.direction.x };
   // 打ち出しはフェースの向きへ、横回転の影響は飛行の後半ほど大きくする。
   const launchPoint = { x: start.x + plan.direction.x * plan.range * .45 + side.x * plan.curve * .06, y: start.y + plan.direction.y * plan.range * .45 + side.y * plan.curve * .06 };
@@ -2720,7 +2884,7 @@ ui.aimMap.addEventListener('pointerup', () => { aimMapDragging = false; });
 ui.aimMap.addEventListener('pointercancel', () => { aimMapDragging = false; });
 ui.experience.addEventListener('input', () => { state.experience = Number(ui.experience.value); updateUI(); drawCourse(); });
 ui.headSpeed.addEventListener('input', () => { state.headSpeed = Number(ui.headSpeed.value); updateUI(); drawCourse(); });
-ui.hit.addEventListener('click', hit); ui.nextPoint.addEventListener('click', moveToNextPoint); ui.nextHole.addEventListener('click', advanceHole);
+ui.hit.addEventListener('click', advanceSwing); ui.nextPoint.addEventListener('click', moveToNextPoint); ui.nextHole.addEventListener('click', advanceHole);
 ui.reset.addEventListener('click', () => { reset(); showScreen('play'); });
 ui.openSettings.addEventListener('click', () => showScreen('settings'));
 ui.closeSettings.addEventListener('click', () => showScreen('play'));

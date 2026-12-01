@@ -31,6 +31,11 @@
         <div><span>ライ</span><strong id="lie">ティー</strong></div>
         <div><span>風</span><strong id="wind">↗ 3.2 m/s</strong></div>
         <div><span>打数</span><strong id="strokes">0</strong></div>
+        <div class="status-next" aria-label="次の操作"><button id="nextPoint" class="minor-button" type="button" hidden>次へ</button><button id="nextHole" class="minor-button" type="button" hidden>次へ</button></div>
+      </section>
+
+      <section id="playScreen" class="mobile-screen play-screen" aria-label="キャディからのコメント">
+        <p class="caddie-row" role="status"><span class="caddie-label">キャディ</span><span id="message">フェアウェイ中央を狙ってみよう。</span></p>
       </section>
 
       <section class="course-stage" aria-label="ゴルフコース">
@@ -52,7 +57,8 @@
             <span id="treeClearanceLabel" class="tree-label" hidden>前方の木</span><output id="treeClearance" class="club-distance tree-clearance" hidden></output>
           </div>
           <div class="course-side-controls">
-            <label class="course-vertical-control" for="power"><span>パワー</span><output id="powerValue">72%</output><input id="power" type="range" min="5" max="100" value="72" /></label>
+            <input id="power" type="hidden" value="80" />
+            <output id="powerValue" hidden>80%</output>
             <label class="course-vertical-control" for="grip"><span>短く</span><output id="gripValue">標準</output><input id="grip" type="range" min="0" max="100" value="0" /></label>
           </div>
           <div class="course-aim-control">
@@ -65,7 +71,6 @@
               </span>
             </div>
           </div>
-          <button id="hit" class="hit-button course-hit" type="button">ショット</button>
         </div>
       </section>
 
@@ -75,12 +80,14 @@
         <p>旗はピン位置、黄色の点線は予測弾道です。横風・横回転による左右のずれは含みません。</p>
       </section>
 
-      <section id="playScreen" class="mobile-screen play-screen" aria-label="プレイ画面">
-        <p class="caddie-row" role="status"><span class="caddie-label">キャディ</span><span id="message">フェアウェイ中央を狙ってみよう。</span></p>
-        <div class="play-decision" aria-label="ショットの実行">
-          <button id="nextPoint" class="minor-button next-hole" type="button" hidden>次に行く</button>
-          <button id="nextHole" class="minor-button next-hole" type="button" hidden>次のホールへ</button>
+      <section id="swingPanel" class="swing-panel" aria-label="ショットタイミング">
+        <div class="swing-track-wrap">
+          <div id="swingTrack" class="swing-track" aria-hidden="true">
+            <span class="swing-target-zone"></span><span class="swing-power-zone"></span><span class="swing-putt-reference"></span><span class="swing-center-line"></span><span id="swingMarker" class="swing-marker"></span>
+          </div>
         </div>
+        <p id="swingFeedback" class="swing-feedback" role="status" hidden></p>
+        <button id="hit" class="hit-button swing-hit" type="button">スイング</button>
       </section>
 
       <section id="settingsScreen" class="mobile-screen settings-screen" aria-label="ラウンド設定" hidden>
