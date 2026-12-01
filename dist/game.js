@@ -539,6 +539,7 @@ const state = {
 
 const swing = { phase: 'ready', position: 0, follow: null, top: null, puttStrength: null, previousTime: 0, timer: null, motion: 0 };
 const SWING_SPEED = 1.05;
+const PUTT_MARKER_SPEED = SWING_SPEED / 2;
 const FOLLOW_DISTANCE_BONUS = .1;
 const PERFECT_IMPACT_SPOT = .025;
 
@@ -1433,7 +1434,7 @@ function stopSwingMarker() {
   swing.previousTime = 0;
 }
 
-function moveSwingMarker(direction) {
+function moveSwingMarker(direction, speed = SWING_SPEED) {
   stopSwingMarker();
   const motion = swing.motion;
   swing.previousTime = performance.now();
@@ -1442,7 +1443,7 @@ function moveSwingMarker(direction) {
     const now = performance.now();
     const elapsed = Math.min(60, now - swing.previousTime) / 1000;
     swing.previousTime = now;
-    swing.position = Math.max(-1, Math.min(1, swing.position + direction * elapsed * SWING_SPEED));
+    swing.position = Math.max(-1, Math.min(1, swing.position + direction * elapsed * speed));
     renderSwing();
     // 端まで来たら止める。押し逃しても、その位置で段階を確定できる。
     if (swing.position <= -1 || swing.position >= 1) {
@@ -1515,7 +1516,7 @@ function advanceSwing() {
     if (swing.phase === 'ready') {
       swing.position = 0; swing.phase = 'putt-strength';
       renderSwing('');
-      moveSwingMarker(-1);
+      moveSwingMarker(-1, PUTT_MARKER_SPEED);
       return;
     }
     if (swing.phase === 'putt-strength') {
@@ -1523,7 +1524,7 @@ function advanceSwing() {
       ui.power.value = String(Math.max(5, Math.round(swing.puttStrength * 100)));
       swing.phase = 'putt-impact';
       renderSwing('');
-      moveSwingMarker(1);
+      moveSwingMarker(1, PUTT_MARKER_SPEED);
       updateUI(); drawCourse();
       return;
     }
