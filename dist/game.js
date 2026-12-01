@@ -2374,8 +2374,19 @@ function drawPuttView() {
   }
   const ball = greenLevelProject(state.ball, view);
   const radius = Math.max(4, 12 - ball.depth / 12);
-  // プレイヤー視点でも、狙いを変えた結果がどちらへ出るか確認できる。
+  // 方向線は常時出す。距離を表さず、現在の狙いだけをカップ距離まで伸ばす。
   if (!state.puttRolling && !state.cupIn) {
+    const plan = shotPlan();
+    const pinDistance = Math.max(.15, dist(state.ball, world.pin));
+    const directionEnd = greenLevelProject({ x: state.ball.x + plan.direction.x * pinDistance, y: state.ball.y + plan.direction.y * pinDistance }, view);
+    ctx.save();
+    ctx.setLineDash([8, 9]); ctx.strokeStyle = '#f6ffd3cc'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(ball.x, ball.y); ctx.lineTo(directionEnd.x, directionEnd.y); ctx.stroke();
+    ctx.restore();
+  }
+  // タッチ決定後だけ、平坦基準の停止目安を表示する。タッチを決める前は
+  // 前回の値で描かれた線が誤解を招くため、距離のガイドを出さない。
+  if (!state.puttRolling && !state.cupIn && swing.phase === 'putt-impact') {
     const plan = shotPlan();
     // 停止ガイドは平面基準の2Dオーバーレイ。傾斜・芝目・起伏は一切混ぜない。
     // 現在のパワーでの画面距離を半径にし、狙い角を変えても必ず同一半径を保つ。
