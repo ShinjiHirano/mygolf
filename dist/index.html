@@ -211,14 +211,14 @@
           </div>
           <button class="close-button" value="cancel" aria-label="閉じる">×</button>
         </div>
-        <p class="layout-editor-note">平面図ではノードをドラッグして経路を編集します。断面図では、選択したノードを上下へドラッグして高さを変えます。実在コースの形状を再現するものではありません。</p>
+        <p class="layout-editor-note">平面図ではノードをドラッグして経路を編集し、グリーン・池・バンカーは選択して移動・変形します。断面図では白い点を上下へドラッグして高さ、左右へドラッグしてティーからの距離を変えます。どちらも選択したノードだけが動きます。実在コースの形状を再現するものではありません。</p>
         <label class="layout-hole-picker" for="layoutHole">編集するホール <select id="layoutHole" aria-label="編集するホール"></select></label>
         <canvas id="layoutPreview" width="800" height="440" aria-label="編集中コースのレイアウトプレビュー"></canvas>
         <p id="layoutPreviewSummary" class="layout-preview-summary"></p>
         <section class="layout-profile-section" aria-labelledby="layoutProfileTitle">
           <div><h3 id="layoutProfileTitle">高低差の断面</h3><output id="layoutProfileSummary"></output></div>
           <canvas id="layoutProfile" width="800" height="250" aria-label="ティーからグリーンまでの高低差断面図"></canvas>
-          <p>ティーからグリーンへ進む主経路の高さです。選択したノードを上下へドラッグして、登り・下り・台地を設計できます。</p>
+          <p>ティーからグリーンへ進む主経路の高さです。白い点を上下へドラッグして登り・下り・台地を、左右へドラッグして距離を設計できます。ほかのノードは自動で動きません。右端の点がグリーンです。</p>
         </section>
         <section class="layout-controls" aria-label="ホールの特徴">
           <div class="layout-control-row">
@@ -228,6 +228,14 @@
           <div class="layout-control-row">
             <span>ノード</span>
             <div class="choice-buttons"><button id="addLayoutNode" type="button">選択区間に追加</button><button id="deleteLayoutNode" type="button">選択ノードを削除</button></div>
+          </div>
+          <div class="layout-control-row">
+            <span>選択した要素</span>
+            <button id="deleteLayoutObject" type="button" disabled>選択を削除</button>
+          </div>
+          <div class="layout-control-row">
+            <span>現在ホールのレイアウト</span>
+            <button id="resetLayoutToBrief" type="button">諸元に戻す</button>
           </div>
           <div class="layout-control-row">
             <span>距離</span>
@@ -246,8 +254,16 @@
             <input id="firstCutWidth" type="range" min="0" max="12" step="1" />
           </div>
           <div class="layout-control-row">
-            <span>グリーン楕円</span>
-            <div class="choice-buttons"><button id="greenWider" type="button">横を広げる</button><button id="greenDeeper" type="button">奥へ伸ばす</button></div>
+            <label for="objectLength">選択した楕円・コース方向 <output id="objectLengthValue">未選択</output></label>
+            <input id="objectLength" type="range" step="2" disabled />
+          </div>
+          <div class="layout-control-row">
+            <label for="objectWidth">選択した楕円・横幅 <output id="objectWidthValue">未選択</output></label>
+            <input id="objectWidth" type="range" step="2" disabled />
+          </div>
+          <div class="layout-control-row">
+            <label for="objectAngle">選択した楕円・傾き <output id="objectAngleValue">未選択</output></label>
+            <input id="objectAngle" type="range" min="-90" max="90" step="5" value="0" disabled />
           </div>
           <div class="layout-control-row">
             <span>配置する要素</span>

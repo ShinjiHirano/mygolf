@@ -27,15 +27,15 @@ const ui = {
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
   scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), showShotReview: document.querySelector('#showShotReview'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'), shotReviewPanel: document.querySelector('#shotReviewPanel'), reviewHole: document.querySelector('#reviewHole'), shotReviewMap: document.querySelector('#shotReviewMap'), shotReviewInfo: document.querySelector('#shotReviewInfo'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'), savedCourses: document.querySelector('#savedCourses'), loadSavedCourse: document.querySelector('#loadSavedCourse'), deleteSavedCourse: document.querySelector('#deleteSavedCourse'), courseLibraryInfo: document.querySelector('#courseLibraryInfo'), resumeRound: document.querySelector('#resumeRound'), roundResumeInfo: document.querySelector('#roundResumeInfo'),
-  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), adoptLayoutLength: document.querySelector('#adoptLayoutLength'), fitLayoutToTarget: document.querySelector('#fitLayoutToTarget'), layoutTotalLength: document.querySelector('#layoutTotalLength'), setLayoutTotalLength: document.querySelector('#setLayoutTotalLength'), fairwayWidth: document.querySelector('#fairwayWidth'), fairwayWidthValue: document.querySelector('#fairwayWidthValue'), firstCutWidth: document.querySelector('#firstCutWidth'), firstCutWidthValue: document.querySelector('#firstCutWidthValue'), greenWider: document.querySelector('#greenWider'), greenDeeper: document.querySelector('#greenDeeper'), treeHeight: document.querySelector('#treeHeight'), treeHeightValue: document.querySelector('#treeHeightValue'), placementHint: document.querySelector('#placementHint'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
+  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), deleteLayoutObject: document.querySelector('#deleteLayoutObject'), resetLayoutToBrief: document.querySelector('#resetLayoutToBrief'), adoptLayoutLength: document.querySelector('#adoptLayoutLength'), fitLayoutToTarget: document.querySelector('#fitLayoutToTarget'), layoutTotalLength: document.querySelector('#layoutTotalLength'), setLayoutTotalLength: document.querySelector('#setLayoutTotalLength'), fairwayWidth: document.querySelector('#fairwayWidth'), fairwayWidthValue: document.querySelector('#fairwayWidthValue'), firstCutWidth: document.querySelector('#firstCutWidth'), firstCutWidthValue: document.querySelector('#firstCutWidthValue'), objectLength: document.querySelector('#objectLength'), objectLengthValue: document.querySelector('#objectLengthValue'), objectWidth: document.querySelector('#objectWidth'), objectWidthValue: document.querySelector('#objectWidthValue'), objectAngle: document.querySelector('#objectAngle'), objectAngleValue: document.querySelector('#objectAngleValue'), treeHeight: document.querySelector('#treeHeight'), treeHeightValue: document.querySelector('#treeHeightValue'), placementHint: document.querySelector('#placementHint'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
 
 const world = { w: 100, h: 195, green: { x: 0, y: 168, r: 17 }, pin: { x: 2, y: 169 } };
 // 描画とライ判定で共有するハザード形状。見えている場所だけがハザードになる。
 const bundledHazards = {
-  water: { x: 25, y: 87, rx: 14, ry: 16, rotation: -.3 },
-  bunker: { x: -22, y: 152, rx: 15, ry: 8, rotation: -.2 },
+  waters: [{ x: 25, y: 87, rx: 14, ry: 16, rotation: -.3 }],
+  bunkers: [{ x: -22, y: 152, rx: 15, ry: 8, rotation: -.2 }],
 };
 let hazards = bundledHazards;
 // 公開版に同梱する架空の3ホール。ホール切替と地形差を試すためのデータ。
@@ -64,7 +64,11 @@ let selectedLayoutObject = null;
 let aimMapDragging = false;
 
 function cloneHazards(source) {
-  return Object.fromEntries(Object.entries(source).map(([name, hazard]) => [name, hazard ? { ...hazard } : null]));
+  return {
+    // 旧形式の water / bunker を読み込んだ場合も、複数配置形式へ読み替える。
+    waters: (source.waters ?? (source.water ? [source.water] : [])).map(water => ({ ...water })),
+    bunkers: (source.bunkers ?? (source.bunker ? [source.bunker] : [])).map(bunker => ({ ...bunker })),
+  };
 }
 
 // 同じ seed と諸元からは必ず同じ架空コースを組み立てる。実在レイアウトを
@@ -156,18 +160,27 @@ function routeFrameAt(nodes, progress, lateral = 0) {
   return { x: here.x + dy / length * lateral, y: here.y - dx / length * lateral, z: here.z, rotation: Math.atan2(dy, dx) };
 }
 
+function routeAnchorFrame(nodes, anchor) {
+  const frame = routeFrameAt(nodes, anchor.progress, anchor.lateral);
+  const forward = anchor.forward ?? 0;
+  return { ...frame, x: frame.x + Math.cos(frame.rotation) * forward, y: frame.y + Math.sin(frame.rotation) * forward };
+}
+
 function routeAnchorForPoint(nodes, point) {
   const total = routeLength(nodes) || 1;
-  let covered = 0, best = { distance: Infinity, progress: 0, lateral: 0 };
+  let covered = 0, best = { distance: Infinity, progress: 0, lateral: 0, forward: 0 };
   for (let index = 1; index < nodes.length; index += 1) {
     const start = nodes[index - 1], end = nodes[index], dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx, dy) || 1;
-    const ratio = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (length * length)));
-    const x = start.x + dx * ratio, y = start.y + dy * ratio, lateral = (point.x - x) * dy / length - (point.y - y) * dx / length;
+    const rawRatio = ((point.x - start.x) * dx + (point.y - start.y) * dy) / (length * length);
+    const ratio = Math.max(0, Math.min(1, rawRatio));
+    const forward = index === 1 && rawRatio < 0 ? rawRatio * length : index === nodes.length - 1 && rawRatio > 1 ? (rawRatio - 1) * length : 0;
+    const x = start.x + dx * ratio + dx / length * forward, y = start.y + dy * ratio + dy / length * forward;
+    const lateral = (point.x - x) * dy / length - (point.y - y) * dx / length;
     const distance = Math.hypot(point.x - x, point.y - y);
-    if (distance < best.distance) best = { distance, progress: (covered + length * ratio) / total, lateral };
+    if (distance < best.distance) best = { distance, progress: (covered + length * ratio) / total, lateral, forward };
     covered += length;
   }
-  return { progress: best.progress, lateral: best.lateral };
+  return { progress: best.progress, lateral: best.lateral, forward: best.forward };
 }
 
 // ノード間を「幅を持つカプセル（線分＋両端の丸）」として扱う。
@@ -214,11 +227,13 @@ function buildHoleFromBrief(briefHole, random, style) {
   const teeNode = routeNodes[0], greenNode = routeNodes[routeNodes.length - 1];
   const layout = briefHole.layout;
   const doglegX = greenNode.x;
-  const greenY = greenNode.y;
-  const greenX = greenNode.x;
+  const greenX = greenNode.x + (layout?.green?.offsetX ?? 0);
+  const greenY = greenNode.y + (layout?.green?.offsetY ?? 0);
   const hazardInput = briefHole.hazards ?? [];
   const hasWater = hazardInput.some(hazard => hazard.startsWith('water-'));
-  const hasBunker = hazardInput.some(hazard => hazard.startsWith('bunker-')) || !hasWater;
+  // バンカーは諸元で明示されたもの、または編集画面で配置したものだけを使う。
+  // ハザード指定のないホールへ仮バンカーを補完しない。
+  const hasBunker = hazardInput.some(hazard => hazard.startsWith('bunker-'));
   const waterSide = hazardInput.find(hazard => hazard.startsWith('water-'))?.endsWith('left') ? -1 : 1;
   const bunkerSide = hazardInput.find(hazard => hazard.startsWith('bunker-'))?.endsWith('right') ? 1 : -1;
   const treeDensity = layout ? 'none' : (briefHole.treeDensity ?? 'none');
@@ -233,23 +248,27 @@ function buildHoleFromBrief(briefHole, random, style) {
       canopyRadius: 4.7 + random() * 1.4, canopyBase: 2.8 + random() * .6, canopyTop: 11.5 + random() * 3,
     };
   });
-  const greenShape = layout?.green ?? { radiusX: 16, radiusY: 11 };
+  const greenShape = layout?.green ?? { radiusX: 16, radiusY: 11, offsetX: 0, offsetY: 0, angle: 0 };
   const greenRadius = Math.max(greenShape.radiusX, greenShape.radiusY);
+  const finalSegment = routeNodes.length > 1 ? { x: greenNode.x - routeNodes[routeNodes.length - 2].x, y: greenNode.y - routeNodes[routeNodes.length - 2].y } : { x: 0, y: 1 };
+  const greenRotation = Math.atan2(finalSegment.y, finalSegment.x) + (greenShape.angle ?? 0) * Math.PI / 180;
   const objects = layout?.objects;
-  const anchoredHazard = (object, fallback) => object ? (() => { const point = routeFrameAt(routeNodes, object.anchor.progress, object.anchor.lateral); return { x: point.x, y: point.y, rx: object.rx, ry: object.ry, rotation: point.rotation }; })() : fallback;
+  const anchoredHazard = (object, fallback) => object ? (() => { const point = routeAnchorFrame(routeNodes, object.anchor); return { x: point.x, y: point.y, rx: object.rx, ry: object.ry, rotation: point.rotation + (object.angle ?? 0) * Math.PI / 180 }; })() : fallback;
+  const waterObjects = objects?.waters ?? (objects?.water ? [objects.water] : []);
+  const bunkerObjects = objects?.bunkers ?? (objects?.bunker ? [objects.bunker] : []);
   const placedTrees = (objects?.trees ?? []).map(tree => {
-    const point = routeFrameAt(routeNodes, tree.anchor.progress, tree.anchor.lateral);
+    const point = routeAnchorFrame(routeNodes, tree.anchor);
     return { x: point.x, y: point.y, trunkRadius: 1.1, trunkHeight: tree.height * .22, canopyRadius: tree.canopyRadius, canopyBase: tree.height * .28, canopyTop: tree.height };
   });
   const groveTrees = (objects?.groves ?? []).flatMap(grove => Array.from({ length: 9 }, (_, index) => {
     const angle = index * 2.4, radius = 4 + (index % 3) * 4;
     const forward = Math.sin(angle) * radius, lateral = Math.cos(angle) * radius;
-    const point = routeFrameAt(routeNodes, grove.anchor.progress + forward / Math.max(1, lengthM), grove.anchor.lateral + lateral);
+    const point = routeAnchorFrame(routeNodes, { ...grove.anchor, progress: grove.anchor.progress + forward / Math.max(1, lengthM), lateral: grove.anchor.lateral + lateral });
     return { x: point.x, y: point.y, trunkRadius: 1, trunkHeight: 2.5, canopyRadius: 4.6 + (index % 2), canopyBase: 3, canopyTop: grove.height };
   }));
   return {
     par: briefHole.par, lengthYd: briefHole.lengthYd, measuredLengthYd: lengthM / .9144, generated: true, doglegX,
-    tee: { x: teeNode.x, y: teeNode.y }, green: { x: greenX, y: greenY, r: greenRadius, radiusX: greenShape.radiusX, radiusY: greenShape.radiusY }, routeNodes,
+    tee: { x: teeNode.x, y: teeNode.y }, green: { x: greenX, y: greenY, r: greenRadius, radiusX: greenShape.radiusX, radiusY: greenShape.radiusY, rotation: greenRotation }, routeNodes,
     // lengthYd と初期の「残り」表示を一致させるため、生成時のピンはグリーン中心に置く。
     pin: { x: greenX, y: greenY },
     // 諸元JSONを読み込んだ直後は完全フラット。高低差はレイアウト編集のノードZでだけ与える。
@@ -258,8 +277,12 @@ function buildHoleFromBrief(briefHole, random, style) {
       slopeX: 0, slopeY: 0, routeNodes, features: [],
     },
     hazards: {
-      water: anchoredHazard(objects?.water, hasWater ? { x: doglegX * .52 + waterSide * 28, y: greenY * .5, rx: 14, ry: 16, rotation: 0 } : null),
-      bunker: anchoredHazard(objects?.bunker, hasBunker ? { x: greenX + bunkerSide * (greenRadius + 10), y: greenY - 16, rx: 11, ry: 6, rotation: 0 } : null),
+      waters: waterObjects.length
+        ? waterObjects.map(object => anchoredHazard(object))
+        : (hasWater ? [{ x: doglegX * .52 + waterSide * 28, y: greenY * .5, rx: 14, ry: 16, rotation: 0 }] : []),
+      bunkers: bunkerObjects.length
+        ? bunkerObjects.map(object => anchoredHazard(object))
+        : (hasBunker ? [{ x: greenX + bunkerSide * (greenRadius + 10), y: greenY - 16, rx: 11, ry: 6, rotation: 0 }] : []),
     },
     trees: layout ? [...placedTrees, ...groveTrees] : trees, note: generatorNote(briefHole),
   };
@@ -283,21 +306,30 @@ function currentLayoutHole() {
 function editableRoute(hole) {
   if (!hole.layout) hole.layout = { nodes: initialRouteNodes(hole) };
   hole.layout.nodes.forEach(node => { if (node.firstCut === undefined) node.firstCut = 5; });
-  hole.layout.green ??= { radiusX: 16, radiusY: 11 };
-  hole.layout.objects ??= { water: null, bunker: null, trees: [], groves: [] };
+  hole.layout.green ??= { radiusX: 16, radiusY: 11, offsetX: 0, offsetY: 0, angle: 0 };
+  hole.layout.green.offsetX ??= 0; hole.layout.green.offsetY ??= 0; hole.layout.green.angle ??= 0;
+  hole.layout.objects ??= { waters: [], bunkers: [], trees: [], groves: [] };
+  const objects = hole.layout.objects;
+  objects.waters ??= objects.water ? [objects.water] : [];
+  objects.bunkers ??= objects.bunker ? [objects.bunker] : [];
+  objects.trees ??= []; objects.groves ??= [];
+  delete objects.water;
+  delete objects.bunker;
   return hole.layout.nodes;
 }
 
 function layoutCanvasProjection(nodes) {
   const padding = 54, width = ui.layoutPreview.width, height = ui.layoutPreview.height;
-  const minX = Math.min(...nodes.map(node => node.x - node.width / 2)) - 24;
-  const maxX = Math.max(...nodes.map(node => node.x + node.width / 2)) + 24;
-  const minY = Math.min(...nodes.map(node => node.y)) - 22;
-  const maxY = Math.max(...nodes.map(node => node.y)) + 22;
-  const scale = Math.min((width - padding * 2) / Math.max(1, maxX - minX), (height - padding * 2) / Math.max(1, maxY - minY));
+  const tee = nodes[0];
+  // ティーを常に下辺中央の基準点にする。全体の外接範囲を基準にすると、
+  // ノードを横へ動かすたびにティーまで逆方向へ動いて見えてしまう。
+  const lateralExtent = Math.max(36, ...nodes.map(node => Math.abs(node.x - tee.x) + node.width / 2 + 28));
+  const aheadExtent = Math.max(80, ...nodes.map(node => node.y - tee.y + 72));
+  const behindExtent = Math.max(28, ...nodes.map(node => tee.y - node.y + 28));
+  const scale = Math.min((width - padding * 2) / (lateralExtent * 2), (height - padding * 2) / (aheadExtent + behindExtent));
   return {
-    project: point => ({ x: padding + (point.x - minX) * scale, y: height - padding - (point.y - minY) * scale }),
-    unproject: point => ({ x: minX + (point.x - padding) / scale, y: minY + (height - padding - point.y) / scale }),
+    project: point => ({ x: width / 2 + (point.x - tee.x) * scale, y: height - padding - (point.y - tee.y) * scale }),
+    unproject: point => ({ x: tee.x + (point.x - width / 2) / scale, y: tee.y + (height - padding - point.y) / scale }),
     scale,
   };
 }
@@ -325,6 +357,13 @@ function drawLayoutPreview() {
   const nodes = editableRoute(briefHole);
   const { project, scale } = layoutCanvasProjection(nodes);
   const tee = project(generated.tee), green = project(generated.green);
+  // 編集中の池はソースオブジェクトから直接描く。選択枠の有無に関係なく、
+  // 作成直後から水面として見えるようにする。
+  const placedWaters = briefHole.layout.objects.waters;
+  const previewWaters = placedWaters.length ? placedWaters.map(water => {
+    const frame = routeAnchorFrame(nodes, water.anchor);
+    return { x: frame.x, y: frame.y, rx: water.rx, ry: water.ry, rotation: frame.rotation + (water.angle ?? 0) * Math.PI / 180 };
+  }) : generated.hazards.waters;
   const drawRibbon = (extra, color) => {
     const left = [], right = [];
     nodes.forEach((node, nodeIndex) => {
@@ -346,32 +385,56 @@ function drawLayoutPreview() {
     previewContext.fillStyle = gradient; previewContext.beginPath(); previewContext.arc(p.x, p.y, radius, 0, Math.PI * 2); previewContext.fill();
     previewContext.fillStyle = feature.height >= 0 ? '#dff4a8' : '#8bd2ca'; previewContext.font = '700 19px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText(feature.height >= 0 ? '山' : '谷', p.x, p.y + 7);
   });
-  if (generated.hazards.water) {
-    const p = project(generated.hazards.water); previewContext.fillStyle = '#2c92bdcc'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, generated.hazards.water.rx * scale, generated.hazards.water.ry * scale, 0, 0, Math.PI * 2); previewContext.fill();
-  }
-  if (generated.hazards.bunker) {
-    const p = project(generated.hazards.bunker); previewContext.fillStyle = '#e6ca7c'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, generated.hazards.bunker.rx * scale, generated.hazards.bunker.ry * scale, 0, 0, Math.PI * 2); previewContext.fill();
-  }
+  previewWaters.forEach(water => {
+    const p = project(water), rx = water.rx * scale, ry = water.ry * scale, rotation = -water.rotation;
+    previewContext.save(); previewContext.globalAlpha = 1; previewContext.globalCompositeOperation = 'source-over';
+    previewContext.beginPath(); previewContext.ellipse(p.x, p.y, rx, ry, rotation, 0, Math.PI * 2);
+    previewContext.fillStyle = '#238fbd'; previewContext.fill(); previewContext.strokeStyle = '#b6efff'; previewContext.lineWidth = 3; previewContext.stroke();
+    previewContext.fillStyle = '#e5faff'; previewContext.font = '800 12px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText('池', p.x, p.y + 4); previewContext.restore();
+  });
+  generated.hazards.bunkers.forEach(bunker => {
+    const p = project(bunker); previewContext.fillStyle = '#e6ca7c'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, bunker.rx * scale, bunker.ry * scale, -bunker.rotation, 0, Math.PI * 2); previewContext.fill();
+  });
   generated.trees.forEach(tree => { const p = project(tree); previewContext.fillStyle = '#17472e'; previewContext.beginPath(); previewContext.arc(p.x, p.y, 7, 0, Math.PI * 2); previewContext.fill(); });
-  previewContext.fillStyle = '#d8f7b0'; previewContext.beginPath(); previewContext.ellipse(green.x, green.y, generated.green.radiusX * scale, generated.green.radiusY * scale, 0, 0, Math.PI * 2); previewContext.fill();
+  // グリーンはフェアウェイ端と独立しているため、常に明確な緑の楕円として描く。
+  // （以前は ellipse の開始・終了角が同じになり、塗りが見えなくなっていた。）
+  previewContext.fillStyle = '#91d761'; previewContext.beginPath(); previewContext.ellipse(green.x, green.y, generated.green.radiusX * scale, generated.green.radiusY * scale, -generated.green.rotation, 0, Math.PI * 2); previewContext.fill();
+  previewContext.strokeStyle = '#efffcd'; previewContext.lineWidth = 3; previewContext.stroke();
+  const greenOffset = Math.hypot(briefHole.layout.green.offsetX, briefHole.layout.green.offsetY);
+  previewContext.fillStyle = '#effbea'; previewContext.font = '700 13px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText('GREEN', green.x, green.y - generated.green.radiusY * scale - 8);
   if (selectedLayoutObject) {
     const object = selectedLayoutObjectData(briefHole);
-    if (object) { const p = project(routeFrameAt(nodes, object.anchor.progress, object.anchor.lateral)); previewContext.strokeStyle = '#ffdf72'; previewContext.lineWidth = 4; previewContext.beginPath(); previewContext.arc(p.x, p.y, 17, 0, Math.PI * 2); previewContext.stroke(); }
+    if (object) {
+      const frame = selectedLayoutObject.kind === 'green' ? null : routeAnchorFrame(nodes, object.anchor);
+      const p = selectedLayoutObject.kind === 'green' ? green : project(frame);
+      previewContext.strokeStyle = '#ffdf72'; previewContext.lineWidth = 4; previewContext.setLineDash([7, 4]); previewContext.beginPath();
+      if (selectedLayoutObject.kind === 'green') previewContext.ellipse(p.x, p.y, object.radiusX * scale, object.radiusY * scale, -generated.green.rotation, 0, Math.PI * 2);
+      else if (['water', 'bunker'].includes(selectedLayoutObject.kind)) {
+        const rotation = -(frame.rotation + (object.angle ?? 0) * Math.PI / 180);
+        previewContext.ellipse(p.x, p.y, object.rx * scale, object.ry * scale, rotation, 0, Math.PI * 2);
+      } else previewContext.arc(p.x, p.y, 17, 0, Math.PI * 2);
+      previewContext.stroke(); previewContext.setLineDash([]);
+    }
   }
   previewContext.fillStyle = '#ecf8e2'; previewContext.fillRect(tee.x - 10, tee.y - 4, 20, 8);
-  previewContext.strokeStyle = '#fff'; previewContext.lineWidth = 3; previewContext.beginPath(); previewContext.moveTo(green.x, green.y); previewContext.lineTo(green.x, green.y - 22); previewContext.stroke();
+  // 編集図では旗竿を描かず、グリーン中央のカップだけを示す。
+  previewContext.fillStyle = '#fff9d7'; previewContext.beginPath(); previewContext.arc(green.x, green.y, 4, 0, Math.PI * 2); previewContext.fill(); previewContext.strokeStyle = '#356a31'; previewContext.lineWidth = 2; previewContext.stroke();
   nodes.forEach((node, nodeIndex) => {
     const p = project(node), selected = nodeIndex === selectedLayoutNodeIndex;
     previewContext.fillStyle = node.kind === 'tee' ? '#f5e69a' : node.kind === 'green' ? '#f3fff0' : '#c6f477';
     previewContext.strokeStyle = selected ? '#ffdf72' : '#063b2d'; previewContext.lineWidth = selected ? 5 : 3;
     previewContext.beginPath(); previewContext.arc(p.x, p.y, selected ? 12 : 9, 0, Math.PI * 2); previewContext.fill(); previewContext.stroke();
-    previewContext.fillStyle = '#effbea'; previewContext.font = '700 14px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText(nodeIndex === 0 ? 'TEE' : nodeIndex === nodes.length - 1 ? 'GREEN' : String(nodeIndex), p.x, p.y - 16);
+    const isGreenEnd = nodeIndex === nodes.length - 1;
+    previewContext.fillStyle = '#effbea'; previewContext.font = '700 14px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText(nodeIndex === 0 ? 'TEE' : isGreenEnd ? (greenOffset > .05 ? 'END' : 'GREEN') : String(nodeIndex), p.x, p.y - 16);
   });
   drawLayoutProfile(generated);
 }
 
 function generatedFairwayHeight(hole, point) {
-  let height = hole.fairway.slopeX * point.x + hole.fairway.slopeY * point.y;
+  // レイアウト編集でノードを上下へ動かした z を断面図にも反映する。
+  // routePointAt() のサンプルとノード自身のどちらにも z が入るため、
+  // グリーンを上げ下げすると右端の点と高低差の表示が即座に変わる。
+  let height = (point.z ?? 0) + hole.fairway.slopeX * point.x + hole.fairway.slopeY * point.y;
   for (const feature of hole.fairway.features) {
     const dx = point.x - feature.x, dy = point.y - feature.y;
     height += feature.height * Math.exp(-(dx * dx + dy * dy) / (2 * feature.radius * feature.radius));
@@ -379,11 +442,32 @@ function generatedFairwayHeight(hole, point) {
   return height;
 }
 
+function layoutProfileDistanceAxis(nodes, farthestDistance = 0) {
+  const total = routeLength(nodes);
+  const maximumYd = Math.max(50, Math.ceil(Math.max(total, farthestDistance) / .9144 / 50) * 50);
+  const maximumDistance = maximumYd * .9144;
+  const graphWidth = ui.layoutProfile.width - 80;
+  return {
+    total, maximumYd, maximumDistance,
+    xForDistance: distance => 46 + Math.max(0, Math.min(maximumDistance, distance)) / maximumDistance * graphWidth,
+  };
+}
+
 function drawLayoutProfile(hole) {
   const profile = ui.layoutProfile;
   const profileContext = profile.getContext('2d');
   const width = profile.width, height = profile.height;
-  const padding = { left: 46, right: 34, top: 25, bottom: 34 };
+  const padding = { left: 46, right: 34, top: 25, bottom: 49 };
+  const route = hole.routeNodes ?? [];
+  const hazardMarkers = [
+    ...hole.hazards.waters.map(water => ({ kind: '池', color: '#69c8e9', hazard: water })),
+    ...hole.hazards.bunkers.map(bunker => ({ kind: 'B', color: '#f0d384', hazard: bunker })),
+  ].map(marker => {
+    const anchor = routeAnchorForPoint(route, marker.hazard);
+    return { ...marker, distance: routeLength(route) * anchor.progress + anchor.forward };
+  });
+  const farthestHazard = Math.max(0, ...hazardMarkers.map(marker => marker.distance));
+  const { total, maximumYd, xForDistance } = layoutProfileDistanceAxis(route, farthestHazard);
   const samples = Array.from({ length: 81 }, (_, index) => {
     const progress = index / 80;
     const point = routePointAt(hole.routeNodes ?? [{ x: 0, y: 0, z: 0, width: 30 }, { x: hole.green.x, y: hole.green.y, z: 0, width: 30 }], progress);
@@ -393,8 +477,8 @@ function drawLayoutProfile(hole) {
   const high = Math.max(...samples.map(sample => sample.height));
   const spread = Math.max(2, high - low);
   const minHeight = low - spread * .18, maxHeight = high + spread * .18;
-  const graphWidth = width - padding.left - padding.right, graphHeight = height - padding.top - padding.bottom;
-  const xFor = progress => padding.left + progress * graphWidth;
+  const graphHeight = height - padding.top - padding.bottom;
+  const xFor = progress => xForDistance(total * progress);
   const yFor = value => padding.top + (maxHeight - value) / (maxHeight - minHeight) * graphHeight;
   profileContext.clearRect(0, 0, width, height);
   profileContext.fillStyle = '#0b402f'; profileContext.fillRect(0, 0, width, height);
@@ -415,12 +499,35 @@ function drawLayoutProfile(hole) {
   });
   profileContext.strokeStyle = '#e9ffd7'; profileContext.lineWidth = 4; profileContext.stroke();
   const start = samples[0].height, finish = samples[samples.length - 1].height, difference = finish - start;
+  const tickCount = maximumYd / 50;
+  profileContext.strokeStyle = '#c9edaf55'; profileContext.lineWidth = 1; profileContext.fillStyle = '#b8d8c1'; profileContext.font = '600 12px system-ui'; profileContext.textAlign = 'center';
+  for (let tick = 0; tick <= tickCount; tick += 1) {
+    const distanceYd = tick * 50, x = xForDistance(distanceYd * .9144);
+    profileContext.beginPath(); profileContext.moveTo(x, height - padding.bottom); profileContext.lineTo(x, height - padding.bottom + 7); profileContext.stroke();
+    profileContext.fillText(`${distanceYd} yd`, x, height - 9);
+  }
+  hazardMarkers.forEach((marker, index) => {
+    const x = xForDistance(marker.distance), y = height - padding.bottom - 5 - index % 2 * 15;
+    profileContext.fillStyle = marker.color; profileContext.beginPath(); profileContext.moveTo(x, y - 7); profileContext.lineTo(x - 5, y + 2); profileContext.lineTo(x + 5, y + 2); profileContext.closePath(); profileContext.fill();
+    profileContext.font = '700 10px system-ui'; profileContext.textAlign = 'center'; profileContext.fillText(`${marker.kind} ${yards(marker.distance)}yd`, x, y - 10);
+  });
+  const editingHole = currentLayoutHole();
+  const selectedHazard = ['water', 'bunker'].includes(selectedLayoutObject?.kind) ? selectedLayoutObjectData(editingHole) : null;
+  if (selectedHazard?.anchor) {
+    const center = total * selectedHazard.anchor.progress + (selectedHazard.anchor.forward ?? 0);
+    const angle = (selectedHazard.angle ?? 0) * Math.PI / 180;
+    // 斜めの楕円も、コース方向へ投影した実効半径を使う。
+    const radius = Math.sqrt((selectedHazard.rx * Math.cos(angle)) ** 2 + (selectedHazard.ry * Math.sin(angle)) ** 2);
+    const start = xForDistance(center - radius), end = xForDistance(center + radius);
+    const color = selectedLayoutObject.kind === 'water' ? '#69c8e9' : '#f0d384';
+    const y = height - padding.bottom + 11;
+    profileContext.strokeStyle = color; profileContext.lineWidth = 6; profileContext.lineCap = 'round'; profileContext.beginPath(); profileContext.moveTo(start, y); profileContext.lineTo(end, y); profileContext.stroke();
+    profileContext.fillStyle = color; profileContext.font = '700 10px system-ui'; profileContext.textAlign = 'center'; profileContext.fillText(`${selectedLayoutObject.kind === 'water' ? '池' : 'バンカー'} ${Math.round(radius * 2)}m`, (start + end) / 2, y + 13);
+  }
   profileContext.fillStyle = '#eaffd7'; profileContext.font = '700 16px system-ui'; profileContext.textAlign = 'center';
-  profileContext.fillText('ティー', xFor(0), height - 10); profileContext.fillText('グリーン', xFor(1), height - 10);
+  profileContext.fillText('TEE', xFor(0), height - padding.bottom + 20); profileContext.fillText('GREEN', xFor(1), height - padding.bottom + 20);
   profileContext.fillStyle = '#b8d8c1'; profileContext.textAlign = 'right'; profileContext.font = '600 13px system-ui';
   profileContext.fillText(`${maxHeight.toFixed(1)} m`, padding.left - 8, yFor(maxHeight) + 5); profileContext.fillText(`${minHeight.toFixed(1)} m`, padding.left - 8, yFor(minHeight) + 5);
-  const route = hole.routeNodes ?? [];
-  const total = routeLength(route) || 1;
   let covered = 0;
   route.forEach((node, index) => {
     if (index) covered += Math.hypot(node.x - route[index - 1].x, node.y - route[index - 1].y);
@@ -428,7 +535,7 @@ function drawLayoutProfile(hole) {
     profileContext.fillStyle = index === selectedLayoutNodeIndex ? '#ffdf72' : '#eaffd7'; profileContext.strokeStyle = '#063b2d'; profileContext.lineWidth = 2;
     profileContext.beginPath(); profileContext.arc(x, y, index === selectedLayoutNodeIndex ? 8 : 6, 0, Math.PI * 2); profileContext.fill(); profileContext.stroke();
   });
-  ui.layoutProfileSummary.textContent = `グリーンまで ${difference >= 0 ? '+' : ''}${difference.toFixed(1)} m　最高差 ${(high - low).toFixed(1)} m`;
+  ui.layoutProfileSummary.textContent = `グリーンまで ${Math.round(total / .9144)} yd　高低差 ${difference >= 0 ? '+' : ''}${difference.toFixed(1)} m　最高差 ${(high - low).toFixed(1)} m`;
 }
 
 function renderLayoutEditor() {
@@ -440,12 +547,33 @@ function renderLayoutEditor() {
   const measuredYd = routeLength(nodes) / .9144, difference = measuredYd - hole.lengthYd;
   ui.layoutNodeInfo.textContent = `${nodes.length} ノード ／ 選択: ${selectedLayoutNodeIndex === 0 ? 'ティー（固定）' : selectedLayoutNodeIndex === nodes.length - 1 ? 'グリーン' : `中間 ${selectedLayoutNodeIndex}`}`;
   ui.deleteLayoutNode.disabled = selectedLayoutNodeIndex === 0 || selectedLayoutNodeIndex === nodes.length - 1;
+  ui.deleteLayoutObject.disabled = !selectedLayoutObject || selectedLayoutObject.kind === 'green';
   const selectedNode = nodes[selectedLayoutNodeIndex];
   ui.fairwayWidth.value = String(selectedNode.width); ui.firstCutWidth.value = String(selectedNode.firstCut ?? 5);
   ui.fairwayWidthValue.textContent = `${selectedNode.width} m`; ui.firstCutWidthValue.textContent = `${selectedNode.firstCut ?? 5} m`;
+  const selectedEllipse = ['green', 'water', 'bunker'].includes(selectedLayoutObject?.kind) ? selectedLayoutObjectData(hole) : null;
+  const ellipseLimits = {
+    green: { length: [12, 56], width: [10, 48] },
+    water: { length: [10, 80], width: [10, 70] },
+    bunker: { length: [8, 60], width: [6, 40] },
+  }[selectedLayoutObject?.kind];
+  ui.objectLength.disabled = !selectedEllipse; ui.objectWidth.disabled = !selectedEllipse; ui.objectAngle.disabled = !selectedEllipse;
+  if (selectedEllipse) {
+    const radiusX = selectedLayoutObject.kind === 'green' ? selectedEllipse.radiusX : selectedEllipse.rx;
+    const radiusY = selectedLayoutObject.kind === 'green' ? selectedEllipse.radiusY : selectedEllipse.ry;
+    ui.objectLength.min = String(ellipseLimits.length[0]); ui.objectLength.max = String(ellipseLimits.length[1]); ui.objectLength.value = String(radiusX * 2);
+    ui.objectWidth.min = String(ellipseLimits.width[0]); ui.objectWidth.max = String(ellipseLimits.width[1]); ui.objectWidth.value = String(radiusY * 2);
+    ui.objectAngle.value = String(selectedEllipse.angle ?? 0);
+    ui.objectLengthValue.textContent = `${radiusX * 2} m`; ui.objectWidthValue.textContent = `${radiusY * 2} m`;
+    ui.objectAngleValue.textContent = `${Number(selectedEllipse.angle ?? 0) >= 0 ? '+' : ''}${selectedEllipse.angle ?? 0}°`;
+  } else {
+    ui.objectLengthValue.textContent = '未選択'; ui.objectWidthValue.textContent = '未選択'; ui.objectAngleValue.textContent = '未選択';
+  }
   ui.treeHeightValue.textContent = `${ui.treeHeight.value} m`;
-  const objectName = selectedLayoutObject && { water: '池', bunker: 'バンカー', tree: '特別な木', grove: '林' }[selectedLayoutObject.kind];
-  ui.placementHint.textContent = layoutPlacementMode ? `${{ water: '池', bunker: 'バンカー', tree: '特別な木', grove: '林' }[layoutPlacementMode]}を置く場所を平面図でクリック` : objectName ? `選択中: ${objectName}（平面図でドラッグして移動）` : '要素を選び、平面図をクリック';
+  const objectName = selectedLayoutObject && `${{ green: 'グリーン', water: '池', bunker: 'バンカー', tree: '特別な木', grove: '林' }[selectedLayoutObject.kind]}${['water', 'bunker'].includes(selectedLayoutObject.kind) ? ` ${selectedLayoutObject.index + 1}` : ''}`;
+  const selectedObject = selectedLayoutObjectData(hole);
+  const objectDistance = selectedObject?.anchor ? `${yards(selectedObject.anchor.progress * routeLength(nodes) + (selectedObject.anchor.forward ?? 0))}yd` : null;
+  ui.placementHint.textContent = layoutPlacementMode ? `${{ water: '池', bunker: 'バンカー', tree: '特別な木', grove: '林' }[layoutPlacementMode]}を置く場所を平面図でクリック` : objectName ? `選択中: ${objectName}${selectedLayoutObject.kind === 'green' ? '（平面図でドラッグして移動）' : `（ティーから ${objectDistance}／平面図でドラッグして移動）`}` : 'グリーン・池・バンカーを選択して、共通の楕円編集で形を調整できます。';
   if (document.activeElement !== ui.layoutTotalLength) ui.layoutTotalLength.value = String(hole.lengthYd);
   ui.layoutPreviewSummary.textContent = `HOLE ${String(Number(ui.layoutHole.value) + 1).padStart(2, '0')} ・ Par ${hole.par}　編集前 ${hole.lengthYd} yd ／ 現在 ${Math.round(measuredYd)} yd（${difference >= 0 ? '+' : ''}${Math.round(difference)} yd）`;
   drawLayoutPreview();
@@ -968,9 +1096,9 @@ async function loadRegisteredCourse(courseId) {
   }
   const record = await databaseRead('courses', courseId);
   if (!record) throw new Error('選択したコースが見つかりません。');
-  const generated = record.layout?.holes
-    ? { title: record.title, holes: cloneCourseData(record.layout.holes), trees: record.layout.holes.map(hole => hole.trees ?? []) }
-    : buildCourseFromBrief(record.sourceBrief);
+  // 保存済みの描画結果ではなく諸元を元に再生成する。これにより旧版が
+  // 置いていた仮バンカーを読み込まず、編集済み layout は sourceBrief 側から復元する。
+  const generated = buildCourseFromBrief(record.sourceBrief);
   activateGeneratedCourse(generated, record.sourceBrief, record.id);
   await setActiveCourseId(record.id);
   await refreshCourseLibrary();
@@ -992,7 +1120,12 @@ async function initializeCourseLibrary() {
 
 function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function yards(meters) { return Math.max(0, Math.round(meters * 1.094)); }
-function onGreen(p = state.ball) { const rx = world.green.radiusX ?? world.green.r, ry = world.green.radiusY ?? world.green.r; return ((p.x - world.green.x) / rx) ** 2 + ((p.y - world.green.y) / ry) ** 2 < 1; }
+function onGreen(p = state.ball) {
+  const rx = world.green.radiusX ?? world.green.r, ry = world.green.radiusY ?? world.green.r, rotation = world.green.rotation ?? 0;
+  const dx = p.x - world.green.x, dy = p.y - world.green.y, cos = Math.cos(rotation), sin = Math.sin(rotation);
+  const localX = dx * cos + dy * sin, localY = -dx * sin + dy * cos;
+  return localX ** 2 / (rx * rx) + localY ** 2 / (ry * ry) < 1;
+}
 function showScreen(name) {
   ui.playScreen.hidden = name !== 'play';
   ui.settingsScreen.hidden = name !== 'settings';
@@ -1116,8 +1249,8 @@ function pointInPolygon(point, polygon) {
 
 function lieFor(p = state.ball) {
   if (onGreen(p)) return 'グリーン';
-  if (inHazard(p, hazards.bunker)) return 'バンカー';
-  if (inHazard(p, hazards.water)) return '池';
+  if (hazards.bunkers.some(bunker => inHazard(p, bunker))) return 'バンカー';
+  if (hazards.waters.some(water => inHazard(p, water))) return '池';
   if (dist(p, currentHole().tee) < 18) return 'ティー';
   const nodes = currentHole().routeNodes;
   if (nodes?.length >= 2) return routeSurfaceAt(nodes, p);
@@ -1286,10 +1419,12 @@ function impactForShot() {
 const GREEN_SLOPE_PER_STEP = .012;
 // 物理的なカップ半径に近い、ゲーム上の中心許容。1.8m の「OK距離」を
 // カップイン扱いにしないため、アプローチとパットで共通に使う。
-const CUP_CAPTURE_RADIUS = .07;
-const CUP_CAPTURE_MAX_SPEED = 1.05;
-// 距離表示が 0yd になる範囲（0.5yd 未満）は、次の操作を強いず自動タップインにする。
-const TAP_IN_DISTANCE = .5 / 1.094;
+// カップ半径からボール半径を引いた、ボール中心が通れる概ねの範囲。
+// 見た目に外れている球を吸い込まないよう、演出上も余裕を持たせすぎない。
+const CUP_CAPTURE_RADIUS = .04;
+const CUP_CAPTURE_MAX_SPEED = .85;
+// 本当にカップ際だけを自動タップインにする。短いパットも基本は自分で打つ。
+const TAP_IN_DISTANCE = .10;
 // 局所起伏の値は形状の強さで、実際の高低差は最大でも数 cm にする。
 const GREEN_FEATURE_HEIGHT_SCALE = .10;
 
@@ -1337,6 +1472,8 @@ function finishTapInIfEligible() {
   const start = { ...state.ball };
   state.ball = { ...world.pin };
   state.cupIn = true;
+  // タップインは得点処理だけで、実際のカップイン用アニメーションは再生しない。
+  state.cupCelebrationStart = 0;
   state.cameraAnchor = null;
   state.animating = false;
   state.puttRolling = false;
@@ -1349,7 +1486,7 @@ function finishTapInIfEligible() {
   if (!Array.isArray(state.shotHistory[state.holeIndex])) state.shotHistory[state.holeIndex] = [];
   state.shotHistory[state.holeIndex].push({ holeIndex: state.holeIndex, number: state.strokes, club: 'putter', lieBefore: 'グリーン', start, landing: { ...world.pin }, stop: { ...world.pin }, lieAfter: 'グリーン', tapIn: true });
   recordHoleScore();
-  setMessage('OK。残り 0yd をタップイン（+1打）しました。');
+  setMessage('タップインしました（+1打）。');
   updateUI(); drawCourse();
   return true;
 }
@@ -1364,6 +1501,32 @@ function puttRollingResistance(direction) {
   const grain = normalize(state.grain);
   const alignment = direction.x * grain.x + direction.y * grain.y;
   return puttRollingDeceleration() * (1 - alignment * .22);
+}
+
+// パットの結果は入力・傾斜・芝目が決まった時点で一意に定まる。
+// 表示中に初めてカップインを決めると、外れて見える球をカップへ移してしまうため、
+// 本番と同じ転がりモデルを細かい固定刻みで先読みする。
+function predictPuttCupIn(start, initialVelocity, fallbackDirection) {
+  let position = { ...start }, velocity = { ...initialVelocity };
+  const step = .008;
+  for (let elapsed = 0; elapsed < 8; elapsed += step) {
+    const previous = { ...position };
+    const downhill = greenDownhillForce(position);
+    velocity.x += downhill.x * step;
+    velocity.y += downhill.y * step;
+    const speedBeforeFriction = Math.hypot(velocity.x, velocity.y);
+    const direction = speedBeforeFriction ? { x: velocity.x / speedBeforeFriction, y: velocity.y / speedBeforeFriction } : fallbackDirection;
+    const speed = Math.max(0, speedBeforeFriction - puttRollingResistance(direction) * step);
+    if (speedBeforeFriction > 0) {
+      velocity.x = velocity.x / speedBeforeFriction * speed;
+      velocity.y = velocity.y / speedBeforeFriction * speed;
+    }
+    position.x += velocity.x * step;
+    position.y += velocity.y * step;
+    if (segmentDistance(previous, position, world.pin) < CUP_CAPTURE_RADIUS) return speed < CUP_CAPTURE_MAX_SPEED;
+    if (speed <= .07) return false;
+  }
+  return false;
 }
 
 // 表示と物理の基準を共通にする。視線（ボール→ピン）に対して、
@@ -1691,6 +1854,8 @@ function drawTrajectoryProfile(plan) {
   const groundSamples = Array.from({ length: 81 }, (_, index) => ({ distance: maxDistance * index / 80, height: groundAt(maxDistance * index / 80) }));
   const apex = flightApex(plan);
   const pinGroundHeight = pinInFront ? groundAt(pinDistance) : 0;
+  const terrainDelta = pinInFront ? pinGroundHeight : groundSamples[groundSamples.length - 1].height;
+  const terrainSummary = `${terrainDelta >= 0 ? '+' : ''}${terrainDelta.toFixed(1)}m ${terrainDelta >= .05 ? '上り' : terrainDelta <= -.05 ? '下り' : 'ほぼ平坦'}`;
   const treeTops = treeProfiles.map(({ tree }) => fairwayHeight(tree) - baseHeight + tree.canopyTop);
   const minHeight = Math.min(-2, ...groundSamples.map(sample => sample.height)) - 1;
   const maxHeight = Math.max(4, apex, pinInFront ? pinGroundHeight + 3.5 : 0, ...treeTops) + 1;
@@ -1709,6 +1874,8 @@ function drawTrajectoryProfile(plan) {
   profileCtx.strokeStyle = '#98d47e'; profileCtx.lineWidth = 2; profileCtx.beginPath();
   groundSamples.forEach((sample, index) => { const x = xAt(sample.distance), y = yAt(sample.height); index ? profileCtx.lineTo(x, y) : profileCtx.moveTo(x, y); });
   profileCtx.stroke();
+  profileCtx.fillStyle = '#aeea98'; profileCtx.font = '10px ui-rounded, sans-serif';
+  profileCtx.fillText(`地面 ${terrainSummary}`, left + 3, 26);
   if (pinInFront && !pinMostlySideways) {
     const pinX = xAt(pinDistance), pinGroundY = yAt(pinGroundHeight), pinTopY = yAt(pinGroundHeight + 3.2);
     profileCtx.strokeStyle = '#f4f1d2'; profileCtx.lineWidth = 1.5; profileCtx.beginPath(); profileCtx.moveTo(pinX, pinGroundY); profileCtx.lineTo(pinX, pinTopY); profileCtx.stroke();
@@ -1751,7 +1918,7 @@ function drawTrajectoryProfile(plan) {
         ? `ピンまで ${yards(pinDistance - plan.range)}yd 届かず`
         : `ピンを ${yards(plan.range - pinDistance)}yd 越える`;
   const lateralStatus = !pinMostlySideways && pinInFront && Math.abs(pinLateral) > 2 ? ` ／ 横ずれ ${yards(Math.abs(pinLateral))}yd` : '';
-  ui.trajectorySummary.textContent = `${pinStatus}${lateralStatus} ／ 最高 ${apex.toFixed(1)}m${treeProfiles.length ? ` ／ 木 ${treeProfiles.length}本` : ''}`;
+  ui.trajectorySummary.textContent = `${pinStatus}${lateralStatus} ／ 地面 ${terrainSummary} ／ 最高 ${apex.toFixed(1)}m${treeProfiles.length ? ` ／ 木 ${treeProfiles.length}本` : ''}`;
 }
 function loadHole(index, announce = true) {
   state.holeIndex = Math.max(0, Math.min(courseHoles.length - 1, index));
@@ -1964,10 +2131,10 @@ function drawAimMap() {
   if (!drawRouteRibbonOnMap(map, point, scale, false, '#70bf68')) {
     const fairway = fairwayOutline(); map.beginPath(); fairway.forEach((value, index) => { const p = point(value); index ? map.lineTo(p.x, p.y) : map.moveTo(p.x, p.y); }); map.closePath(); map.fillStyle = '#70bf68'; map.fill();
   }
-  if (hazards.water) { const p = point(hazards.water); map.fillStyle = '#2c92bd'; map.beginPath(); map.ellipse(p.x, p.y, hazards.water.rx * scale, hazards.water.ry * scale, 0, 0, Math.PI * 2); map.fill(); }
-  if (hazards.bunker) { const p = point(hazards.bunker); map.fillStyle = '#e6ca7c'; map.beginPath(); map.ellipse(p.x, p.y, hazards.bunker.rx * scale, hazards.bunker.ry * scale, 0, 0, Math.PI * 2); map.fill(); }
+  hazards.waters.forEach(water => { const p = point(water); map.fillStyle = '#2c92bd'; map.beginPath(); map.ellipse(p.x, p.y, water.rx * scale, water.ry * scale, -water.rotation, 0, 0, Math.PI * 2); map.fill(); });
+  hazards.bunkers.forEach(bunker => { const p = point(bunker); map.fillStyle = '#e6ca7c'; map.beginPath(); map.ellipse(p.x, p.y, bunker.rx * scale, bunker.ry * scale, -bunker.rotation, 0, 0, Math.PI * 2); map.fill(); });
   activeTrees().forEach(tree => { const p = point(tree); map.fillStyle = '#17472e'; map.beginPath(); map.arc(p.x, p.y, Math.max(3, tree.canopyRadius * scale), 0, Math.PI * 2); map.fill(); });
-  const green = point(world.green); map.fillStyle = '#d8f7b0'; map.beginPath(); map.ellipse(green.x, green.y, (world.green.radiusX ?? world.green.r) * scale, (world.green.radiusY ?? world.green.r) * scale, 0, 0, Math.PI * 2); map.fill();
+  const green = point(world.green); map.fillStyle = '#d8f7b0'; map.beginPath(); map.ellipse(green.x, green.y, (world.green.radiusX ?? world.green.r) * scale, (world.green.radiusY ?? world.green.r) * scale, -(world.green.rotation ?? 0), 0, Math.PI * 2); map.fill();
   const direction = view.forward;
   const aimEnd = point({ x: ball.x + direction.x * radius * .82, y: ball.y + direction.y * radius * .82 });
   map.strokeStyle = '#fff6a5'; map.lineWidth = 4; map.beginPath(); map.moveTo(center.x, center.y); map.lineTo(aimEnd.x, aimEnd.y); map.stroke();
@@ -2028,8 +2195,11 @@ function courseLevelProject(point, view, altitude = 0) {
   // ボール位置を基準に地面の標高差を投影する。これで、ボールは常に足元に置きつつ
   // 前上がり／前下がり、左右の斜面、山と谷が同じ座標系で見える。
   const groundOffset = fairwayHeight(point) - fairwayHeight(view.origin);
-  // 実寸どおりでは画面上で読みにくいため、高低差は少し強調している。
-  const heightPixels = (groundOffset + altitude) * (3.2 + 180 / (Math.max(0, safeForward) + 30));
+  // 木やボールの高さは実寸寄りに保ち、コースの高低差だけを強調する。
+  // 数百yd先の1〜2mの上り下りも、プレイヤー視点で読み取れるようにするため。
+  const distanceScale = 3.2 + 180 / (Math.max(0, safeForward) + 30);
+  const terrainScale = 10 + 360 / (Math.max(0, safeForward) + 30);
+  const heightPixels = groundOffset * terrainScale + altitude * distanceScale;
   return {
     x: canvas.width / 2 + lateral * horizontalScale,
     // 支点（ボール）の投影を引くことで、カメラが回ってもボールは ballY に固定される。
@@ -2134,10 +2304,10 @@ function drawFairwayPlayerView() {
   }
   drawFairwayContours(view);
   // ハザードは判定と同一のワールド形状を、地面に沿って遠近描画する。
-  if (hazards.water) drawGroundEllipse(hazards.water, view, '#2d83b3', '#a6e0ef');
-  if (hazards.bunker) drawGroundEllipse(hazards.bunker, view, '#d9c682', '#f0df9d');
+  hazards.waters.forEach(water => drawGroundEllipse(water, view, '#2d83b3', '#a6e0ef'));
+  hazards.bunkers.forEach(bunker => drawGroundEllipse(bunker, view, '#d9c682', '#f0df9d'));
   // グリーンも onGreen() と同じ半径を地面に投影する。
-  drawGroundEllipse({ x: world.green.x, y: world.green.y, rx: world.green.radiusX ?? world.green.r, ry: world.green.radiusY ?? world.green.r, rotation: 0 }, view, '#a6da72', '#edffd0');
+  drawGroundEllipse({ x: world.green.x, y: world.green.y, rx: world.green.radiusX ?? world.green.r, ry: world.green.radiusY ?? world.green.r, rotation: world.green.rotation ?? 0 }, view, '#a6da72', '#edffd0');
   const pin = courseLevelProject(world.pin, view); const flagHeight = Math.max(18, 1100 / (pin.depth + 18));
   ctx.strokeStyle = '#fff9dc'; ctx.lineWidth = Math.max(2, 5 / (pin.depth / 14 + 1)); ctx.beginPath(); ctx.moveTo(pin.x, pin.y); ctx.lineTo(pin.x, pin.y - flagHeight); ctx.stroke();
   ctx.fillStyle = '#f4d94e'; ctx.beginPath(); ctx.moveTo(pin.x, pin.y - flagHeight); ctx.lineTo(pin.x + flagHeight * .62, pin.y - flagHeight * .82); ctx.lineTo(pin.x, pin.y - flagHeight * .64); ctx.closePath(); ctx.fill();
@@ -2412,15 +2582,17 @@ function drawPuttView() {
     state.puttTrail.forEach((point, index) => { const q = greenLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
     ctx.stroke(); ctx.setLineDash([]);
   }
-  if (state.cupIn) drawCupCelebration(pin);
+  if (state.cupIn && state.cupCelebrationStart) drawCupCelebration(pin);
+  else if (state.cupIn) drawTapInNotice();
   else {
     ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y - radius * .35, radius, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#123d2a66'; ctx.beginPath(); ctx.ellipse(ball.x + radius * .25, ball.y + radius * .35, radius * .9, radius * .28, 0, 0, Math.PI * 2); ctx.fill();
   }
   if (state.cupSuspense && !state.cupIn) {
+    const closeCallText = state.puttResult?.cupIn ? '入るか…？' : '惜しい！';
     ctx.save(); ctx.textAlign = 'center'; ctx.font = '900 36px ui-rounded, sans-serif'; ctx.lineWidth = 8;
-    ctx.strokeStyle = '#0b3a28bb'; ctx.strokeText('入るか…？', canvas.width / 2, canvas.height * .24);
-    ctx.fillStyle = '#f5ffb8'; ctx.fillText('入るか…？', canvas.width / 2, canvas.height * .24); ctx.restore();
+    ctx.strokeStyle = '#0b3a28bb'; ctx.strokeText(closeCallText, canvas.width / 2, canvas.height * .24);
+    ctx.fillStyle = '#f5ffb8'; ctx.fillText(closeCallText, canvas.width / 2, canvas.height * .24); ctx.restore();
   }
   if (state.puttMiss) {
     const progress = Math.min(1, (performance.now() - state.puttMissStart) / 180);
@@ -2454,6 +2626,19 @@ function drawCupCelebration(pin) {
   if (celebrateProgress > 0) {
     ctx.save(); ctx.globalAlpha = celebrateProgress; ctx.textAlign = 'center'; ctx.font = `900 ${30 + celebrateProgress * 12}px ui-rounded, sans-serif`; ctx.lineWidth = 8; ctx.strokeStyle = '#0b3a28bb'; ctx.strokeText('CUP IN!', canvas.width / 2, canvas.height * .27); ctx.fillStyle = '#f5ffb8'; ctx.fillText('CUP IN!', canvas.width / 2, canvas.height * .27); ctx.restore();
   }
+}
+
+function drawTapInNotice() {
+  // 実際のカップインとは区別しつつ、ホールアウトが視覚的にも伝わるようにする。
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.font = '900 34px ui-rounded, sans-serif';
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#0b3a28bb';
+  ctx.strokeText('タップインしました', canvas.width / 2, canvas.height * .27);
+  ctx.fillStyle = '#f5ffb8';
+  ctx.fillText('タップインしました', canvas.width / 2, canvas.height * .27);
+  ctx.restore();
 }
 
 function drawGreenGrid(g, rx, ry, view) {
@@ -2642,11 +2827,14 @@ function startPutt(plan) {
   let lipped = false;
   let suspense = false;
   let cupCloseup = false;
+  let lineToCup = null;
+  let closestCupDistance = Infinity;
+  const willCupIn = predictPuttCupIn(start, velocity, plan.direction);
   state.cameraAnchor = { ...start };
   state.flightHeight = 0;
   state.puttRolling = true;
   state.puttTrail = [{ ...start }];
-  state.puttResult = null;
+  state.puttResult = { cupIn: willCupIn };
   state.cupSuspense = false;
   state.puttMiss = false;
   state.puttMissStart = 0;
@@ -2662,22 +2850,33 @@ function startPutt(plan) {
     lastTime = now;
     const toCup = { x: world.pin.x - position.x, y: world.pin.y - position.y };
     const distanceToCup = Math.hypot(toCup.x, toCup.y);
-    const currentSpeed = Math.hypot(velocity.x, velocity.y);
     const movingTowardCup = velocity.x * toCup.x + velocity.y * toCup.y > 0;
-    const currentDirection = currentSpeed ? { x: velocity.x / currentSpeed, y: velocity.y / currentSpeed } : plan.direction;
-    const likelyToReachCup = currentSpeed * currentSpeed / (2 * puttRollingResistance(currentDirection)) >= distanceToCup * .92;
     // カップ付近へ来たら、入る・外れるに関係なくカップを中心に寄る。
     // これで通過やリップアウトの最後までを、遠景にせず確認できる。
     if (!cupCloseup && distanceToCup < 3.2 && movingTowardCup) {
       state.cameraAnchor = { x: world.pin.x - plan.direction.x * 2.6, y: world.pin.y - plan.direction.y * 2.6 };
       cupCloseup = true;
     }
-    // カップ際の弱い球だけ、物理時間と演出を同時にゆっくりにする。
-    // 強すぎる球はこの間を作らず、そのままリップアウトさせる。
-    if (!suspense && !lipped && distanceToCup < .8 && movingTowardCup && likelyToReachCup && currentSpeed < 1.55) {
-      suspense = true;
+    // 入る球だけ、最後はカップ中心へ向かうことが目で追えるラインにする。
+    // これにより、外れて見えるのに後から吸い込まれる違和感をなくす。
+    if (!lineToCup && willCupIn && distanceToCup < .82 && movingTowardCup) {
+      lineToCup = { start: { ...position }, startedAt: now, duration: 420 };
       state.cupSuspense = true;
       setMessage('入るか…？');
+    }
+    if (lineToCup) {
+      const t = Math.min(1, (now - lineToCup.startedAt) / lineToCup.duration);
+      const ease = 1 - Math.pow(1 - t, 2);
+      position = {
+        x: lineToCup.start.x + (world.pin.x - lineToCup.start.x) * ease,
+        y: lineToCup.start.y + (world.pin.y - lineToCup.start.y) * ease,
+      };
+      state.ball = { ...position };
+      state.puttTrail.push({ ...position });
+      drawCourse();
+      if (t < 1) requestAnimationFrame(frame);
+      else finishPutt({ position: { ...world.pin }, cupIn: true, plan, start, cupCloseup: true });
+      return;
     }
     const dt = rawDt * animationRate * (suspense ? .22 : 1);
     elapsed += dt;
@@ -2694,19 +2893,28 @@ function startPutt(plan) {
     position.y += velocity.y * dt;
 
     const cupDistance = segmentDistance(previous, position, world.pin);
+    closestCupDistance = Math.min(closestCupDistance, cupDistance);
     if (!lipped && cupDistance < CUP_CAPTURE_RADIUS) {
-      if (speed < CUP_CAPTURE_MAX_SPEED) { finishPutt({ position: { ...world.pin }, cupIn: true }); return; }
+      if (willCupIn && speed < CUP_CAPTURE_MAX_SPEED) { finishPutt({ position: { ...world.pin }, cupIn: true, plan, start, cupCloseup: true }); return; }
       // 高速でカップ縁に達した球は横へ弾いて、リップアウトを見せる。
       lipped = true;
       const side = { x: -plan.direction.y, y: plan.direction.x };
       position = { x: world.pin.x + side.x * .2, y: world.pin.y + side.y * .2 };
       velocity = { x: side.x * speed * .45, y: side.y * speed * .45 };
     }
+    // 通過したことは、現在位置からカップへの向きと速度が逆を向いた時点で分かる。
+    // 近くを通った外れ球だけ、その直後からスローの「惜しい！」を出す。
+    const passedCup = (world.pin.x - position.x) * velocity.x + (world.pin.y - position.y) * velocity.y <= 0;
+    if (!suspense && !willCupIn && !lipped && passedCup && closestCupDistance < .55) {
+      suspense = true;
+      state.cupSuspense = true;
+      setMessage('惜しい！');
+    }
     state.ball = { ...position };
     state.puttTrail.push({ ...position });
     drawCourse();
     if (speed > .07 && elapsed < 8) requestAnimationFrame(frame);
-    else finishPutt({ position, cupIn: false, lipped, plan, start, cupCloseup });
+    else finishPutt({ position, cupIn: false, lipped, plan, start, cupCloseup, closeCall: lipped || closestCupDistance < .55 || dist(position, world.pin) < .7 });
   }
   requestAnimationFrame(frame);
 }
@@ -2740,15 +2948,16 @@ function finishPutt(result) {
     // 近い外れは直前からの寄りを保つ。大きくショートしたときも、停止球と
     // カップが同じ画面に入るボール基準の寄りへ切り替える。
     if (!result.cupCloseup) state.cameraAnchor = { ...result.position };
-    state.puttMiss = true;
-    state.puttMissStart = performance.now();
+    const closeCall = Boolean(result.closeCall || result.lipped);
+    state.puttMiss = closeCall;
+    state.puttMissStart = closeCall ? performance.now() : 0;
     state.animating = true;
     const remaining = dist(state.ball, world.pin);
     const passedCup = result.plan && ((state.ball.x - world.pin.x) * result.plan.direction.x + (state.ball.y - world.pin.y) * result.plan.direction.y) > 0;
     const reachedLine = result.start && dist(result.start, state.ball) >= dist(result.start, world.pin) * .9;
     if (result.lipped) setMessage('惜しい！ カップをかすめた、強すぎです。');
-    else if (passedCup) setMessage(`惜しい！ カップを越えて残り ${yards(remaining)} yd。`);
-    else if (reachedLine) setMessage(`惜しい！ ラインを外れて残り ${yards(remaining)} yd。`);
+    else if (closeCall && passedCup) setMessage(`惜しい！ カップを越えて残り ${yards(remaining)} yd。`);
+    else if (closeCall && reachedLine) setMessage(`惜しい！ ラインを外れて残り ${yards(remaining)} yd。`);
     else setMessage(`残念！ あと ${yards(remaining)} yd、届きませんでした。`);
     updateUI();
     function holdMiss(now) {
@@ -2776,7 +2985,13 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
   // フェアウェイ上では結果確認中に、打った時点の景色を保つ。
   // グリーン上だけはパット画面へ即座に切り替える。
   state.awaitingNextPoint = !onGreen();
-  if (!state.awaitingNextPoint) { state.cameraAnchor = null; state.flightView = null; }
+  if (!state.awaitingNextPoint) {
+    state.cameraAnchor = null;
+    state.flightView = null;
+    // グリーンオンは「次に行く」を挟まないため、フェアウェイで行っている
+    // 次打のピン正面化をここでも実行する。
+    aimAtPin();
+  }
   state.puttRolling = false;
   state.puttTrail = [];
   state.approachRolling = false;
@@ -2943,16 +3158,18 @@ function nearestLayoutSegment(point, nodes, project) {
 }
 function layoutObjectHit(hole, nodes, project, point) {
   const objects = hole.layout.objects, candidates = [];
-  ['water', 'bunker'].forEach(kind => { if (objects[kind]) candidates.push({ kind, object: objects[kind], index: null, radius: 28 }); });
+  objects.waters.forEach((object, index) => candidates.push({ kind: 'water', object, index, radius: Math.max(24, object.rx, object.ry) }));
+  objects.bunkers.forEach((object, index) => candidates.push({ kind: 'bunker', object, index, radius: Math.max(20, object.rx, object.ry) }));
   objects.trees.forEach((object, index) => candidates.push({ kind: 'tree', object, index, radius: 16 }));
   objects.groves.forEach((object, index) => candidates.push({ kind: 'grove', object, index, radius: 34 }));
   return candidates.map(candidate => {
-    const frame = routeFrameAt(nodes, candidate.object.anchor.progress, candidate.object.anchor.lateral), screen = project(frame);
+    const frame = routeAnchorFrame(nodes, candidate.object.anchor), screen = project(frame);
     return { ...candidate, distance: Math.hypot(screen.x - point.x, screen.y - point.y) };
   }).filter(candidate => candidate.distance <= candidate.radius).sort((a, b) => a.distance - b.distance)[0] ?? null;
 }
 function selectedLayoutObjectData(hole) {
   if (!selectedLayoutObject) return null;
+  if (selectedLayoutObject.kind === 'green') return hole.layout.green;
   const objects = hole.layout.objects;
   return selectedLayoutObject.index === null ? objects[selectedLayoutObject.kind] : objects[`${selectedLayoutObject.kind}s`]?.[selectedLayoutObject.index];
 }
@@ -2961,11 +3178,25 @@ ui.layoutPreview.addEventListener('pointerdown', event => {
   const nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), { project } = layoutCanvasProjection(nodes);
   if (layoutPlacementMode) {
     const position = layoutCanvasProjection(nodes).unproject(point), anchor = routeAnchorForPoint(nodes, position), objects = hole.layout.objects;
-    if (layoutPlacementMode === 'water') objects.water = { anchor, rx: 15, ry: 18 };
-    if (layoutPlacementMode === 'bunker') objects.bunker = { anchor, rx: 11, ry: 6 };
+    if (layoutPlacementMode === 'water') {
+      objects.waters.push({ anchor, rx: 15, ry: 18, angle: 0 });
+      selectedLayoutObject = { kind: 'water', index: objects.waters.length - 1 };
+    }
+    if (layoutPlacementMode === 'bunker') {
+      objects.bunkers.push({ anchor, rx: 11, ry: 6, angle: 0 });
+      selectedLayoutObject = { kind: 'bunker', index: objects.bunkers.length - 1 };
+    }
     if (layoutPlacementMode === 'tree') objects.trees.push({ id: `tree-${Date.now()}`, anchor, height: Number(ui.treeHeight.value), canopyRadius: 5.5 });
     if (layoutPlacementMode === 'grove') objects.groves.push({ id: `grove-${Date.now()}`, anchor, height: Number(ui.treeHeight.value) });
     layoutPlacementMode = null; renderLayoutEditor(); return;
+  }
+  const greenNode = nodes[nodes.length - 1], green = hole.layout.green;
+  const greenPoint = project({ x: greenNode.x + green.offsetX, y: greenNode.y + green.offsetY });
+  const greenRadius = Math.max(green.radiusX, green.radiusY) * layoutCanvasProjection(nodes).scale;
+  if (Math.hypot(greenPoint.x - point.x, greenPoint.y - point.y) <= Math.max(18, greenRadius)) {
+    selectedLayoutObject = { kind: 'green', index: null };
+    layoutDrag = { kind: 'green' }; ui.layoutPreview.setPointerCapture(event.pointerId);
+    renderLayoutEditor(); return;
   }
   const objectHit = layoutObjectHit(hole, nodes, project, point);
   if (objectHit) {
@@ -2984,6 +3215,12 @@ ui.layoutPreview.addEventListener('pointerdown', event => {
   renderLayoutEditor();
 });
 ui.layoutPreview.addEventListener('pointermove', event => {
+  if (layoutDrag?.kind === 'green') {
+    const hole = currentLayoutHole(), nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), position = layoutCanvasProjection(nodes).unproject(point), greenNode = nodes[nodes.length - 1];
+    hole.layout.green.offsetX = Math.max(-80, Math.min(80, Math.round((position.x - greenNode.x) * 10) / 10));
+    hole.layout.green.offsetY = Math.max(-80, Math.min(80, Math.round((position.y - greenNode.y) * 10) / 10));
+    renderLayoutEditor(); return;
+  }
   if (layoutDrag?.kind === 'object') {
     const hole = currentLayoutHole(), nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), position = layoutCanvasProjection(nodes).unproject(point);
     const object = selectedLayoutObjectData(hole); if (object) object.anchor = routeAnchorForPoint(nodes, position);
@@ -2996,22 +3233,51 @@ ui.layoutPreview.addEventListener('pointermove', event => {
 });
 function endLayoutDrag() { layoutDrag = null; }
 ui.layoutPreview.addEventListener('pointerup', endLayoutDrag); ui.layoutPreview.addEventListener('pointercancel', endLayoutDrag);
+function moveLayoutNodeAlongRoute(nodes, index, distance) {
+  const previous = nodes[index - 1], selected = nodes[index];
+  const dx = selected.x - previous.x, dy = selected.y - previous.y;
+  const segmentLength = Math.hypot(dx, dy) || 1;
+  const direction = { x: dx / segmentLength, y: dy / segmentLength };
+  // 選択したノードだけを、直前の区間の延長線上で動かす。後続ノードは
+  // 一切動かさず、レイアウトの形は編集者が個別に整えられるようにする。
+  // 前のノードとの区間を最低5m残し、JSONとして保存できる座標範囲にも収める。
+  let minDistance = -(segmentLength - 5), maxDistance = Infinity;
+  if (direction.x > 0) maxDistance = Math.min(maxDistance, (750 - selected.x) / direction.x);
+  if (direction.x < 0) maxDistance = Math.min(maxDistance, (-750 - selected.x) / direction.x);
+  if (direction.y > 0) maxDistance = Math.min(maxDistance, (750 - selected.y) / direction.y);
+  if (direction.y < 0) maxDistance = Math.min(maxDistance, (-750 - selected.y) / direction.y);
+  if (direction.x > 0) minDistance = Math.max(minDistance, (-750 - selected.x) / direction.x);
+  if (direction.x < 0) minDistance = Math.max(minDistance, (750 - selected.x) / direction.x);
+  if (direction.y > 0) minDistance = Math.max(minDistance, (-750 - selected.y) / direction.y);
+  if (direction.y < 0) minDistance = Math.max(minDistance, (750 - selected.y) / direction.y);
+  const applied = Math.max(minDistance, Math.min(maxDistance, distance));
+  selected.x = Math.round((selected.x + direction.x * applied) * 10) / 10;
+  selected.y = Math.round((selected.y + direction.y * applied) * 10) / 10;
+}
 ui.layoutProfile.addEventListener('pointerdown', event => {
   const hole = currentLayoutHole(); if (!hole) return;
-  const nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutProfile), total = routeLength(nodes) || 1;
+  const nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutProfile), { xForDistance } = layoutProfileDistanceAxis(nodes);
   let covered = 0, hit = { index: 0, distance: Infinity };
-  nodes.forEach((node, index) => { if (index) covered += Math.hypot(node.x - nodes[index - 1].x, node.y - nodes[index - 1].y); const x = 46 + covered / total * (ui.layoutProfile.width - 80); const distance = Math.abs(point.x - x); if (distance < hit.distance) hit = { index, distance }; });
+  nodes.forEach((node, index) => { if (index) covered += Math.hypot(node.x - nodes[index - 1].x, node.y - nodes[index - 1].y); const x = xForDistance(covered); const distance = Math.abs(point.x - x); if (distance < hit.distance) hit = { index, distance }; });
   selectedLayoutNodeIndex = hit.index;
-  if (hit.distance < 22 && hit.index !== 0) { layoutDrag = { kind: 'z', index: hit.index, y: point.y }; ui.layoutProfile.setPointerCapture(event.pointerId); }
+  if (hit.distance < 22 && hit.index !== 0) {
+    event.preventDefault();
+    layoutDrag = { kind: 'profile', index: hit.index, x: point.x, y: point.y };
+    ui.layoutProfile.setPointerCapture(event.pointerId);
+  }
   renderLayoutEditor();
 });
 ui.layoutProfile.addEventListener('pointermove', event => {
-  if (layoutDrag?.kind !== 'z') return;
-  const point = canvasPointerPosition(event, ui.layoutProfile), node = editableRoute(currentLayoutHole())[layoutDrag.index];
+  if (layoutDrag?.kind !== 'profile') return;
+  event.preventDefault();
+  const point = canvasPointerPosition(event, ui.layoutProfile), nodes = editableRoute(currentLayoutHole()), node = nodes[layoutDrag.index];
+  const { maximumDistance } = layoutProfileDistanceAxis(nodes);
+  moveLayoutNodeAlongRoute(nodes, layoutDrag.index, (point.x - layoutDrag.x) / (ui.layoutProfile.width - 80) * maximumDistance);
   node.z = Math.max(-80, Math.min(80, Math.round((node.z + (layoutDrag.y - point.y) * .06) * 10) / 10)); layoutDrag.y = point.y;
+  layoutDrag.x = point.x;
   renderLayoutEditor();
 });
-ui.layoutProfile.addEventListener('pointerup', endLayoutDrag); ui.layoutProfile.addEventListener('pointercancel', endLayoutDrag);
+ui.layoutProfile.addEventListener('pointerup', endLayoutDrag); ui.layoutProfile.addEventListener('pointercancel', endLayoutDrag); ui.layoutProfile.addEventListener('lostpointercapture', endLayoutDrag);
 ui.addLayoutNode.addEventListener('click', () => {
   const nodes = editableRoute(currentLayoutHole()), index = selectedLayoutSegmentIndex, start = nodes[index], end = nodes[index + 1];
   const node = { id: `n${Date.now().toString(36)}`, kind: 'fairway', x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2, width: (start.width + end.width) / 2 };
@@ -3020,6 +3286,23 @@ ui.addLayoutNode.addEventListener('click', () => {
 ui.deleteLayoutNode.addEventListener('click', () => {
   const nodes = editableRoute(currentLayoutHole()); if (selectedLayoutNodeIndex === 0 || selectedLayoutNodeIndex === nodes.length - 1) return;
   nodes.splice(selectedLayoutNodeIndex, 1); selectedLayoutNodeIndex = Math.max(1, selectedLayoutNodeIndex - 1); selectedLayoutSegmentIndex = Math.max(0, selectedLayoutNodeIndex - 1); renderLayoutEditor();
+});
+ui.deleteLayoutObject.addEventListener('click', () => {
+  const hole = currentLayoutHole();
+  if (!selectedLayoutObject || !hole || !window.confirm('選択した要素を削除しますか？')) return;
+  const { kind, index } = selectedLayoutObject, objects = hole.layout.objects;
+  if (index === null) objects[kind] = null;
+  else objects[`${kind}s`]?.splice(index, 1);
+  selectedLayoutObject = null;
+  renderLayoutEditor();
+});
+ui.resetLayoutToBrief.addEventListener('click', () => {
+  const hole = currentLayoutHole();
+  if (!hole || !window.confirm('このホールのノード・配置要素・形状を諸元ベースの初期状態に戻しますか？')) return;
+  delete hole.layout;
+  editableRoute(hole);
+  selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; selectedLayoutObject = null; layoutPlacementMode = null;
+  renderLayoutEditor();
 });
 ui.adoptLayoutLength.addEventListener('click', () => { const hole = currentLayoutHole(); hole.lengthYd = Math.round(routeLength(editableRoute(hole)) / .9144); renderLayoutEditor(); });
 function fitLayoutToDistance(hole, targetYd) {
@@ -3034,8 +3317,25 @@ ui.setLayoutTotalLength.addEventListener('click', () => {
 });
 ui.fairwayWidth.addEventListener('input', () => { const node = editableRoute(currentLayoutHole())[selectedLayoutNodeIndex]; node.width = Number(ui.fairwayWidth.value); renderLayoutEditor(); });
 ui.firstCutWidth.addEventListener('input', () => { const node = editableRoute(currentLayoutHole())[selectedLayoutNodeIndex]; node.firstCut = Number(ui.firstCutWidth.value); renderLayoutEditor(); });
-ui.greenWider.addEventListener('click', () => { const green = currentLayoutHole().layout.green; green.radiusX = Math.min(28, green.radiusX + 2); renderLayoutEditor(); });
-ui.greenDeeper.addEventListener('click', () => { const green = currentLayoutHole().layout.green; green.radiusY = Math.min(24, green.radiusY + 2); renderLayoutEditor(); });
+function selectedLayoutEllipse() {
+  return ['green', 'water', 'bunker'].includes(selectedLayoutObject?.kind) ? selectedLayoutObjectData(currentLayoutHole()) : null;
+}
+ui.objectLength.addEventListener('input', () => {
+  const ellipse = selectedLayoutEllipse(); if (!ellipse) return;
+  if (selectedLayoutObject.kind === 'green') ellipse.radiusX = Number(ui.objectLength.value) / 2;
+  else ellipse.rx = Number(ui.objectLength.value) / 2;
+  renderLayoutEditor();
+});
+ui.objectWidth.addEventListener('input', () => {
+  const ellipse = selectedLayoutEllipse(); if (!ellipse) return;
+  if (selectedLayoutObject.kind === 'green') ellipse.radiusY = Number(ui.objectWidth.value) / 2;
+  else ellipse.ry = Number(ui.objectWidth.value) / 2;
+  renderLayoutEditor();
+});
+ui.objectAngle.addEventListener('input', () => {
+  const ellipse = selectedLayoutEllipse(); if (!ellipse) return;
+  ellipse.angle = Number(ui.objectAngle.value); renderLayoutEditor();
+});
 ui.treeHeight.addEventListener('input', renderLayoutEditor);
 document.querySelectorAll('[data-place-mode]').forEach(button => button.addEventListener('click', () => { layoutPlacementMode = button.dataset.placeMode; renderLayoutEditor(); }));
 ui.saveLayoutJson.addEventListener('click', () => {

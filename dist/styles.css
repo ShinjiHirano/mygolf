@@ -186,7 +186,7 @@ dialog::backdrop { background: #001a14aa; backdrop-filter: blur(4px); }
 .layout-profile-section > div { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; }
 .layout-profile-section h3 { margin: 0; color: #d8f7b0; font-size: .82rem; }
 .layout-profile-section output { color: #effbea; font-size: .72rem; font-variant-numeric: tabular-nums; }
-#layoutProfile { width: 100%; height: auto; border: 1px solid #83b87a55; border-radius: .5rem; background: #0b402f; }
+#layoutProfile { width: 100%; height: auto; cursor: move; border: 1px solid #83b87a55; border-radius: .5rem; background: #0b402f; }
 .layout-profile-section p { margin: 0; color: #b8d8c1; font-size: .68rem; line-height: 1.4; }
 .layout-controls { display: grid; gap: .35rem; padding: .6rem; border: 1px solid #83b87a66; border-radius: .7rem; background: #062f26; }
 .layout-control-row { display: grid; grid-template-columns: minmax(6.5rem, .8fr) minmax(0, 1.7fr); align-items: center; gap: .55rem; color: #d8f7b0; font-size: .78rem; font-weight: 700; }
