@@ -27,7 +27,7 @@ const ui = {
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
   scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), showShotReview: document.querySelector('#showShotReview'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'), shotReviewPanel: document.querySelector('#shotReviewPanel'), reviewHole: document.querySelector('#reviewHole'), shotReviewMap: document.querySelector('#shotReviewMap'), shotReviewInfo: document.querySelector('#shotReviewInfo'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'), savedCourses: document.querySelector('#savedCourses'), loadSavedCourse: document.querySelector('#loadSavedCourse'), deleteSavedCourse: document.querySelector('#deleteSavedCourse'), courseLibraryInfo: document.querySelector('#courseLibraryInfo'), resumeRound: document.querySelector('#resumeRound'), roundResumeInfo: document.querySelector('#roundResumeInfo'),
-  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), deleteLayoutObject: document.querySelector('#deleteLayoutObject'), resetLayoutToBrief: document.querySelector('#resetLayoutToBrief'), adoptLayoutLength: document.querySelector('#adoptLayoutLength'), fitLayoutToTarget: document.querySelector('#fitLayoutToTarget'), layoutTotalLength: document.querySelector('#layoutTotalLength'), setLayoutTotalLength: document.querySelector('#setLayoutTotalLength'), fairwayWidth: document.querySelector('#fairwayWidth'), fairwayWidthValue: document.querySelector('#fairwayWidthValue'), firstCutWidth: document.querySelector('#firstCutWidth'), firstCutWidthValue: document.querySelector('#firstCutWidthValue'), objectLength: document.querySelector('#objectLength'), objectLengthValue: document.querySelector('#objectLengthValue'), objectWidth: document.querySelector('#objectWidth'), objectWidthValue: document.querySelector('#objectWidthValue'), objectAngle: document.querySelector('#objectAngle'), objectAngleValue: document.querySelector('#objectAngleValue'), treeHeight: document.querySelector('#treeHeight'), treeHeightValue: document.querySelector('#treeHeightValue'), placementHint: document.querySelector('#placementHint'), saveLayoutJson: document.querySelector('#saveLayoutJson'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
+  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), deleteLayoutObject: document.querySelector('#deleteLayoutObject'), resetLayoutToBrief: document.querySelector('#resetLayoutToBrief'), fairwayWidth: document.querySelector('#fairwayWidth'), fairwayWidthValue: document.querySelector('#fairwayWidthValue'), firstCutWidth: document.querySelector('#firstCutWidth'), firstCutWidthValue: document.querySelector('#firstCutWidthValue'), objectLength: document.querySelector('#objectLength'), objectLengthValue: document.querySelector('#objectLengthValue'), objectWidth: document.querySelector('#objectWidth'), objectWidthValue: document.querySelector('#objectWidthValue'), objectAngle: document.querySelector('#objectAngle'), objectAngleValue: document.querySelector('#objectAngleValue'), treeHeight: document.querySelector('#treeHeight'), treeHeightValue: document.querySelector('#treeHeightValue'), placementHint: document.querySelector('#placementHint'), saveLayoutJson: document.querySelector('#saveLayoutJson'), openVirtualReview: document.querySelector('#openVirtualReview'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
 
@@ -61,6 +61,9 @@ let selectedLayoutSegmentIndex = 0;
 let layoutDrag = null;
 let layoutPlacementMode = null;
 let selectedLayoutObject = null;
+let layoutPreviewProjection = null;
+let layoutProfileMaximumDistance = null;
+let layoutProfileHeightRange = null;
 let aimMapDragging = false;
 
 function cloneHazards(source) {
@@ -107,6 +110,7 @@ function validateCourseBrief(pack) {
       nodes.forEach((node, nodeIndex) => {
         if (!node || typeof node.id !== 'string' || !node.id || !isNumberIn(node.x, -750, 750) || !isNumberIn(node.y, -750, 750) || !isNumberIn(node.z, -80, 80) || !isNumberIn(node.width, 12, 80)) fail(`holes[${index}].layout.nodes[${nodeIndex}]`);
       });
+      if (new Set(nodes.map(node => node.id)).size !== nodes.length) fail(`holes[${index}].layout.nodes の pointId 重複`);
       if (nodes[0].kind !== 'tee' || nodes[nodes.length - 1].kind !== 'green') fail(`holes[${index}].layout.nodes の始点または終点`);
     }
     if (hole.dogleg !== undefined && !doglegs.includes(hole.dogleg)) fail(`holes[${index}].dogleg`);
@@ -128,12 +132,35 @@ function routeLength(nodes) {
   return nodes.slice(1).reduce((total, node, index) => total + Math.hypot(node.x - nodes[index].x, node.y - nodes[index].y), 0);
 }
 
+function layoutHoleIdPrefix(hole) {
+  return `h${String(Number(hole.number) || 0).padStart(2, '0')}`;
+}
+
 function initialRouteNodes(hole) {
   const lengthM = hole.lengthYd * .9144;
+  const prefix = layoutHoleIdPrefix(hole);
   return [
-    { id: 'tee', kind: 'tee', x: 0, y: 0, z: 0, width: 30 },
-    { id: 'green', kind: 'green', x: 0, y: lengthM, z: 0, width: 30 },
+    { id: `tee-${prefix}`, kind: 'tee', x: 0, y: 0, z: 0, width: 30 },
+    { id: `green-${prefix}`, kind: 'green', x: 0, y: lengthM, z: 0, width: 30 },
   ];
+}
+
+function normalizeRoutePointIds(hole, nodes) {
+  const used = new Set();
+  const prefix = layoutHoleIdPrefix(hole);
+  nodes.forEach((node, index) => {
+    const endpointId = index === 0 ? `tee-${prefix}` : index === nodes.length - 1 ? `green-${prefix}` : null;
+    if (typeof node.id !== 'string' || !node.id || used.has(node.id)) node.id = endpointId ?? nextRoutePointId(hole, nodes, used);
+    used.add(node.id);
+  });
+}
+
+function nextRoutePointId(hole, nodes, reserved = new Set()) {
+  const prefix = `pt-${layoutHoleIdPrefix(hole)}-`;
+  const used = new Set([...reserved, ...nodes.map(node => node.id)]);
+  let serial = 1;
+  while (used.has(`${prefix}${String(serial).padStart(3, '0')}`)) serial += 1;
+  return `${prefix}${String(serial).padStart(3, '0')}`;
 }
 
 function routeNodesFor(hole) {
@@ -305,6 +332,7 @@ function currentLayoutHole() {
 
 function editableRoute(hole) {
   if (!hole.layout) hole.layout = { nodes: initialRouteNodes(hole) };
+  normalizeRoutePointIds(hole, hole.layout.nodes);
   hole.layout.nodes.forEach(node => { if (node.firstCut === undefined) node.firstCut = 5; });
   hole.layout.green ??= { radiusX: 16, radiusY: 11, offsetX: 0, offsetY: 0, angle: 0 };
   hole.layout.green.offsetX ??= 0; hole.layout.green.offsetY ??= 0; hole.layout.green.angle ??= 0;
@@ -318,7 +346,14 @@ function editableRoute(hole) {
   return hole.layout.nodes;
 }
 
+function resetLayoutViewport() {
+  layoutPreviewProjection = null;
+  layoutProfileMaximumDistance = null;
+  layoutProfileHeightRange = null;
+}
+
 function layoutCanvasProjection(nodes) {
+  if (layoutPreviewProjection) return layoutPreviewProjection;
   const padding = 54, width = ui.layoutPreview.width, height = ui.layoutPreview.height;
   const tee = nodes[0];
   // ティーを常に下辺中央の基準点にする。全体の外接範囲を基準にすると、
@@ -327,11 +362,12 @@ function layoutCanvasProjection(nodes) {
   const aheadExtent = Math.max(80, ...nodes.map(node => node.y - tee.y + 72));
   const behindExtent = Math.max(28, ...nodes.map(node => tee.y - node.y + 28));
   const scale = Math.min((width - padding * 2) / (lateralExtent * 2), (height - padding * 2) / (aheadExtent + behindExtent));
-  return {
+  layoutPreviewProjection = {
     project: point => ({ x: width / 2 + (point.x - tee.x) * scale, y: height - padding - (point.y - tee.y) * scale }),
     unproject: point => ({ x: tee.x + (point.x - width / 2) / scale, y: tee.y + (height - padding - point.y) / scale }),
     scale,
   };
+  return layoutPreviewProjection;
 }
 
 function setLayoutEditorAvailability() {
@@ -425,7 +461,9 @@ function drawLayoutPreview() {
     previewContext.strokeStyle = selected ? '#ffdf72' : '#063b2d'; previewContext.lineWidth = selected ? 5 : 3;
     previewContext.beginPath(); previewContext.arc(p.x, p.y, selected ? 12 : 9, 0, Math.PI * 2); previewContext.fill(); previewContext.stroke();
     const isGreenEnd = nodeIndex === nodes.length - 1;
-    previewContext.fillStyle = '#effbea'; previewContext.font = '700 14px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText(nodeIndex === 0 ? 'TEE' : isGreenEnd ? (greenOffset > .05 ? 'END' : 'GREEN') : String(nodeIndex), p.x, p.y - 16);
+    const pointRole = nodeIndex === 0 ? 'TEE' : isGreenEnd ? (greenOffset > .05 ? 'END' : 'GREEN') : `P${nodeIndex}`;
+    previewContext.fillStyle = '#effbea'; previewContext.font = selected ? '800 13px system-ui' : '700 12px system-ui'; previewContext.textAlign = 'center';
+    previewContext.fillText(`${pointRole} · ${node.id}`, p.x, p.y - 17);
   });
   drawLayoutProfile(generated);
 }
@@ -444,8 +482,12 @@ function generatedFairwayHeight(hole, point) {
 
 function layoutProfileDistanceAxis(nodes, farthestDistance = 0) {
   const total = routeLength(nodes);
-  const maximumYd = Math.max(50, Math.ceil(Math.max(total, farthestDistance) / .9144 / 50) * 50);
-  const maximumDistance = maximumYd * .9144;
+  if (layoutProfileMaximumDistance === null) {
+    const maximumYd = Math.max(50, Math.ceil(Math.max(total, farthestDistance) / .9144 / 50) * 50);
+    layoutProfileMaximumDistance = maximumYd * .9144;
+  }
+  const maximumDistance = layoutProfileMaximumDistance;
+  const maximumYd = maximumDistance / .9144;
   const graphWidth = ui.layoutProfile.width - 80;
   return {
     total, maximumYd, maximumDistance,
@@ -476,7 +518,16 @@ function drawLayoutProfile(hole) {
   const low = Math.min(...samples.map(sample => sample.height));
   const high = Math.max(...samples.map(sample => sample.height));
   const spread = Math.max(2, high - low);
-  const minHeight = low - spread * .18, maxHeight = high + spread * .18;
+  // 高さをドラッグするたびに縦縮尺を変えると、動かしていないポイントまで
+  // 上下にずれて見える。編集開始時の範囲を保持し、選択ポイントだけが動く。
+  if (!layoutProfileHeightRange) {
+    const margin = Math.max(20, spread * .18);
+    layoutProfileHeightRange = {
+      min: low - margin,
+      max: high + margin,
+    };
+  }
+  const { min: minHeight, max: maxHeight } = layoutProfileHeightRange;
   const graphHeight = height - padding.top - padding.bottom;
   const xFor = progress => xForDistance(total * progress);
   const yFor = value => padding.top + (maxHeight - value) / (maxHeight - minHeight) * graphHeight;
@@ -535,7 +586,7 @@ function drawLayoutProfile(hole) {
     profileContext.fillStyle = index === selectedLayoutNodeIndex ? '#ffdf72' : '#eaffd7'; profileContext.strokeStyle = '#063b2d'; profileContext.lineWidth = 2;
     profileContext.beginPath(); profileContext.arc(x, y, index === selectedLayoutNodeIndex ? 8 : 6, 0, Math.PI * 2); profileContext.fill(); profileContext.stroke();
   });
-  ui.layoutProfileSummary.textContent = `グリーンまで ${Math.round(total / .9144)} yd　高低差 ${difference >= 0 ? '+' : ''}${difference.toFixed(1)} m　最高差 ${(high - low).toFixed(1)} m`;
+  ui.layoutProfileSummary.textContent = `高低差 ${difference >= 0 ? '+' : ''}${difference.toFixed(1)} m　最高差 ${(high - low).toFixed(1)} m`;
 }
 
 function renderLayoutEditor() {
@@ -544,11 +595,11 @@ function renderLayoutEditor() {
   const nodes = editableRoute(hole);
   selectedLayoutNodeIndex = Math.max(0, Math.min(nodes.length - 1, selectedLayoutNodeIndex));
   selectedLayoutSegmentIndex = Math.max(0, Math.min(nodes.length - 2, selectedLayoutSegmentIndex));
-  const measuredYd = routeLength(nodes) / .9144, difference = measuredYd - hole.lengthYd;
-  ui.layoutNodeInfo.textContent = `${nodes.length} ノード ／ 選択: ${selectedLayoutNodeIndex === 0 ? 'ティー（固定）' : selectedLayoutNodeIndex === nodes.length - 1 ? 'グリーン' : `中間 ${selectedLayoutNodeIndex}`}`;
+  const selectedNode = nodes[selectedLayoutNodeIndex];
+  const selectedRole = selectedLayoutNodeIndex === 0 ? 'ティー（固定）' : selectedLayoutNodeIndex === nodes.length - 1 ? 'グリーン' : `中間ポイント ${selectedLayoutNodeIndex}`;
+  ui.layoutNodeInfo.textContent = `${nodes.length} ポイント ／ 選択: ${selectedRole} ・ ${selectedNode.id}`;
   ui.deleteLayoutNode.disabled = selectedLayoutNodeIndex === 0 || selectedLayoutNodeIndex === nodes.length - 1;
   ui.deleteLayoutObject.disabled = !selectedLayoutObject || selectedLayoutObject.kind === 'green';
-  const selectedNode = nodes[selectedLayoutNodeIndex];
   ui.fairwayWidth.value = String(selectedNode.width); ui.firstCutWidth.value = String(selectedNode.firstCut ?? 5);
   ui.fairwayWidthValue.textContent = `${selectedNode.width} m`; ui.firstCutWidthValue.textContent = `${selectedNode.firstCut ?? 5} m`;
   const selectedEllipse = ['green', 'water', 'bunker'].includes(selectedLayoutObject?.kind) ? selectedLayoutObjectData(hole) : null;
@@ -574,14 +625,14 @@ function renderLayoutEditor() {
   const selectedObject = selectedLayoutObjectData(hole);
   const objectDistance = selectedObject?.anchor ? `${yards(selectedObject.anchor.progress * routeLength(nodes) + (selectedObject.anchor.forward ?? 0))}yd` : null;
   ui.placementHint.textContent = layoutPlacementMode ? `${{ water: '池', bunker: 'バンカー', tree: '特別な木', grove: '林' }[layoutPlacementMode]}を置く場所を平面図でクリック` : objectName ? `選択中: ${objectName}${selectedLayoutObject.kind === 'green' ? '（平面図でドラッグして移動）' : `（ティーから ${objectDistance}／平面図でドラッグして移動）`}` : 'グリーン・池・バンカーを選択して、共通の楕円編集で形を調整できます。';
-  if (document.activeElement !== ui.layoutTotalLength) ui.layoutTotalLength.value = String(hole.lengthYd);
-  ui.layoutPreviewSummary.textContent = `HOLE ${String(Number(ui.layoutHole.value) + 1).padStart(2, '0')} ・ Par ${hole.par}　編集前 ${hole.lengthYd} yd ／ 現在 ${Math.round(measuredYd)} yd（${difference >= 0 ? '+' : ''}${Math.round(difference)} yd）`;
+  ui.layoutPreviewSummary.textContent = `HOLE ${String(Number(ui.layoutHole.value) + 1).padStart(2, '0')} ・ Par ${hole.par}　${nodes.length} ポイントを個別に編集できます`;
   drawLayoutPreview();
 }
 
 function openLayoutEditor() {
   if (!state.activeCourseSource) return;
   layoutDraft = cloneCourseData(state.activeCourseSource);
+  resetLayoutViewport();
   ui.layoutHole.replaceChildren();
   layoutDraft.holes.forEach((hole, index) => {
     const option = document.createElement('option');
@@ -3141,7 +3192,7 @@ ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTi
 ui.exportCourse.addEventListener('click', exportPack);
 ui.importCourse.addEventListener('click', () => ui.courseFile.click());
 ui.openLayoutEditor.addEventListener('click', openLayoutEditor);
-ui.layoutHole.addEventListener('change', () => { selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; selectedLayoutObject = null; renderLayoutEditor(); });
+ui.layoutHole.addEventListener('change', () => { selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; selectedLayoutObject = null; resetLayoutViewport(); renderLayoutEditor(); });
 function canvasPointerPosition(event, canvasElement) {
   const rect = canvasElement.getBoundingClientRect();
   return { x: (event.clientX - rect.left) * canvasElement.width / rect.width, y: (event.clientY - rect.top) * canvasElement.height / rect.height };
@@ -3190,6 +3241,16 @@ ui.layoutPreview.addEventListener('pointerdown', event => {
     if (layoutPlacementMode === 'grove') objects.groves.push({ id: `grove-${Date.now()}`, anchor, height: Number(ui.treeHeight.value) });
     layoutPlacementMode = null; renderLayoutEditor(); return;
   }
+  // ポイントを最優先でヒットさせる。グリーンやハザードと重なっていても、
+  // ポイントをクリックした場合は必ずその一点だけが選択・移動対象になる。
+  const pointHit = nodes.map((node, index) => ({ index, distance: Math.hypot(project(node).x - point.x, project(node).y - point.y) })).sort((a, b) => a.distance - b.distance)[0];
+  if (pointHit?.distance <= 18) {
+    selectedLayoutNodeIndex = pointHit.index;
+    selectedLayoutSegmentIndex = Math.max(0, Math.min(nodes.length - 2, pointHit.index === nodes.length - 1 ? pointHit.index - 1 : pointHit.index));
+    selectedLayoutObject = null;
+    if (pointHit.index !== 0) { layoutDrag = { kind: 'xy', index: pointHit.index }; ui.layoutPreview.setPointerCapture(event.pointerId); }
+    renderLayoutEditor(); return;
+  }
   const greenNode = nodes[nodes.length - 1], green = hole.layout.green;
   const greenPoint = project({ x: greenNode.x + green.offsetX, y: greenNode.y + green.offsetY });
   const greenRadius = Math.max(green.radiusX, green.radiusY) * layoutCanvasProjection(nodes).scale;
@@ -3204,14 +3265,7 @@ ui.layoutPreview.addEventListener('pointerdown', event => {
     layoutDrag = { kind: 'object', object: selectedLayoutObject }; ui.layoutPreview.setPointerCapture(event.pointerId);
     renderLayoutEditor(); return;
   }
-  const hit = nodes.map((node, index) => ({ index, distance: Math.hypot(project(node).x - point.x, project(node).y - point.y) })).sort((a, b) => a.distance - b.distance)[0];
-  if (hit?.distance <= 18) {
-    selectedLayoutNodeIndex = hit.index;
-    selectedLayoutSegmentIndex = Math.max(0, Math.min(nodes.length - 2, hit.index === nodes.length - 1 ? hit.index - 1 : hit.index));
-    if (hit.index !== 0) { layoutDrag = { kind: 'xy', index: hit.index }; ui.layoutPreview.setPointerCapture(event.pointerId); }
-  } else {
-    const segment = nearestLayoutSegment(point, nodes, project); selectedLayoutSegmentIndex = segment.index;
-  }
+  const segment = nearestLayoutSegment(point, nodes, project); selectedLayoutSegmentIndex = segment.index;
   renderLayoutEditor();
 });
 ui.layoutPreview.addEventListener('pointermove', event => {
@@ -3259,10 +3313,12 @@ ui.layoutProfile.addEventListener('pointerdown', event => {
   const nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutProfile), { xForDistance } = layoutProfileDistanceAxis(nodes);
   let covered = 0, hit = { index: 0, distance: Infinity };
   nodes.forEach((node, index) => { if (index) covered += Math.hypot(node.x - nodes[index - 1].x, node.y - nodes[index - 1].y); const x = xForDistance(covered); const distance = Math.abs(point.x - x); if (distance < hit.distance) hit = { index, distance }; });
+  if (hit.distance >= 22) return;
   selectedLayoutNodeIndex = hit.index;
-  if (hit.distance < 22 && hit.index !== 0) {
+  selectedLayoutObject = null;
+  if (hit.index !== 0) {
     event.preventDefault();
-    layoutDrag = { kind: 'profile', index: hit.index, x: point.x, y: point.y };
+    layoutDrag = { kind: 'profile', index: hit.index, x: point.x, startY: point.y, startZ: nodes[hit.index].z };
     ui.layoutProfile.setPointerCapture(event.pointerId);
   }
   renderLayoutEditor();
@@ -3273,15 +3329,19 @@ ui.layoutProfile.addEventListener('pointermove', event => {
   const point = canvasPointerPosition(event, ui.layoutProfile), nodes = editableRoute(currentLayoutHole()), node = nodes[layoutDrag.index];
   const { maximumDistance } = layoutProfileDistanceAxis(nodes);
   moveLayoutNodeAlongRoute(nodes, layoutDrag.index, (point.x - layoutDrag.x) / (ui.layoutProfile.width - 80) * maximumDistance);
-  node.z = Math.max(-80, Math.min(80, Math.round((node.z + (layoutDrag.y - point.y) * .06) * 10) / 10)); layoutDrag.y = point.y;
+  const graphHeight = ui.layoutProfile.height - 25 - 49;
+  const heightRange = layoutProfileHeightRange.max - layoutProfileHeightRange.min;
+  // 断面図の縦軸と同じ縮尺で、押下位置からのマウス移動を高さへ変換する。
+  // これにより、選択ポイントは縦方向にもマウスの移動量どおり追従する。
+  node.z = Math.max(-80, Math.min(80, Math.round((layoutDrag.startZ + (layoutDrag.startY - point.y) / graphHeight * heightRange) * 10) / 10));
   layoutDrag.x = point.x;
   renderLayoutEditor();
 });
 ui.layoutProfile.addEventListener('pointerup', endLayoutDrag); ui.layoutProfile.addEventListener('pointercancel', endLayoutDrag); ui.layoutProfile.addEventListener('lostpointercapture', endLayoutDrag);
 ui.addLayoutNode.addEventListener('click', () => {
-  const nodes = editableRoute(currentLayoutHole()), index = selectedLayoutSegmentIndex, start = nodes[index], end = nodes[index + 1];
-  const node = { id: `n${Date.now().toString(36)}`, kind: 'fairway', x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2, width: (start.width + end.width) / 2 };
-  nodes.splice(index + 1, 0, node); selectedLayoutNodeIndex = index + 1; renderLayoutEditor();
+  const hole = currentLayoutHole(), nodes = editableRoute(hole), index = selectedLayoutSegmentIndex, start = nodes[index], end = nodes[index + 1];
+  const node = { id: nextRoutePointId(hole, nodes), kind: 'fairway', x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2, width: (start.width + end.width) / 2, firstCut: ((start.firstCut ?? 5) + (end.firstCut ?? 5)) / 2 };
+  nodes.splice(index + 1, 0, node); selectedLayoutNodeIndex = index + 1; selectedLayoutObject = null; renderLayoutEditor();
 });
 ui.deleteLayoutNode.addEventListener('click', () => {
   const nodes = editableRoute(currentLayoutHole()); if (selectedLayoutNodeIndex === 0 || selectedLayoutNodeIndex === nodes.length - 1) return;
@@ -3302,18 +3362,8 @@ ui.resetLayoutToBrief.addEventListener('click', () => {
   delete hole.layout;
   editableRoute(hole);
   selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; selectedLayoutObject = null; layoutPlacementMode = null;
+  resetLayoutViewport();
   renderLayoutEditor();
-});
-ui.adoptLayoutLength.addEventListener('click', () => { const hole = currentLayoutHole(); hole.lengthYd = Math.round(routeLength(editableRoute(hole)) / .9144); renderLayoutEditor(); });
-function fitLayoutToDistance(hole, targetYd) {
-  const nodes = editableRoute(hole), scale = targetYd * .9144 / Math.max(.1, routeLength(nodes)), tee = nodes[0];
-  nodes.slice(1).forEach(node => { node.x = tee.x + (node.x - tee.x) * scale; node.y = tee.y + (node.y - tee.y) * scale; }); renderLayoutEditor();
-}
-ui.fitLayoutToTarget.addEventListener('click', () => fitLayoutToDistance(currentLayoutHole(), currentLayoutHole().lengthYd));
-ui.setLayoutTotalLength.addEventListener('click', () => {
-  const targetYd = Number(ui.layoutTotalLength.value);
-  if (!Number.isInteger(targetYd) || targetYd < 80 || targetYd > 700) { ui.layoutPreviewSummary.textContent = '総延長は 80〜700 yd の整数で設定してください。'; return; }
-  const hole = currentLayoutHole(); hole.lengthYd = targetYd; fitLayoutToDistance(hole, targetYd);
 });
 ui.fairwayWidth.addEventListener('input', () => { const node = editableRoute(currentLayoutHole())[selectedLayoutNodeIndex]; node.width = Number(ui.fairwayWidth.value); renderLayoutEditor(); });
 ui.firstCutWidth.addEventListener('input', () => { const node = editableRoute(currentLayoutHole())[selectedLayoutNodeIndex]; node.firstCut = Number(ui.firstCutWidth.value); renderLayoutEditor(); });
@@ -3342,6 +3392,50 @@ ui.saveLayoutJson.addEventListener('click', () => {
   if (!layoutDraft) return;
   try { validateCourseBrief(layoutDraft); downloadCourseBrief(layoutDraft); }
   catch (error) { ui.layoutPreviewSummary.textContent = `保存できませんでした: ${error.message}`; }
+});
+ui.openVirtualReview.addEventListener('click', () => {
+  if (!layoutDraft) return;
+  const reviewId = `review-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const review = {
+    id: reviewId,
+    title: layoutDraft.title,
+    sourceBrief: cloneCourseData(layoutDraft),
+    activeHole: Number(ui.layoutHole.value),
+    prompts: [],
+    generation: 0,
+    createdAt: new Date().toISOString(),
+  };
+  try {
+    // 別タブでも、未反映の編集下書きをそのまま確認できるよう端末内だけに保存する。
+    window.localStorage.setItem(`fairway-atelier-review:${reviewId}`, JSON.stringify(review));
+    const reviewWindow = window.open(`./review.html?review=${encodeURIComponent(reviewId)}`, '_blank');
+    if (reviewWindow) reviewWindow.focus();
+  } catch (error) {
+    ui.layoutPreviewSummary.textContent = `仮想空間レビューを開けませんでした: ${error.message}`;
+  }
+});
+window.addEventListener('message', event => {
+  if (event.origin !== location.origin) return;
+  const message = event.data;
+  if (message?.type !== 'fairway-atelier:virtual-generation-directives' || !layoutDraft || message.courseTitle !== layoutDraft.title || !message.directives || typeof message.directives !== 'object') return;
+  let changed = false;
+  layoutDraft.holes.forEach(hole => {
+    const directive = message.directives[hole.number];
+    if (!directive || typeof directive.prompt !== 'string' || directive.prompt.length > 12000) return;
+    editableRoute(hole);
+    hole.layout.virtualSpaceGeneration = cloneCourseData(directive);
+    const radiusYd = directive.green?.shape?.type === 'circle' ? Number(directive.green.shape.radiusYd) : NaN;
+    if (Number.isFinite(radiusYd) && radiusYd >= 4 && radiusYd <= 60) {
+      const radius = radiusYd * .9144;
+      hole.layout.green.radiusX = radius;
+      hole.layout.green.radiusY = radius;
+    }
+    changed = true;
+  });
+  if (changed) {
+    renderLayoutEditor();
+    ui.layoutPreviewSummary.textContent = '仮想空間生成指示をレイアウトへ保存しました。JSON保存または変更をコースへ反映すると次回以降も利用できます。';
+  }
 });
 ui.applyLayoutChanges.addEventListener('click', async () => {
   if (!layoutDraft) return;

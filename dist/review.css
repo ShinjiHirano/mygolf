@@ -1,0 +1,37 @@
+:root { color-scheme: dark; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif; background: #021f19; color: #effbea; }
+* { box-sizing: border-box; }
+body { min-width: 0; margin: 0; background: radial-gradient(circle at 20% 0%, #124f3e, #021f19 50rem); }
+button, select, textarea { font: inherit; }
+button { cursor: pointer; }
+.review-shell { width: min(1500px, 100%); min-height: 100dvh; margin: auto; padding: max(1rem, env(safe-area-inset-top)) clamp(1rem, 2.5vw, 2.5rem) max(1rem, env(safe-area-inset-bottom)); }
+.review-header { display: flex; justify-content: space-between; gap: 1rem; align-items: end; margin-bottom: 1rem; }
+.eyebrow { margin: 0 0 .25rem; color: #b7e08a; font-size: .7rem; font-weight: 800; letter-spacing: .16em; }
+h1, h2 { margin: 0; line-height: 1.1; } h1 { font-size: clamp(1.55rem, 4vw, 2.3rem); } h2 { color: #d8f7b0; font-size: .9rem; }
+.review-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .45rem; color: #d8f7b0; font-size: .78rem; font-weight: 800; }
+.review-meta output, .viewport-hud > * { padding: .35rem .5rem; border: 1px solid #83b87a77; border-radius: .5rem; background: #042d24dd; }
+.review-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(19rem, 25rem); gap: .9rem; align-items: start; }
+.viewport-panel { position: sticky; top: 1rem; overflow: hidden; min-height: min(70dvh, 48rem); border: 1px solid #83b87a88; border-radius: .9rem; background: #092d27; box-shadow: inset 0 0 4rem #00150f88; }
+#virtualViewport { display: block; width: 100%; height: auto; min-height: min(70dvh, 48rem); background: #0b332a; touch-action: none; }
+.viewport-hud { position: absolute; top: .7rem; right: .7rem; left: .7rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; pointer-events: none; }
+.viewport-hud button, .viewport-hud label { pointer-events: auto; }
+.mode-switch, .view-shortcuts { display: flex; flex-wrap: wrap; gap: .25rem; }
+.viewport-hud button { border: 1px solid #83b87a; border-radius: .35rem; background: #0a5140; color: #f2ffeb; padding: .3rem .45rem; font-size: .72rem; font-weight: 800; }
+.viewport-hud button.is-active { border-color: #e9ff9b; background: #356d41; color: #f5ffdc; }
+.overlay-toggle { color: #ddf5d4; font-size: .7rem; font-weight: 700; }
+.view-help { position: absolute; right: .7rem; bottom: .55rem; left: .7rem; margin: 0; padding: .4rem .55rem; border-radius: .45rem; background: #021f19bb; color: #d5ebcf; font-size: .7rem; line-height: 1.4; pointer-events: none; }
+.review-sidebar { display: grid; gap: .75rem; }
+.review-section { display: grid; gap: .5rem; padding: .75rem; border: 1px solid #83b87a66; border-radius: .75rem; background: #062f26d9; }
+.review-section label { display: grid; gap: .3rem; color: #cde9c7; font-size: .76rem; font-weight: 800; }
+select, textarea { width: 100%; border: 1px solid #82bc7e; border-radius: .45rem; background: #0a5140; color: #f5fff2; padding: .45rem; }
+textarea { resize: vertical; line-height: 1.45; }
+.prompt-section p, .review-note { margin: 0; color: #bdd8bb; font-size: .73rem; line-height: 1.5; }
+code { color: #e9ff9b; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.primary-button { border: 0; border-radius: .5rem; background: #c3f36f; color: #123b20; padding: .55rem; font-weight: 900; }
+.rebuild-status { color: #d8f7b0; font-size: .72rem; line-height: 1.45; }
+.point-list { display: flex; flex-wrap: wrap; gap: .25rem; margin: 0; }
+.point-list code { border-radius: .3rem; background: #124b3a; padding: .15rem .3rem; font-size: .68rem; }
+.generation-history { display: grid; gap: .35rem; margin: 0; padding-left: 1.35rem; color: #cce8bf; font-size: .72rem; line-height: 1.4; }
+.generation-history li::marker { color: #c3f36f; font-weight: 900; }
+.review-note { padding: .6rem; border: 1px solid #d2a95566; border-radius: .65rem; background: #63492a33; color: #ffe0a4; }
+@media (max-width: 900px) { .review-layout { grid-template-columns: 1fr; } .viewport-panel { position: relative; top: auto; min-height: 26rem; } #virtualViewport { min-height: 26rem; } }
+@media (max-width: 520px) { .review-shell { padding-inline: .65rem; } .review-header { align-items: start; flex-direction: column; } .review-meta { justify-content: flex-start; } .viewport-hud { justify-content: flex-start; } .view-help { font-size: .62rem; } }

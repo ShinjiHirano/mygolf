@@ -22,6 +22,7 @@
             <strong id="holePar">Par 4</strong>
             <span class="scorecard-cue" aria-hidden="true">▦</span>
           </button>
+          <a class="minor-button header-settings" href="./range.html">練習場</a>
           <button id="openSettings" class="minor-button header-settings" type="button">設定</button>
         </div>
       </header>
@@ -211,23 +212,23 @@
           </div>
           <button class="close-button" value="cancel" aria-label="閉じる">×</button>
         </div>
-        <p class="layout-editor-note">平面図ではノードをドラッグして経路を編集し、グリーン・池・バンカーは選択して移動・変形します。断面図では白い点を上下へドラッグして高さ、左右へドラッグしてティーからの距離を変えます。どちらも選択したノードだけが動きます。実在コースの形状を再現するものではありません。</p>
+        <p class="layout-editor-note">統計の距離から初期化したルートに、ポイントを追加して経路を編集します。ポイントをクリックすると選択され、ドラッグでは選択したポイントだけが動きます。グリーン・池・バンカー・樹木は GUI で配置・選択して移動・変形できます。実在コースの形状を再現するものではありません。</p>
         <label class="layout-hole-picker" for="layoutHole">編集するホール <select id="layoutHole" aria-label="編集するホール"></select></label>
         <canvas id="layoutPreview" width="800" height="440" aria-label="編集中コースのレイアウトプレビュー"></canvas>
         <p id="layoutPreviewSummary" class="layout-preview-summary"></p>
         <section class="layout-profile-section" aria-labelledby="layoutProfileTitle">
           <div><h3 id="layoutProfileTitle">高低差の断面</h3><output id="layoutProfileSummary"></output></div>
           <canvas id="layoutProfile" width="800" height="250" aria-label="ティーからグリーンまでの高低差断面図"></canvas>
-          <p>ティーからグリーンへ進む主経路の高さです。白い点を上下へドラッグして登り・下り・台地を、左右へドラッグして距離を設計できます。ほかのノードは自動で動きません。右端の点がグリーンです。</p>
+          <p>ティーからグリーンへ進む主経路の高さです。白いポイントを上下へドラッグして登り・下り・台地を、左右へドラッグして距離を設計できます。ほかのポイントは自動で動きません。右端のポイントがグリーンです。</p>
         </section>
         <section class="layout-controls" aria-label="ホールの特徴">
           <div class="layout-control-row">
             <span>主経路</span>
-            <output id="layoutNodeInfo">ティーとグリーンの2ノード</output>
+            <output id="layoutNodeInfo">ティーとグリーンの2ポイント</output>
           </div>
           <div class="layout-control-row">
-            <span>ノード</span>
-            <div class="choice-buttons"><button id="addLayoutNode" type="button">選択区間に追加</button><button id="deleteLayoutNode" type="button">選択ノードを削除</button></div>
+            <span>ポイント</span>
+            <div class="choice-buttons"><button id="addLayoutNode" type="button">選択区間へ追加</button><button id="deleteLayoutNode" type="button">選択ポイントを削除</button></div>
           </div>
           <div class="layout-control-row">
             <span>選択した要素</span>
@@ -236,14 +237,6 @@
           <div class="layout-control-row">
             <span>現在ホールのレイアウト</span>
             <button id="resetLayoutToBrief" type="button">諸元に戻す</button>
-          </div>
-          <div class="layout-control-row">
-            <span>距離</span>
-            <div class="choice-buttons"><button id="adoptLayoutLength" type="button">現在長を採用</button><button id="fitLayoutToTarget" type="button">編集前距離に合わせる</button></div>
-          </div>
-          <div class="layout-control-row">
-            <label for="layoutTotalLength">総延長を設定</label>
-            <div class="length-setter"><input id="layoutTotalLength" type="number" min="80" max="700" step="1" inputmode="numeric" aria-label="総延長（ヤード）" /><span>yd</span><button id="setLayoutTotalLength" type="button">適用</button></div>
           </div>
           <div class="layout-control-row">
             <label for="fairwayWidth">フェアウェイ幅 <output id="fairwayWidthValue"></output></label>
@@ -278,9 +271,10 @@
             <output id="placementHint">要素を選び、平面図をクリック</output>
           </div>
         </section>
-        <p class="layout-editor-warning">編集前Ydは、この編集を始めた時点の諸元値です。編集で現在長が変わったら、現在長を採用するか、編集前距離へ合わせるかを選べます。総延長を設定すると、新しい距離へレイアウト全体を合わせます。</p>
+        <p class="layout-editor-warning">ポイントの位置は個別に編集します。ポイントをドラッグしても、ほかのポイントや配置済みの要素は自動で動きません。ルート長はこの画面では固定・保存しません。</p>
         <div class="dialog-actions layout-editor-actions">
           <button id="saveLayoutJson" class="minor-button" type="button">JSONを保存</button>
+          <button id="openVirtualReview" class="minor-button" type="button">仮想空間をレビュー</button>
           <button id="applyLayoutChanges" class="apply-button" type="button">変更をコースへ反映</button>
         </div>
       </form>

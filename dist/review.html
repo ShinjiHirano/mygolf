@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#073a2f" />
+    <meta name="description" content="Fairway Atelier 仮想空間レビュー" />
+    <title>仮想空間レビュー | Fairway Atelier</title>
+    <link rel="stylesheet" href="./review.css" />
+  </head>
+  <body>
+    <main class="review-shell">
+      <header class="review-header">
+        <div><p class="eyebrow">VIRTUAL SPACE REVIEW</p><h1 id="reviewTitle">仮想空間レビュー</h1></div>
+        <div class="review-meta"><output id="holeMeta"></output><output id="generationMeta">編集レビュー</output></div>
+      </header>
+
+      <section class="review-layout">
+        <section class="viewport-panel" aria-label="仮想空間">
+          <canvas id="virtualViewport" width="1280" height="760" aria-label="自由視点で確認できる仮想ゴルフ空間"></canvas>
+          <div class="viewport-hud">
+            <div class="mode-switch" role="group" aria-label="視点モード">
+              <button id="freeMode" type="button" class="is-active">自由視点</button>
+              <button id="walkMode" type="button">歩行</button>
+            </div>
+            <div class="view-shortcuts"><button id="goTee" type="button">ティーへ</button><button id="goGreen" type="button">グリーンへ</button><button id="greenReader" type="button">グリーン読取</button><button id="overview" type="button">全景</button></div>
+            <label class="overlay-toggle"><input id="showPoints" type="checkbox" checked /> ポイント ID を表示</label>
+            <label class="overlay-toggle"><input id="showGreenGuide" type="checkbox" checked /> グリーン情報</label>
+            <label class="overlay-toggle"><input id="showGreenMesh" type="checkbox" checked /> 起伏断面</label>
+            <button id="rerollCup" type="button">カップ再抽選</button>
+          </div>
+          <p id="viewHelp" class="view-help">ドラッグで視線を回転。W/A/S/D または矢印で移動、Q/E で上下、ホイールで拡大縮小。</p>
+        </section>
+
+        <aside class="review-sidebar">
+          <section class="review-section"><h2>対象ホール</h2><label for="reviewHole">ホール<select id="reviewHole"></select></label><p id="pointList" class="point-list"></p></section>
+          <section class="review-section prompt-section">
+            <h2>修正依頼を作成</h2>
+            <p>ここに見た目や配置の希望を書き、コピーした内容をこのチャットへ貼り付けてください。ポイントIDは自由に参照できます。</p>
+            <label for="promptInput">修正内容</label>
+            <textarea id="promptInput" rows="5" placeholder="例: pt-h01-001 の右側、フェアウェイに少し張り出す位置へ浅いバンカーを置く"></textarea>
+            <button id="copyEditRequest" class="primary-button" type="button">修正依頼をコピー</button>
+            <output id="rebuildStatus" class="rebuild-status">視点・対象ホール・ポイントIDを添えてコピーします。</output>
+          </section>
+          <p class="review-note">修正依頼は自動でこの画面へ反映されません。チャットに貼り付け、実装後にこの画面を再読み込みして確認します。</p>
+        </aside>
+      </section>
+    </main>
+    <script type="module" src="./review.js"></script>
+  </body>
+</html>

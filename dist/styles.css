@@ -17,7 +17,7 @@ button { cursor: pointer; }
 .topbar, .statusbar, .control-deck { display: flex; align-items: center; }
 .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; margin-bottom: 1rem; }
 .topbar > div:first-child { min-width: 0; }
-.topbar-actions { display: grid; grid-template-columns: auto auto; align-items: center; gap: .35rem; }
+.topbar-actions { display: grid; grid-template-columns: auto auto auto; align-items: center; gap: .35rem; }
 .eyebrow { margin: 0 0 .25rem; color: #b7e08a; font-size: .72rem; font-weight: 800; letter-spacing: .15em; }
 h1, h2 { margin: 0; line-height: 1; letter-spacing: -.035em; }
 h1 { font-size: clamp(1.7rem, 5vw, 2.65rem); }
@@ -121,6 +121,7 @@ input[type="range"] { accent-color: #c0ef72; width: 100%; }
 .course-vertical-control input[type="range"] { width: 1.15rem; }
 .course-view-height output, .course-vertical-control output, .course-aim-control output { float: none; }
 .minor-button, .studio-button, .apply-button, .close-button { border: 1px solid #88be7c; border-radius: .55rem; background: #0a5140; color: #f4fff1; padding: .45rem .6rem; font-size: .82rem; font-weight: 700; }
+a.minor-button { text-decoration: none; }
 .reading-controls { flex: .85; align-content: center; }
 .reading-controls p { max-width: 18rem; margin: .2rem 0 0; color: #b8d8c1; font-size: .74rem; line-height: 1.45; }
 .course-library { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem .55rem; padding: .65rem; border: 1px solid #83b87a66; border-radius: .7rem; background: #062f26; }
