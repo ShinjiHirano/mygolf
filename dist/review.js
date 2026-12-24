@@ -10,6 +10,9 @@ const reviewId = new URLSearchParams(location.search).get('review');
 const storageKey = reviewId ? `fairway-atelier-review:${reviewId}` : null;
 let review;
 try { review = storageKey ? JSON.parse(localStorage.getItem(storageKey) ?? 'null') : null; } catch { review = null; }
+// プレイ画面（play3d.html）はこの描画を借りる。視点と打球は play3d.js が動かす。
+const play = window.playMode ?? null;
+if (play) review = play.review;
 
 if (!review?.sourceBrief?.holes?.length) {
   document.querySelector('.review-layout').innerHTML = '<p class="review-note">レビュー用レイアウトが見つかりません。元のレイアウトエディタから「仮想空間をレビュー」を押して開いてください。</p>';
@@ -559,10 +562,11 @@ function drawGolfMarkers() {
     context.fillStyle = '#f3e6a3'; context.beginPath(); context.ellipse(teePoint.x - 4, teePoint.y, 3, 2, 0, 0, Math.PI * 2); context.ellipse(teePoint.x + 4, teePoint.y, 3, 2, 0, 0, Math.PI * 2); context.fill();
   }
   const base = project({ x: cup.x, y: cup.y, z: terrainHeight(cup.x, cup.y) });
-  const top = project({ x: cup.x, y: cup.y, z: terrainHeight(cup.x, cup.y) + 4.5 });
+  // プレイでは足元から見るので、旗竿を実物に近い高さと太さにする。
+  const top = project({ x: cup.x, y: cup.y, z: terrainHeight(cup.x, cup.y) + (play ? 2.3 : 4.5) });
   if (!base || !top) return;
-  context.strokeStyle = '#f7f7df'; context.lineWidth = Math.max(1, base.scale * .28); context.beginPath(); context.moveTo(base.x, base.y); context.lineTo(top.x, top.y); context.stroke();
-  const flagSize = Math.max(4, top.scale * 1.7); context.fillStyle = generationConfig.warm ? '#f3cc58' : '#e96c59'; context.beginPath(); context.moveTo(top.x, top.y); context.lineTo(top.x + flagSize, top.y + flagSize * .35); context.lineTo(top.x, top.y + flagSize * .72); context.closePath(); context.fill();
+  context.strokeStyle = '#f7f7df'; context.lineWidth = Math.max(1, play ? Math.min(5, base.scale * .035) : base.scale * .28); context.beginPath(); context.moveTo(base.x, base.y); context.lineTo(top.x, top.y); context.stroke();
+  const flagSize = Math.max(4, play ? Math.min(canvas.width / 16, top.scale * .55) : top.scale * 1.7); context.fillStyle = generationConfig.warm ? '#f3cc58' : '#e96c59'; context.beginPath(); context.moveTo(top.x, top.y); context.lineTo(top.x + flagSize, top.y + flagSize * .35); context.lineTo(top.x, top.y + flagSize * .72); context.closePath(); context.fill();
 }
 function drawCupLocator() {
   const cup = cupPosition(); if (!cup) return;
@@ -613,8 +617,20 @@ function drawNearGround() {
     }
   }
 }
+// カメラの後ろまで伸びる面は、手前の端で切り取る。そうしないと足元のグリーンが丸ごと消える。
+function clipNear(points) {
+  const depthOf = point => ((point.x - camera.x) * Math.sin(camera.yaw) + (point.y - camera.y) * Math.cos(camera.yaw)) * Math.cos(camera.pitch) + (point.z - camera.z) * Math.sin(camera.pitch);
+  const out = [];
+  points.forEach((a, index) => {
+    const b = points[(index + 1) % points.length], da = depthOf(a) - .9, db = depthOf(b) - .9;
+    if (da >= 0) out.push(a);
+    if ((da >= 0) !== (db >= 0)) { const m = da / (da - db); out.push({ x: a.x + (b.x - a.x) * m, y: a.y + (b.y - a.y) * m, z: a.z + (b.z - a.z) * m }); }
+  });
+  return out;
+}
 function drawGroundPolygon(points, fillStyle) {
-  const screen = points.map(point => project({ x: point.x, y: point.y, z: terrainHeight(point.x, point.y) + .16 }));
+  const world = points.map(point => ({ x: point.x, y: point.y, z: terrainHeight(point.x, point.y) + .16 }));
+  const screen = (play ? clipNear(world) : world).map(project);
   if (screen.some(point => !point) || screen.length < 3) return;
   context.fillStyle = fillStyle; context.beginPath(); screen.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill();
 }
@@ -927,23 +943,27 @@ function drawScene() {
     tiles.push({ points, depth, surface: surfaceAt(x + step / 2, y + step / 2), x: x + step / 2, y: y + step / 2 });
   }
   tiles.sort((a, b) => b.depth - a.depth).forEach(tile => { context.fillStyle = colorFor(tile.surface, tile.depth, tile.x, tile.y); context.beginPath(); tile.points.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill(); });
-  drawGreenReaderSurface();
+  if (!play) drawGreenReaderSurface();
   drawSmoothCourseSurfaces();
-  drawReaderContours();
-  drawGreenGuide();
+  if (!play) { drawReaderContours(); drawGreenGuide(); }
   // 起伏読取では、簡易描画で奥の木がグリーン手前へ重なるのを避けるため景観を隠す。
   if (camera.mode !== 'green-read') {
     generatedTrees().map(tree => ({ tree, point: project({ x: tree.x, y: tree.y, z: terrainHeight(tree.x, tree.y) }) })).filter(item => item.point).sort((a, b) => b.point.depth - a.point.depth).forEach(item => drawTree(item.tree));
     drawObStakes();
   }
-  if (camera.mode === 'green-read') {
+  if (play) {
+    drawGolfMarkers();
+    drawCupHole();
+    play.overlay?.(context);
+  } else if (camera.mode === 'green-read') {
     drawPuttReadOverlay();
     drawCupHole();
+    drawHorizonGuide();
   } else {
     drawRoute();
     drawGolfMarkers();
+    drawHorizonGuide();
   }
-  drawHorizonGuide();
   frameRequested = false;
 }
 function requestDraw() { if (!frameRequested) { frameRequested = true; requestAnimationFrame(drawScene); } }
@@ -1101,6 +1121,15 @@ function placeReaderBallAtScreen(clientX, clientY) {
   if (read) ui.status.textContent = `ボール位置を更新：${read.rise}、${read.breakDirection}。`;
   requestDraw();
 }
+if (play) {
+  play.scene = {
+    review, camera, project, terrainHeight, surfaceAt, generatedTrees, cupPosition, nodes, hole, requestDraw, canvas,
+    setHole(index) { holeIndex = index; rebuildConfig(); },
+    greenCenter() { return greenFrame()?.center; },
+    holeCount: review.sourceBrief.holes.length,
+  };
+  rebuildConfig();
+} else {
 canvas.addEventListener('pointerdown', event => { pitchCalibration = null; passivePointer = { x: event.clientX, y: event.clientY }; dragging = { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY }; canvas.setPointerCapture(event.pointerId); });
 canvas.addEventListener('pointermove', event => {
   if (!dragging) {
@@ -1126,3 +1155,4 @@ ui.hole.addEventListener('change', () => { holeIndex = Number(ui.hole.value); re
 window.addEventListener('resize', requestDraw);
 
 rebuildConfig(); renderReviewInfo(); moveToInitialReviewView(); requestAnimationFrame(updateMovement); requestDraw();
+}

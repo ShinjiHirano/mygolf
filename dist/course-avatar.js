@@ -1,8 +1,8 @@
 // コースのプレイ画面に立つアバター。スイングメーターの状態を姿勢に変えるだけで、打球の計算には関わらない。
 // swing-model.js と avatar.js の後に読み込む。
-function createCourseAvatar() {
+function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
   const look = loadAvatar();
-  const HEAD_SCALE = 2.2; // 画面のボールは実寸より大きいので、ヘッドも合わせる
+  // HEAD_SCALE: 画面のボールは実寸より大きいので、ヘッドも合わせる。
   // [手元からヘッドまで（身長比）, アドレスの左右位置, ロフト]。ロフトがないものはウッドのヘッド。
   const SPECS = {
     driver: [driverClub(look), .12], wood3: [.6, .11], wood5: [.59, .1], hybrid: [.575, .09],
@@ -107,5 +107,16 @@ function createCourseAvatar() {
     ctx.restore();
   }
 
-  return { update, hit, reset, draw, get anchor() { return anchor; } };
+  // 3D の画面用。place はボールからの位置 [目標方向, 上, ボール側]（身長比）を画面に写す。
+  // unitSize は身長 1 あたりの画面上の長さ。
+  function draw3d(ctx, unitSize, place) {
+    if (!shown) return;
+    const model = modelFor(shown.club), p = model.pose(shown.t, .3, shown.keys);
+    const project = (q) => place([q[0] - model.BALL[0], q[1] - model.BALL[1], q[2] - model.BALL[2]]);
+    ctx.save();
+    drawGolfer(ctx, p, project, { unitSize, look, headScale: HEAD_SCALE });
+    ctx.restore();
+  }
+
+  return { update, hit, reset, draw, draw3d, height: look.height / 100, get anchor() { return anchor; } };
 }

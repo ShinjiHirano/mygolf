@@ -3418,7 +3418,7 @@ ui.saveLayoutJson.addEventListener('click', () => {
   try { validateCourseBrief(layoutDraft); downloadCourseBrief(layoutDraft); }
   catch (error) { ui.layoutPreviewSummary.textContent = `保存できませんでした: ${error.message}`; }
 });
-ui.openVirtualReview.addEventListener('click', () => {
+function openVirtualSpace(page) {
   if (!layoutDraft) return;
   const reviewId = `review-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const review = {
@@ -3433,12 +3433,14 @@ ui.openVirtualReview.addEventListener('click', () => {
   try {
     // 別タブでも、未反映の編集下書きをそのまま確認できるよう端末内だけに保存する。
     window.localStorage.setItem(`fairway-atelier-review:${reviewId}`, JSON.stringify(review));
-    const reviewWindow = window.open(`./review.html?review=${encodeURIComponent(reviewId)}`, '_blank');
+    const reviewWindow = window.open(`./${page}?review=${encodeURIComponent(reviewId)}`, '_blank');
     if (reviewWindow) reviewWindow.focus();
   } catch (error) {
-    ui.layoutPreviewSummary.textContent = `仮想空間レビューを開けませんでした: ${error.message}`;
+    ui.layoutPreviewSummary.textContent = `仮想空間を開けませんでした: ${error.message}`;
   }
-});
+}
+ui.openVirtualReview.addEventListener('click', () => openVirtualSpace('review.html'));
+document.querySelector('#openVirtualPlay').addEventListener('click', () => openVirtualSpace('play3d.html'));
 window.addEventListener('message', event => {
   if (event.origin !== location.origin) return;
   const message = event.data;

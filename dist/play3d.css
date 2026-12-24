@@ -1,0 +1,25 @@
+:root { color-scheme: dark; font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif; background: #021f19; color: #effbea; }
+* { box-sizing: border-box; }
+body { margin: 0; background: radial-gradient(circle at 20% 0%, #124f3e, #021f19 50rem); }
+button, select { font: inherit; }
+button, select { border: 1px solid #83b87a; border-radius: .45rem; background: #0a5140; color: #f2ffeb; padding: .35rem .6rem; cursor: pointer; }
+.play3d { width: min(1200px, 100%); margin: auto; padding: .7rem clamp(.6rem, 2vw, 1.5rem); }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: .5rem; }
+.eyebrow { margin: 0; color: #b7e08a; font-size: .65rem; font-weight: 800; letter-spacing: .16em; }
+h1 { margin: 0; font-size: 1.4rem; }
+nav { display: flex; gap: .8rem; } nav a { color: #d8f7b0; }
+.status { display: flex; flex-wrap: wrap; gap: 1.6rem; margin: .5rem 0; }
+.status dt { color: #b7d8a8; font-size: .68rem; } .status dd { margin: 0; font-weight: 800; }
+#message { min-height: 1.4em; margin: .3rem 0; }
+.stage { border: 1px solid #83b87a88; border-radius: .8rem; overflow: hidden; }
+#virtualViewport { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 68dvh; touch-action: none; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .6rem; }
+.aim { display: inline-flex; align-items: center; gap: .35rem; } .aim output { min-width: 3.5rem; text-align: center; }
+.meter { position: relative; flex: 1 1 16rem; height: 1.1rem; border: 1px solid #7fb77b; border-radius: 999px; background: #0c312a; }
+.meter .zone { position: absolute; inset: .1rem 43% .1rem 43%; border: 1px solid #e7ff9b; border-radius: 999px; background: #c3f36f33; }
+.meter .center { position: absolute; top: -.18rem; bottom: -.18rem; left: 50%; width: 2px; background: #f9ffd8; }
+#marker { position: absolute; top: 50%; left: 50%; width: 1.1rem; height: 1.1rem; transform: translate(-50%, -50%); border: 2px solid #fffbd2; border-radius: 50%; background: #f5a950; }
+#hit { background: #c3f36f; color: #10351d; font-weight: 900; touch-action: none; user-select: none; }
+#hit small { display: block; font-size: .65rem; }
+#hit:disabled { opacity: .5; }
+.help { color: #bcdabb; font-size: .75rem; }
