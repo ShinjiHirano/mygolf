@@ -2,7 +2,7 @@
 // 世界座標: x=目標方向、y=上、z=ボール側。長さは身長=1。右打ち。
 // 胸の座標: [左, 背骨に沿って上, 胸の正面]。原点は首の付け根。
 // swing.html と range.html の共通モデル。
-function createSwingModel({ club: CLUB = .62, ballX = .12 } = {}) {
+function createSwingModel({ club: CLUB = .62, ballX = .12, wood: WOOD = true, loft: LOFT = 34 } = {}) {
 const add = (...v) => v.reduce((a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const sub = (a, b) => add(a, mul(b, -1));
@@ -83,6 +83,18 @@ const KEYS = [
   { t: 1, name: 'フィニッシュ（左肩に担ぐ）', turn: 90, grip: FINISH_GRIP, world: FINISH_WORLD },
 ];
 
+// ヘッドの向き（胸の座標）。アドレスでフェースは目標を向き、トゥは体と反対側を向く。
+// アドレスではソールが地面に平らにつく（シャフトの傾きはホーゼルの角度で吸収する）。
+const FACE = toChest(chest(0), [1, 0, 0]);
+const TOE = toChest(chest(0), [0, 0, 1]);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// 手首は自分からは返さない。胸と一緒に回り、シャフトが傾いた分だけヘッドも傾く。
+function headAxes(frame, clubDir) {
+  const to = unit(toChest(frame, clubDir)), k = cross(ADDRESS_CLUB, to), s = len(k), c = dot(ADDRESS_CLUB, to), axis = unit(k);
+  const turnWith = (v) => toWorld(frame, add(mul(v, c), mul(cross(axis, v), s), mul(axis, dot(axis, v) * (1 - c))));
+  return { face: turnWith(FACE), toe: turnWith(TOE) };
+}
+
 // シャフトの向きは球面補間（長さを保ったまま回す）。
 function slerp(a, b, m) {
   a = unit(a); b = unit(b);
@@ -162,6 +174,8 @@ function pose(t, hipRatio = .3, keys = KEYS) {
   const gaze = unit(add(mul(unit(sub(BALL, head)), 1 - look), mul([1, -.1, 0], look)));
 
   return {
+    wood: WOOD ? headAxes(frame, unit(clubDir)) : null,
+    iron: WOOD ? null : { ...headAxes(frame, unit(clubDir)), loft: LOFT },
     gaze, name: (m < .5 ? a : b).name, turn, hipTurn: hipTurn * 180 / Math.PI, gripLocal,
     chestForward: frame.forward, clubDir: unit(clubDir), head, neck, pelvis, leftShoulder: leftArm, rightShoulder: rightArm,
     leftElbow: elbow(leftArm, 1), rightElbow: elbow(rightArm, -1), grip, clubHead,

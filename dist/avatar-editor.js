@@ -1,7 +1,14 @@
 const canvas = document.querySelector('#preview'), ctx = canvas.getContext('2d');
 const form = document.querySelector('#form');
 const camera = document.querySelector('#camera'), move = document.querySelector('#move'), status = document.querySelector('#status');
-const model = createSwingModel();
+// クラブの長さは固定なので、身長が変わったらモデルを作り直す。
+let model, strike, builtHeight, still = null;
+function build() {
+  if (builtHeight === look.height) return;
+  builtHeight = look.height;
+  model = createSwingModel({ club: driverClub(look) });
+  strike = model.timing(model.KEYS, 350, 700);
+}
 let look = loadAvatar();
 
 for (const [key, list] of Object.entries(AVATAR_CHOICES)) form.elements[key].append(...list.map(([value, label]) => new Option(label, value)));
@@ -23,7 +30,6 @@ document.querySelector('#defaults').addEventListener('click', () => {
   look = { ...DEFAULT_AVATAR }; fill(); status.textContent = '初期設定に戻しました。保存すると反映されます。';
 });
 
-const strike = model.timing(model.KEYS, 350, 700);
 // アドレスで静止 → テイクバック → ダウンスイング → フィニッシュで静止、を繰り返す。
 function progress(seconds) {
   const s = seconds % 4;
@@ -33,7 +39,8 @@ function progress(seconds) {
 }
 
 function tick(now) {
-  const t = move.checked ? progress(now / 1000) : 0;
+  build();
+  const t = still ?? (move.checked ? progress(now / 1000) : 0);
   const size = canvas.height * .78 * avatarScale(look), front = camera.value === 'front';
   const project = (p) => ({ x: canvas.width * .5 + (front ? p[0] : p[2] - .2) * size, y: canvas.height * .93 - p[1] * size, depth: front ? p[2] : -p[0] });
   ctx.fillStyle = '#dfeee0'; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -49,7 +56,6 @@ if (query.view) camera.value = query.view;
 fill();
 if (query.t !== undefined) {
   move.checked = false;
-  const still = model.pose;
-  model.pose = () => still(Number(query.t));
+  still = Number(query.t);
 }
 requestAnimationFrame(tick);

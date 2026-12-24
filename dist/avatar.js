@@ -28,10 +28,23 @@ function saveAvatar(look) {
 }
 // 身長は全体の大きさで表す。170cm が基準。
 const avatarScale = (look) => look.height / 170;
+// ドライバーは身長に関係なく全長 45 インチ。モデルには手元からヘッドまでを身長比で渡す。
+const DRIVER_CM = 45 * 2.54, GRIP_END_CM = 10; // GRIP_END_CM は手元より上に出る長さ
+const driverClub = (look) => (DRIVER_CM - GRIP_END_CM) / look.height;
 
 function shade(hex, amount) {
   return `#${[1, 3, 5].map((i) => Math.max(0, Math.min(255, parseInt(hex.slice(i, i + 2), 16) + amount)).toString(16).padStart(2, '0')).join('')}`;
 }
+
+// ドライバーのヘッド。フェースの輪郭は正面写真から [トゥ側, 上] で写し取った（幅を 1 とする）。
+const DRIVER_FACE = [[.49, .06], [.43, .17], [.3, .23], [.03, .27], [-.2, .25], [-.33, .19], [-.45, .1], [-.5, .0], [-.43, -.13], [-.3, -.2], [-.05, -.25], [.2, -.23], [.36, -.15], [.46, -.04]];
+const DRIVER_WIDTH_CM = 12, DRIVER_DEPTH_CM = 11;
+// アイアンの輪郭と裏の模様 [トゥ側, 上]。背面写真から写し取った（ソールを水平に、幅を 1 とする）。
+const IRON_FACE = [[0.50, -0.03], [0.50, -0.14], [0.45, -0.21], [0.11, -0.24], [-0.32, -0.21], [-0.44, -0.16], [-0.50, -0.05], [-0.49, 0.07], [-0.34, 0.16], [0.01, 0.21], [0.29, 0.24], [0.41, 0.18]];
+const IRON_CAVITY = [[0.46, -0.03], [0.40, -0.12], [0.07, -0.16], [-0.30, -0.11], [-0.39, 0.01], [-0.31, 0.08], [0.03, 0.14], [0.31, 0.18], [0.40, 0.12]];
+const IRON_GEM = [[0.27, -0.11], [0.09, -0.13], [-0.07, -0.08], [0.13, -0.05]]; // 上側の光る面
+const IRON_VEE = [[0.37, 0.09], [0.08, 0.12], [-0.00, 0.02], [-0.29, 0.04]]; // 下側の V 字の稜線
+const IRON_WIDTH_CM = 8;
 
 // 点の集まりを囲む輪郭（凸包）。胴体を、どの方向から見ても厚みのある面にする。
 function hull(points) {
@@ -47,7 +60,8 @@ function hull(points) {
 // 奥にあるものから描くと、背中に隠れる腕やクラブが自然に表現できる。
 // project は世界座標を { x, y, depth } に変える。depth は大きいほど視点に近い。
 // unitSize は身長 1 あたりの画面上の長さ。
-function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR }) {
+// headScale は、小さく描く画面でヘッドの形が分かるように拡大する倍率。
+function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, headScale = 1 }) {
   const parts = [];
   const add = (...v) => v.reduce((a, b) => a.map((n, i) => n + b[i]));
   const mul = (a, s) => a.map((n) => n * s);
@@ -57,6 +71,67 @@ function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR }) 
   const girth = { slim: .86, regular: 1, solid: 1.22 }[look.build] * (female ? .9 : 1);
   const belly = { young: 1, middle: 1.14, senior: 1.08 }[look.age];
   const hairColor = { young: '#2b211c', middle: '#4a3f38', senior: '#c9c9c6' }[look.age];
+
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const polygon = (points) => { ctx.beginPath(); points.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); };
+  // ロフトの分だけ寝かせたフェース上の点。back はフェースから裏へ下がる距離（幅に対する比）。
+  function ironPoint(u, v, back = 0) {
+    const { face, toe, loft } = p.iron, width = IRON_WIDTH_CM * headScale / look.height;
+    const up = norm(cross3(toe, face)), c = Math.cos(loft * Math.PI / 180), s = Math.sin(loft * Math.PI / 180);
+    const normal = add(mul(face, c), mul(up, s)), slope = add(mul(up, c), mul(face, -s));
+    // フェースの下端の少し後ろがボールに接する位置。
+    return add(p.clubHead, mul(face, -.012), mul(toe, u * width), mul(slope, v * width), mul(normal, -back * width));
+  }
+  // 薄い銀色のブレード。裏には窪み、表には溝がある。
+  function ironHead() {
+    const width = IRON_WIDTH_CM * headScale / look.height;
+    const face = IRON_FACE.map(([u, v]) => project(ironPoint(u, v)));
+    const rear = IRON_FACE.map(([u, v]) => project(ironPoint(u, v, v < 0 ? .28 : .1))); // 下側を厚くする
+    const center = project(ironPoint(0, 0)), facing = project(ironPoint(0, 0, -.2)).depth - center.depth;
+    const back = (points) => points.map(([u, v]) => project(ironPoint(u, v, v < 0 ? .29 : .11)));
+    const line = (points) => { ctx.beginPath(); points.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke(); };
+    parts.push({ depth: center.depth, paint: () => {
+      ctx.lineJoin = 'round';
+      ctx.fillStyle = '#9aa1a8'; polygon(hull([...face, ...rear])); ctx.fill();
+      ctx.strokeStyle = '#4a525a'; ctx.lineWidth = Math.max(1, .022 * width * unitSize); ctx.stroke();
+      if (facing > 0) {
+        ctx.fillStyle = '#d5d9dd'; polygon(face); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = '#737b83'; ctx.lineWidth = .016 * width * unitSize;
+        for (let v = -.2; v < .14; v += .055) line([project(ironPoint(-.22, v)), project(ironPoint(.3, v))]);
+      } else {
+        ctx.fillStyle = '#e3e7ea'; polygon(rear); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#aab1b8'; polygon(back(IRON_CAVITY)); ctx.fill();
+        ctx.fillStyle = '#f7f9fa'; polygon(back(IRON_GEM)); ctx.fill();
+        ctx.strokeStyle = '#eef1f3'; ctx.lineWidth = .05 * width * unitSize; line(back(IRON_VEE));
+      }
+    } });
+  }
+
+  // 後ろに丸くふくらんだ黒いヘッド。フェースは、こちらを向いている時だけ描く。
+  function driverHead() {
+    const depth = DRIVER_DEPTH_CM * headScale / look.height;
+    const face = DRIVER_FACE.map(([u, v]) => project(onHead(u, v)));
+    const rear = [[.9, .35], [.65, .75], [.3, 1]].flatMap(([size, back]) => DRIVER_FACE.map(([u, v]) => project(onHead(u * size, v * size, back * depth))));
+    const outline = hull([...face, ...rear]);
+    const center = project(faceCenter), facing = project(add(faceCenter, mul(p.wood.face, .01))).depth - center.depth;
+    const stroke = (u1, v1, u2, v2, color, thick) => {
+      const a = project(onHead(u1, v1)), b = project(onHead(u2, v2));
+      ctx.strokeStyle = color; ctx.lineWidth = thick * width * unitSize; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    };
+    parts.push({ depth: center.depth, paint: () => {
+      ctx.fillStyle = '#141619'; polygon(outline); ctx.fill();
+      // 黒いヘッドの輪郭が分かるように、縁にうすい光を入れる。
+      ctx.strokeStyle = '#5b636b'; ctx.lineWidth = Math.max(1, .012 * width * unitSize); ctx.stroke();
+      if (facing <= 0) return;
+      ctx.fillStyle = '#2a2d31'; polygon(face); ctx.fill();
+      ctx.fillStyle = '#6d6f70'; polygon([[-.23, .24], [.21, .22], [.18, -.22], [-.2, -.21]].map(([u, v]) => project(onHead(u, v)))); ctx.fill();
+      for (let v = -.14; v < .17; v += .045) { stroke(-.4, v, -.24, v, '#b9bcbe', .012); stroke(.23, v, .42, v, '#b9bcbe', .012); }
+      for (const [v, half] of [[.08, .08], [.01, .17], [-.06, .08]]) stroke(-half, v, half, v, '#f1eee2', .022);
+      stroke(-.23, .23, -.2, -.2, '#e4e2d8', .016); stroke(.21, .21, .18, -.21, '#e4e2d8', .016);
+    } });
+    limb(hosel, onHead(-.4, .1, width * .1), .0045, .006, '#141619');
+  }
 
   // 太さが両端で違う棒。分割して前後関係を細かく判定する。
   const limb = (a, b, from, to, color) => {
@@ -120,9 +195,26 @@ function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR }) 
     limb(cuff, elbow, .027 * girth, .024 * girth, look.skin);
     limb(elbow, p.grip, .023 * girth, .015 * girth, look.skin);
   }
-  limb(p.grip, p.clubHead, .005, .004, '#6b747c');
+  const gripEnd = p.grip.map((v, i) => v - p.clubDir[i] * GRIP_END_CM / look.height);
+  limb(gripEnd, p.grip, .007, .006, '#2b2f33');
+  // ウッドのシャフトは、ヘッドのヒール側の首（ホーゼル）につながる。
+  const width = DRIVER_WIDTH_CM * headScale / look.height;
+  // フェースはボールの手前の面に接する（clubHead はアドレスでボールの中心）。
+  const faceCenter = p.wood && add(p.clubHead, mul(p.wood.face, -.012));
+  const onHead = (u, v, back = 0) => add(faceCenter, mul(p.wood.toe, u * width), mul(headUp, v * width), mul(p.wood.face, -back));
+  const headUp = p.wood && norm(cross3(p.wood.toe, p.wood.face));
+  const hosel = p.wood ? onHead(-.43, .14, width * .12) : p.clubHead;
+  if (p.iron) {
+    const heel = ironPoint(-.42, -.06, .06), shaft = norm(add(p.grip, mul(heel, -1)));
+    const along = (cm) => add(heel, mul(shaft, cm * headScale / look.height));
+    limb(p.grip, along(8), .005, .004, '#8d959d');
+    limb(along(6.5), along(8), .0042 * headScale, .004 * headScale, '#141619');
+    limb(heel, along(6.5), .0046 * headScale, .0036 * headScale, '#c4cacf');
+  } else limb(p.grip, hosel, .005, .004, '#6b747c');
   disc(p.grip, .022, '#f6f6f2');
-  disc(p.clubHead, .026, '#20252a');
+  if (p.wood) driverHead();
+  else if (p.iron) ironHead();
+  else disc(p.clubHead, .026, '#20252a');
 
   // 頭。顔の部品は視線の向きに置くので、後ろ向きの時は頭に隠れる。
   const R = female ? .06 : .064;

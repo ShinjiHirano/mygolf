@@ -1,5 +1,5 @@
 // 胸基準モデル（swing-model.js）の確認ページ。
-const model = createSwingModel(), look = loadAvatar();
+const look = loadAvatar(), model = createSwingModel({ club: driverClub(look) });
 const { KEYS, BALL, chest, planeZ, pose } = model;
 const canvas = document.querySelector('#view'), ctx = canvas.getContext('2d');
 const ui = Object.fromEntries(['play', 'time', 'camera', 'hip', 'phase', 'turn'].map((id) => [id, document.querySelector(`#${id}`)]));
