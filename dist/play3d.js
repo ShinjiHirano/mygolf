@@ -3,7 +3,7 @@
 const play = window.playMode, scene = play.scene, { camera } = scene;
 const $ = (id) => document.querySelector(id);
 const ui = {
-  name: $('#courseName'), hole: $('#holeSelect'), distance: $('#distance'), lie: $('#lie'), strokes: $('#strokes'), total: $('#total'),
+  name: $('#courseName'), hole: $('#holeSelect'), distance: $('#distance'), lie: $('#lie'), strokes: $('#strokes'), total: $('#total'), wind: $('#wind'),
   message: $('#message'), club: $('#club'), aimValue: $('#aimValue'), marker: $('#marker'), hit: $('#hit'), next: $('#next'),
 };
 const golfer = createCourseAvatar({ headScale: 1.5 });
@@ -21,7 +21,7 @@ const BACKSWING_MS = 780, PUTT_BACKSWING_MS = 1900, DOWNSWING_MS = 760, NO_IMPAC
 const CUP_RADIUS = .12, CUP_SPEED = 1.7; // 画面で遊びやすいように、実物より少し入りやすくする
 
 const swing = { phase: 'ready', position: 0, top: null, puttStrength: null, started: 0, progress: 0 };
-const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, motion: null, done: false, from: null, scores: [] };
+const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, motion: null, done: false, from: null, scores: [], winds: [], wind: { x: 0, y: 0 } };
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const yards = (m) => Math.round(m / .9144);
@@ -31,6 +31,44 @@ const cup = () => scene.cupPosition();
 const forwardOf = (yaw) => ({ x: Math.sin(yaw), y: Math.cos(yaw) });
 const rightOf = (yaw) => ({ x: Math.cos(yaw), y: -Math.sin(yaw) });
 const putting = () => ui.club.value === 'putter';
+
+/* ---- 風 ---- */
+// ホールごとに向きと強さ（1.2〜6.0 m/s）を決める。打ち直しても同じ風。x, y は風が吹いていく向き。
+function randomWind() {
+  const angle = Math.random() * Math.PI * 2, strength = 1.2 + Math.random() * 4.8;
+  return { x: Math.sin(angle) * strength, y: Math.cos(angle) * strength };
+}
+// 風で流される距離（m）。コース画面と同じく、遠くへ打つほど大きい。パットには影響しない。
+function windDrift(range) {
+  const factor = 1.45 * Math.pow(Math.min(range, 220) / 220, 1.35);
+  return { x: state.wind.x * factor, y: state.wind.y * factor };
+}
+// 今の狙いから見た風。矢印の上は追い風、下は向かい風。
+function windView() {
+  const yaw = scout ? scout.view.yaw : state.yaw + state.aim * Math.PI / 180, f = forwardOf(yaw), r = rightOf(yaw);
+  const right = state.wind.x * r.x + state.wind.y * r.y, ahead = state.wind.x * f.x + state.wind.y * f.y;
+  const angle = Math.atan2(right, ahead), index = (Math.round(angle / (Math.PI / 4)) + 8) % 8;
+  return {
+    angle, strength: Math.hypot(state.wind.x, state.wind.y),
+    arrow: ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][index],
+    name: ['追い風', '左後ろから', '左から', '左前から', '向かい風', '右前から', '右から', '右後ろから'][index],
+  };
+}
+
+// 画面の右上に、風の向きを大きな矢印で示す。
+function drawWind(ctx) {
+  const { canvas } = scene, size = canvas.width / 22, x = canvas.width - size * 1.7, y = size * 1.5, wind = windView();
+  ctx.save();
+  ctx.fillStyle = '#062a20cc'; ctx.beginPath(); ctx.roundRect(x - size * 1.4, y - size * 1.2, size * 2.8, size * 3, size * .25); ctx.fill();
+  ctx.translate(x, y); ctx.rotate(wind.angle);
+  ctx.fillStyle = '#ffe47b'; ctx.beginPath();
+  [[0, -.9], [.5, -.2], [.18, -.2], [.18, .9], [-.18, .9], [-.18, -.2], [-.5, -.2]].forEach(([px, py], i) => (i ? ctx.lineTo(px * size, py * size) : ctx.moveTo(px * size, py * size)));
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#f4ffe9'; ctx.textAlign = 'center'; ctx.font = `800 ${size * .42}px system-ui`;
+  ctx.fillText(`${wind.strength.toFixed(1)} m/s`, x, y + size * 1.3);
+  ctx.fillText(wind.name, x, y + size * 1.7);
+}
 
 // 次に狙う点。届くならカップ、届かなければ経路の先の点。
 function target() {
@@ -59,7 +97,10 @@ function address() {
 }
 
 function loadHole(index) {
+  endScout();
+  hideFinish();
   state.holeIndex = index; scene.setHole(index);
+  state.wind = state.winds[index] ??= randomWind();
   const tee = scene.nodes()[0];
   state.ball = { x: tee.x, y: tee.y }; state.strokes = 0; state.done = false; state.holed = false;
   ui.hole.value = String(index);
@@ -74,21 +115,167 @@ function update() {
   ui.distance.textContent = `${yards(dist(state.ball, cup()))} yd`;
   ui.lie.textContent = LIE_NAMES[lie] ?? lie;
   ui.strokes.textContent = state.strokes;
+  const wind = windView();
+  ui.wind.textContent = `${wind.arrow} ${wind.strength.toFixed(1)} m/s ${wind.name}`;
   ui.aimValue.textContent = `${state.aim > 0 ? '+' : ''}${state.aim.toFixed(1)}°`;
   const played = state.scores.filter(Boolean);
   ui.total.textContent = played.length ? `${played.reduce((s, v) => s + v.strokes - v.par, 0) >= 0 ? '+' : ''}${played.reduce((s, v) => s + v.strokes - v.par, 0)}（${played.length}H）` : '—';
   ui.hit.disabled = Boolean(state.motion) || state.done;
+  $('#scout').disabled = ui.hit.disabled;
   scene.requestDraw();
+}
+
+/* ---- 下見 ---- */
+// 打つ前に、高い所からホールを見渡し、クリックした場所へ移って見回す。打数やライには影響しない。
+let scout = null; // { view: 今の視点, mark: 指定した地点, hover: 指している地点, move: 移動中の情報 }
+const EYE = 1.65;
+
+function highView() {
+  const yaw = state.yaw + state.aim * Math.PI / 180, f = forwardOf(yaw);
+  const x = state.ball.x - f.x * 80, y = state.ball.y - f.y * 80;
+  return { x, y, z: ground(state.ball) + 60, yaw, pitch: -.37, high: true }; // ボールが画面の下端に入る角度
+}
+// 視点を from から to へ、少し時間をかけて動かす。
+function glide(to) { scout.move = { from: { ...scout.view }, to, started: performance.now() }; }
+function stepScout(now) {
+  const move = scout?.move;
+  if (!move) return false;
+  const m = Math.min(1, (now - move.started) / 800), ease = m * m * (3 - 2 * m);
+  const turn = Math.atan2(Math.sin(move.to.yaw - move.from.yaw), Math.cos(move.to.yaw - move.from.yaw));
+  scout.view = { ...move.to, yaw: move.from.yaw + turn * ease };
+  for (const key of ['x', 'y', 'z', 'pitch']) scout.view[key] = move.from[key] + (move.to[key] - move.from[key]) * ease;
+  if (m === 1) scout.move = null;
+  return true;
+}
+// 下見のままクラブを替えると、予測も引き直す。
+function scoutClub(key) {
+  if (!scout) return;
+  ui.club.value = key;
+  scout.plan = predict();
+  describeScout();
+  scene.requestDraw();
+}
+// 下見のまま打つ方向を変える。上空の視点は狙いと一緒に回り、地上の視点は動かさない。
+function scoutAim(delta) {
+  nudge(delta);
+  scout.plan = predict();
+  if (scout.move?.to.high || (!scout.move && scout.view.high)) { scout.move = null; scout.view = highView(); }
+  describeScout();
+  scene.requestDraw();
+}
+function startScout() {
+  if (!canAim()) return;
+  const start = { x: camera.x, y: camera.y, z: camera.z, yaw: camera.yaw, pitch: camera.pitch, high: false };
+  scout = { view: start, mark: null, hover: null, move: null };
+  $('#scoutClub').value = ui.club.value;
+  scout.plan = predict();
+  glide(highView());
+  showScout(true);
+}
+function endScout() {
+  if (!scout) return;
+  scout = null; showScout(false); update();
+}
+function showScout(on) {
+  $('#scoutBar').hidden = !on; $('#shotControls').hidden = on;
+  scene.canvas.style.cursor = on ? 'crosshair' : '';
+  describeScout();
+}
+function describeScout() {
+  if (!scout) return;
+  const point = scout.hover ?? scout.mark;
+  $('#scoutInfo').textContent = point
+    ? `ボールから ${yards(dist(state.ball, point))} yd・ピンまで ${yards(dist(point, cup()))} yd（${LIE_NAMES[lieAt(point)] ?? lieAt(point)}・高さ ${(ground(point) - ground(state.ball)).toFixed(1)} m）`
+    : '地面をクリックするとそこへ移動します。ドラッグで見回せます。';
+  $('#scoutAim').disabled = !scout.mark;
+  const { land, stop, hitTree } = scout.plan, label = ui.club.selectedOptions[0].textContent;
+  const where = (p) => `${yards(dist(state.ball, p))} yd（${LIE_NAMES[lieAt(p)] ?? lieAt(p)}）`;
+  $('#scoutPlan').textContent = land
+    ? `${label}・向き ${ui.aimValue.textContent}・100%・芯で打った場合：${hitTree ? '木に当たります' : `着弾 ${where(land)}`} → 停止 ${where(stop)}・ピンまで ${yards(dist(stop, cup()))} yd`
+    : `${label}・向き ${ui.aimValue.textContent}・カップに届く強さの想定：停止 ${where(stop)}・カップまで ${dist(stop, cup()).toFixed(1)} m`;
+}
+// 予測の弾道を地面に点線で、着弾点と停止位置を輪で示す。
+function drawPlan(ctx) {
+  const { land, stop, hitTree } = scout.plan, { canvas } = scene;
+  const to = land ?? stop, reach = dist(state.ball, to);
+  ctx.fillStyle = '#fff08a';
+  for (let i = 1; i <= 30; i += 1) {
+    const p = { x: state.ball.x + (to.x - state.ball.x) * i / 30, y: state.ball.y + (to.y - state.ball.y) * i / 30 };
+    const q = reach > .5 && scene.project({ ...p, z: ground(p) + .3 });
+    if (q) { ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(2, canvas.width / 420), 0, Math.PI * 2); ctx.fill(); }
+  }
+  const ring = (point, color, text, below) => {
+    const q = scene.project({ ...point, z: ground(point) + .3 });
+    if (!q) return;
+    const radius = Math.max(7, canvas.width / 110);
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(3, canvas.width / 360); ctx.beginPath(); ctx.ellipse(q.x, q.y, radius, radius * .6, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.font = `800 ${Math.max(12, canvas.width / 66)}px system-ui`; ctx.textAlign = below ? 'left' : 'right'; ctx.lineWidth = 4; ctx.strokeStyle = '#0a2c1f';
+    const x = q.x + (below ? radius : -radius) * 1.3;
+    ctx.strokeText(text, x, q.y + 5); ctx.fillStyle = color; ctx.fillText(text, x, q.y + 5);
+  };
+  if (land) ring(land, '#ff8a70', hitTree ? '木に当たる' : '着弾', false);
+  ring(stop, '#8fe8ff', '停止', true);
+}
+// 画面の点の先にある地面。空を指している時は null。
+function groundAt(clientX, clientY) {
+  const { canvas } = scene, rect = canvas.getBoundingClientRect();
+  const focal = canvas.width / (2 * Math.tan(camera.fov * Math.PI / 360));
+  const side = ((clientX - rect.left) * canvas.width / rect.width - canvas.width / 2) / focal;
+  const up = (canvas.height / 2 - (clientY - rect.top) * canvas.height / rect.height) / focal;
+  const forward = Math.cos(camera.pitch) - up * Math.sin(camera.pitch), dz = up * Math.cos(camera.pitch) + Math.sin(camera.pitch);
+  const f = forwardOf(camera.yaw), r = rightOf(camera.yaw);
+  const at = (t) => ({ x: camera.x + (r.x * side + f.x * forward) * t, y: camera.y + (r.y * side + f.y * forward) * t, z: camera.z + dz * t });
+  const above = (t) => { const p = at(t); return p.z - ground(p); };
+  for (let t = 1, step = .5; t < 700; t += step, step = Math.min(4, step * 1.08)) {
+    if (above(t + step) > 0) continue;
+    let low = t, high = t + step;
+    for (let k = 0; k < 12; k += 1) { const mid = (low + high) / 2; if (above(mid) > 0) low = mid; else high = mid; }
+    const p = at(high);
+    return { x: p.x, y: p.y };
+  }
+  return null;
+}
+function goTo(point) {
+  scout.mark = point; scout.hover = null;
+  glide({ x: point.x, y: point.y, z: ground(point) + EYE, yaw: scout.view.yaw, pitch: -.04, high: false });
+  describeScout();
+}
+function lookAround(dx, dy) {
+  scout.move = null;
+  scout.view.yaw += dx;
+  scout.view.pitch = Math.max(-.9, Math.min(.5, scout.view.pitch + dy));
+  scene.requestDraw();
+}
+// ボール、ピン、指定した地点を、遠くからでも分かる目印で示す。
+function drawScoutMarks(ctx) {
+  const mark = (point, label, color) => {
+    const foot = scene.project({ ...point, z: ground(point) + .1 }), top = scene.project({ ...point, z: ground(point) + 3 });
+    if (!foot || !top) return;
+    const size = scene.canvas.width / 80, y = Math.min(top.y, foot.y - size * 2);
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(2, size / 5); ctx.beginPath(); ctx.moveTo(foot.x, foot.y); ctx.lineTo(foot.x, y); ctx.stroke();
+    ctx.font = `800 ${size * 1.2}px system-ui`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#0a2c1f';
+    ctx.strokeText(label, foot.x, y - 5); ctx.fillStyle = color; ctx.fillText(label, foot.x, y - 5);
+  };
+  mark(state.ball, 'ボール', '#ffffff');
+  mark(cup(), 'ピン', '#ffe47b');
+  if (scout.mark && dist(scout.mark, camera) > 3) mark(scout.mark, '指定地点', '#8fe8ff');
 }
 
 /* ---- 視点 ---- */
 // ボールの後ろから打ち出し方向を見る。飛んでいる間はボールを追う。
 function placeCamera() {
+  if (scout) {
+    const { x, y, z, yaw, pitch, high } = scout.view;
+    Object.assign(camera, { x, y, z, yaw, pitch, fov: 62, mode: high || z > scene.terrainHeight(x, y) + 3 ? 'free' : 'walk' });
+    return;
+  }
   const onGreen = lieAt(state.ball) === 'green', flying = state.motion && !state.motion.waiting;
   const yaw = state.yaw + state.aim * Math.PI / 180;
-  const back = flying ? (state.motion.putt ? 4.5 : 11) : onGreen ? 4.2 : 6;
-  const lift = flying ? (state.motion.putt ? 2.4 : 4.5) : onGreen ? 2.3 : 2.5;
-  const f = forwardOf(yaw), focus = state.ball;
+  // カップインした後は、近くから打った場合、アバターの全身とカップが入る位置に下がる。
+  const celebrating = state.holed && golfer.anchor && dist(golfer.anchor, state.ball) < 25;
+  const back = flying ? (state.motion.putt ? 4.5 : 11) : celebrating ? 6 : onGreen ? 4.2 : 6;
+  const lift = flying ? (state.motion.putt ? 2.4 : 4.5) : celebrating ? 2.5 : onGreen ? 2.3 : 2.5;
+  const f = forwardOf(yaw), focus = celebrating ? golfer.anchor : state.ball;
   camera.mode = 'walk';
   camera.yaw = yaw; camera.fov = 62;
   camera.x = focus.x - f.x * back; camera.y = focus.y - f.y * back;
@@ -100,7 +287,9 @@ function placeCamera() {
 /* ---- 描画（review.js が景色を描いた後に呼ぶ） ---- */
 play.overlay = (ctx) => {
   const { canvas } = scene, ready = !state.motion && !state.done;
+  if (scout) { drawPlan(ctx); drawScoutMarks(ctx); drawWind(ctx); return; }
   if (ready) drawAimLine(ctx);
+  drawWind(ctx);
   // アバター。打つ場所に立ち、ボールを右打ちで構える。
   const origin = golfer.anchor ?? state.ball, yaw = state.motion?.yaw ?? state.yaw + state.aim * Math.PI / 180;
   const f = forwardOf(yaw), r = rightOf(yaw), base = ground(origin), h = golfer.height;
@@ -140,6 +329,16 @@ function drawAimLine(ctx) {
   ctx.font = `800 ${Math.max(12, canvas.width / 70)}px system-ui`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#0a2c1f';
   const label = `${yards(reach)} yd`;
   ctx.strokeText(label, q.x, q.y - 12); ctx.fillText(label, q.x, q.y - 12);
+  if (putting()) return;
+  // 風に流された後の着弾点の目安。
+  const carry = reach / (1 + CLUBS[ui.club.value][3]), drift = windDrift(reach);
+  const moved = { x: state.ball.x + f.x * carry + drift.x, y: state.ball.y + f.y * carry + drift.y };
+  const w = scene.project({ ...moved, z: ground(moved) + .2 });
+  if (!w) return;
+  ctx.strokeStyle = '#ff8a70'; ctx.lineWidth = Math.max(3, canvas.width / 400);
+  ctx.beginPath(); ctx.arc(w.x, w.y, Math.max(6, canvas.width / 130), 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#ffd2c4'; ctx.strokeStyle = '#0a2c1f'; ctx.lineWidth = 4;
+  ctx.strokeText('着弾（風込み）', w.x, w.y + canvas.width / 55); ctx.fillText('着弾（風込み）', w.x, w.y + canvas.width / 55);
 }
 
 /* ---- 打球 ---- */
@@ -172,72 +371,102 @@ const hitsTree = (p, z, trees) => trees.some((tree) => {
   return (d < .5 && z < base + tree.height * .5) || (d < tree.radius * .8 && z > base + tree.height * .45 && z < base + tree.height);
 });
 
-function strike(result, amount, isPutt) {
+// 打つ瞬間の条件から、飛び方と転がり方の元になる値を作る。実打と予測の両方で使う。
+function launchBall(amount, result, isPutt) {
   const [, carryMax, launch, roll] = CLUBS[ui.club.value];
   const yaw = state.yaw + state.aim * Math.PI / 180;
   const angle = yaw + result.degrees * Math.PI / 180;
   const f = forwardOf(angle), r = rightOf(angle);
-  const lie = lieAt(state.ball);
-  golfer.hit(state.ball, ui.club.value, isPutt);
-  state.strokes += 1;
-  state.from = { ...state.ball };
-  ui.message.textContent = result.text;
-  // インパクトまでの振りを見せてから、球を動かす。
-  const motion = { waiting: isPutt ? 250 : 120, yaw, putt: isPutt, velocity: { x: 0, y: 0 }, time: 0 };
+  const motion = { waiting: isPutt ? 250 : 120, yaw, putt: isPutt, velocity: { x: 0, y: 0 }, time: 0, start: { ...state.ball } };
   if (isPutt) {
     const speed = Math.sqrt(2 * DECELERATION.green * Math.max(.1, puttRange(amount) * result.power));
     motion.phase = 'roll'; motion.velocity = { x: f.x * speed, y: f.y * speed };
   } else {
-    const total = carryMax * amount * result.power * lieFactor(lie);
+    const total = carryMax * amount * result.power * lieFactor(lieAt(state.ball));
     const carry = total / (1 + roll), curve = carry * result.curve;
+    // 風の影響は飛行の後半ほど大きく出る（制御点には含めず、落下点だけをずらす）。
+    const drift = windDrift(total);
     motion.phase = 'fly';
-    motion.start = { ...state.ball }; motion.startZ = ground(state.ball);
-    motion.land = { x: state.ball.x + f.x * carry + r.x * curve, y: state.ball.y + f.y * carry + r.y * curve };
+    motion.startZ = ground(state.ball);
+    motion.land = { x: state.ball.x + f.x * carry + r.x * curve + drift.x, y: state.ball.y + f.y * carry + r.y * curve + drift.y };
     motion.control = { x: state.ball.x + f.x * carry * .5, y: state.ball.y + f.y * carry * .5 };
     motion.apex = Math.max(1.2, carry * Math.tan(launch * Math.PI / 180) / 4);
     motion.duration = Math.max(.7, .8 * Math.sqrt(8 * motion.apex / 9.81));
     motion.rollSpeed = Math.sqrt(2 * DECELERATION.fairway * total * roll / (1 + roll));
     motion.trees = scene.generatedTrees();
   }
-  state.motion = motion;
+  return motion;
+}
+
+function strike(result, amount, isPutt) {
+  golfer.hit(state.ball, ui.club.value, isPutt);
+  state.strokes += 1;
+  state.from = { ...state.ball };
+  ui.message.textContent = result.text;
+  // インパクトまでの振りを見せてから、球を動かす。
+  state.motion = launchBall(amount, result, isPutt);
   update();
 }
 
-function fly(motion, dt) {
+// 飛行を dt 秒進める。着地したら転がりに移る。
+function flightStep(motion, ball, dt) {
   motion.time += dt;
   const u = Math.min(1, motion.time / motion.duration), v = 1 - u;
-  const previous = state.ball;
-  state.ball = {
+  let next = {
     x: v * v * motion.start.x + 2 * v * u * motion.control.x + u * u * motion.land.x,
     y: v * v * motion.start.y + 2 * v * u * motion.control.y + u * u * motion.land.y,
   };
   const z = motion.startZ + (ground(motion.land) - motion.startZ) * u + 4 * motion.apex * u * v;
-  state.height = Math.max(0, z - ground(state.ball));
-  const tree = u > .03 && hitsTree(state.ball, z, motion.trees);
-  if (tree) {
-    state.ball = previous; state.height = 0; motion.phase = 'roll'; motion.velocity = { x: 0, y: 0 };
-    ui.message.textContent = '木に当たって落ちました。';
-  } else if (u >= 1 || (u > .15 && z <= ground(state.ball))) {
-    state.height = 0; motion.phase = 'roll';
+  let height = Math.max(0, z - ground(next));
+  if (u > .03 && hitsTree(next, z, motion.trees)) {
+    next = ball; height = 0; motion.phase = 'roll'; motion.velocity = { x: 0, y: 0 }; motion.hitTree = true;
+  } else if (u >= 1 || (u > .15 && z <= ground(next))) {
+    height = 0; motion.phase = 'roll';
     const dx = motion.land.x - motion.control.x, dy = motion.land.y - motion.control.y, length = Math.hypot(dx, dy) || 1;
-    const soft = { bunker: 0, water: 0, rough: .45, ob: .45, green: .6 }[lieAt(state.ball)] ?? 1;
+    const soft = { bunker: 0, water: 0, rough: .45, ob: .45, green: .6 }[lieAt(next)] ?? 1;
     motion.velocity = { x: dx / length * motion.rollSpeed * soft, y: dy / length * motion.rollSpeed * soft };
   }
+  return { ball: next, height };
 }
 
-function roll(motion, dt) {
-  const p = state.ball, surface = lieAt(p);
-  if (surface === 'water') return finish();
+// 転がりを dt 秒進める。done は 'stop'（止まった・池）か 'cup'。
+function rollStep(motion, p, dt) {
+  const surface = lieAt(p);
+  if (surface === 'water') return { ball: p, done: 'stop' };
   const slope = { x: (ground({ x: p.x + .3, y: p.y }) - ground({ x: p.x - .3, y: p.y })) / .6, y: (ground({ x: p.x, y: p.y + .3 }) - ground({ x: p.x, y: p.y - .3 })) / .6 };
   const friction = DECELERATION[surface] ?? 4;
   motion.velocity.x -= slope.x * 7 * dt; motion.velocity.y -= slope.y * 7 * dt;
   const speed = Math.hypot(motion.velocity.x, motion.velocity.y);
   const next = Math.max(0, speed - friction * dt);
   if (speed > 0) { motion.velocity.x *= next / speed; motion.velocity.y *= next / speed; }
-  state.ball = { x: p.x + motion.velocity.x * dt, y: p.y + motion.velocity.y * dt };
+  const ball = { x: p.x + motion.velocity.x * dt, y: p.y + motion.velocity.y * dt };
   motion.time += dt;
-  if (dist(state.ball, cup()) < CUP_RADIUS && next < CUP_SPEED) return holeOut();
-  if (next < .05 || motion.time > 20) finish();
+  if (dist(ball, cup()) < CUP_RADIUS && next < CUP_SPEED) return { ball, done: 'cup' };
+  return { ball, done: next < .05 || motion.time > 20 ? 'stop' : null };
+}
+
+function fly(motion, dt) {
+  const step = flightStep(motion, state.ball, dt);
+  state.ball = step.ball; state.height = step.height;
+  if (motion.hitTree) ui.message.textContent = '木に当たって落ちました。';
+}
+
+function roll(motion, dt) {
+  const step = rollStep(motion, state.ball, dt);
+  state.ball = step.ball;
+  if (step.done === 'cup') holeOut(); else if (step.done) finish();
+}
+
+// 今のクラブと向きで、芯で打った場合の着弾点と停止位置。パットはカップに届く強さ。
+function predict() {
+  const isPutt = putting(), amount = isPutt ? .5 : 1;
+  const motion = launchBall(amount, { power: 1, degrees: 0, curve: 0 }, isPutt);
+  let ball = { ...state.ball };
+  while (motion.phase === 'fly') ball = flightStep(motion, ball, 1 / 60).ball;
+  const land = isPutt ? null : ball;
+  motion.time = 0;
+  for (let done = null; !done;) ({ ball, done } = rollStep(motion, ball, 1 / 60));
+  return { land, stop: ball, hitTree: Boolean(motion.hitTree) };
 }
 
 function holeOut() {
@@ -248,6 +477,7 @@ function holeOut() {
   const name = state.strokes === 1 ? 'ホールインワン' : ({ '-3': 'アルバトロス', '-2': 'イーグル', '-1': 'バーディー', 0: 'パー', 1: 'ボギー', 2: 'ダブルボギー' })[diff] ?? `+${diff}`;
   ui.message.textContent = `カップイン！ ${state.strokes} 打（${name}）`;
   ui.next.hidden = state.holeIndex >= scene.holeCount - 1;
+  showFinish(diff <= 0, name);
   update();
 }
 
@@ -266,14 +496,61 @@ function finish() {
   ui.message.textContent = `${before} ${note} ピンまで ${yards(dist(state.ball, cup()))} yd。`;
 }
 
+/* ---- カップインの表示 ---- */
+// 景色の上に重ねた別の canvas に描く。景色を描き直さないので、紙吹雪がなめらかに動く。
+const finishCanvas = $('#finish'), finishContext = finishCanvas.getContext('2d');
+const CONFETTI_MS = 4500, CONFETTI_COLORS = ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#ff8fd2', '#ffffff'];
+let celebration = null;
+
+function showFinish(parOrBetter, name) {
+  const pieces = parOrBetter ? Array.from({ length: 180 }, () => ({
+    x: Math.random(), y: -Math.random() * .9, fall: .22 + Math.random() * .3, sway: .01 + Math.random() * .03,
+    spin: 3 + Math.random() * 9, phase: Math.random() * 7, size: .007 + Math.random() * .009,
+    color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+  })) : [];
+  celebration = { started: performance.now(), text: parOrBetter ? 'おめでとう！' : 'カップイン！', sub: parOrBetter ? `${name}です` : '', pieces, still: false };
+  finishCanvas.hidden = false;
+}
+function hideFinish() { celebration = null; finishCanvas.hidden = true; }
+function drawFinish(now) {
+  if (!celebration || celebration.still) return;
+  const width = scene.canvas.width, height = scene.canvas.height;
+  if (finishCanvas.width !== width || finishCanvas.height !== height) { finishCanvas.width = width; finishCanvas.height = height; }
+  const ctx = finishContext, seconds = (now - celebration.started) / 1000;
+  ctx.clearRect(0, 0, width, height);
+  if (now - celebration.started < CONFETTI_MS) {
+    for (const p of celebration.pieces) {
+      const y = (p.y + p.fall * seconds) * height;
+      if (y < -20 || y > height) continue;
+      ctx.save();
+      ctx.translate((p.x + Math.sin(seconds * 2 + p.phase) * p.sway) * width, y);
+      ctx.rotate(seconds * p.spin * .4 + p.phase);
+      ctx.fillStyle = p.color;
+      const size = p.size * width;
+      ctx.fillRect(-size / 2, -size * .3, size, size * .6 * Math.abs(Math.cos(seconds * p.spin + p.phase)) + 1);
+      ctx.restore();
+    }
+  } else celebration.still = true; // 紙吹雪が終わったら、文字だけを残す
+  // 文字は少し大きくなりながら現れる。
+  const grow = Math.min(1, seconds / .35), size = width / 11 * (.6 + .4 * grow * (2 - grow));
+  ctx.font = `900 ${size}px system-ui`; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+  ctx.lineWidth = size / 7; ctx.strokeStyle = '#0a3020'; ctx.strokeText(celebration.text, width / 2, height * .22);
+  ctx.fillStyle = '#ffe47b'; ctx.fillText(celebration.text, width / 2, height * .22);
+  if (!celebration.sub) return;
+  const y = height * .22 + size * .85;
+  ctx.font = `900 ${size * .6}px system-ui`; ctx.lineWidth = size / 11;
+  ctx.strokeText(celebration.sub, width / 2, y); ctx.fillStyle = '#ffffff'; ctx.fillText(celebration.sub, width / 2, y);
+}
+
 /* ---- 入力 ---- */
 function renderMeter() { ui.marker.style.left = `${50 + swing.position * 47}%`; }
 function resetSwing() { Object.assign(swing, { phase: 'ready', position: 0, top: null, puttStrength: null, progress: 0 }); renderMeter(); }
 const held = () => Math.max(.05, Math.min(1, (performance.now() - swing.started) / (putting() ? PUTT_BACKSWING_MS : BACKSWING_MS)));
 const busy = () => Boolean(state.motion) || state.done;
+// 下見をしている間は打てない。
 
 function press() {
-  if (busy()) return;
+  if (busy() || scout) return;
   if (swing.phase === 'ready') {
     swing.phase = putting() ? 'putt-strength' : 'top'; swing.started = performance.now();
     return;
@@ -308,7 +585,11 @@ function updateSwing(now) {
   renderMeter();
 }
 
-const nudge = (delta) => { if (busy() || swing.phase !== 'ready') return; state.aim = Math.max(-45, Math.min(45, state.aim + delta)); update(); };
+// 狙いは振り上げる前だけ変えられる。角度は -180°〜180° で一周する。
+const canAim = () => !busy() && swing.phase === 'ready';
+const setAim = (degrees) => { if (!canAim()) return; state.aim = ((degrees + 180) % 360 + 360) % 360 - 180; update(); };
+const nudge = (delta) => setAim(state.aim + delta);
+const aimAtPin = () => { const pin = cup(); setAim(Math.atan2(pin.x - state.ball.x, pin.y - state.ball.y) * 180 / Math.PI - state.yaw * 180 / Math.PI); };
 const cycleClub = (step) => {
   if (busy() || swing.phase !== 'ready') return;
   const keys = Object.keys(CLUBS);
@@ -321,16 +602,65 @@ ui.hit.addEventListener('pointerup', release);
 ui.hit.addEventListener('pointercancel', resetSwing);
 ui.hit.addEventListener('contextmenu', (event) => event.preventDefault());
 window.addEventListener('keydown', (event) => {
-  const action = { ArrowLeft: () => nudge(-1), ArrowRight: () => nudge(1), ArrowUp: () => cycleClub(-1), ArrowDown: () => cycleClub(1), Escape: () => { resetSwing(); update(); }, Space: () => { if (!event.repeat) press(); } }[event.code];
+  const step = event.shiftKey ? 5 : .5;
+  const action = { ArrowLeft: () => nudge(-step), ArrowRight: () => nudge(step), ArrowUp: () => cycleClub(-1), ArrowDown: () => cycleClub(1), Escape: () => { resetSwing(); update(); }, Space: () => { if (!event.repeat) press(); } }[event.code];
   if (!action) return;
   event.preventDefault();
+  // 下見中の ← → は打つ方向、↑ ↓ は視線の上下。Esc は打つ視点へ戻る。
+  if (scout) {
+    if (event.code === 'Escape') endScout();
+    else if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') scoutAim(event.code === 'ArrowLeft' ? -step : step);
+    else if (event.code !== 'Space') lookAround(0, event.code === 'ArrowUp' ? .05 : -.05);
+    describeScout();
+    return;
+  }
   action();
 });
 window.addEventListener('keyup', (event) => { if (event.code === 'Space') { event.preventDefault(); release(); } });
 window.addEventListener('blur', () => { if (swing.phase === 'top' || swing.phase === 'putt-strength') resetSwing(); });
 window.addEventListener('resize', () => scene.requestDraw());
-$('#aimLeft').addEventListener('click', () => nudge(-1));
-$('#aimRight').addEventListener('click', () => nudge(1));
+$('#aimLeft').addEventListener('click', (event) => nudge(event.shiftKey ? -5 : -.5));
+$('#aimRight').addEventListener('click', (event) => nudge(event.shiftKey ? 5 : .5));
+$('#aimPin').addEventListener('click', (event) => { event.currentTarget.blur(); aimAtPin(); });
+// 画面を左右にドラッグすると、大まかに向きを変える。向きの感覚は仮想空間レビューと同じ。
+let dragX = null, look = null;
+scene.canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || !scout) return;
+  look = { x: event.clientX, y: event.clientY, moved: 0 }; scene.canvas.setPointerCapture(event.pointerId);
+});
+scene.canvas.addEventListener('pointermove', (event) => {
+  if (!scout) return;
+  if (!look) { scout.hover = groundAt(event.clientX, event.clientY); describeScout(); return; }
+  const dx = event.clientX - look.x, dy = event.clientY - look.y;
+  look.moved += Math.abs(dx) + Math.abs(dy); look.x = event.clientX; look.y = event.clientY;
+  if (look.moved > 6) lookAround(dx * .005, -dy * .004);
+});
+scene.canvas.addEventListener('pointerup', (event) => {
+  const clicked = scout && look && look.moved <= 6;
+  look = null;
+  const point = clicked && groundAt(event.clientX, event.clientY);
+  if (point) goTo(point);
+});
+scene.canvas.addEventListener('pointercancel', () => { look = null; });
+scene.canvas.addEventListener('pointerleave', () => { if (scout) { scout.hover = null; describeScout(); } });
+$('#scout').addEventListener('click', (event) => { event.currentTarget.blur(); resetSwing(); startScout(); });
+$('#scoutHigh').addEventListener('click', (event) => { event.currentTarget.blur(); glide(highView()); });
+$('#scoutBack').addEventListener('click', (event) => { event.currentTarget.blur(); endScout(); });
+$('#scoutAim').addEventListener('click', (event) => {
+  event.currentTarget.blur();
+  const point = scout?.mark;
+  if (!point) return;
+  endScout();
+  setAim(Math.atan2(point.x - state.ball.x, point.y - state.ball.y) * 180 / Math.PI - state.yaw * 180 / Math.PI);
+});
+scene.canvas.addEventListener('pointerdown', (event) => { if (event.button !== 0 || !canAim()) return; dragX = event.clientX; scene.canvas.setPointerCapture(event.pointerId); });
+scene.canvas.addEventListener('pointermove', (event) => {
+  if (dragX === null) return;
+  // 画面の端から端で 120°。
+  nudge((event.clientX - dragX) * 120 / scene.canvas.clientWidth);
+  dragX = event.clientX;
+});
+['pointerup', 'pointercancel'].forEach((type) => scene.canvas.addEventListener(type, () => { dragX = null; }));
 ui.club.addEventListener('change', () => { ui.club.blur(); update(); });
 ui.hole.addEventListener('change', () => { ui.hole.blur(); state.holed = false; loadHole(Number(ui.hole.value)); });
 ui.next.addEventListener('click', () => { ui.next.blur(); state.holed = false; loadHole(state.holeIndex + 1); });
@@ -340,6 +670,8 @@ let last = performance.now();
 function tick(now) {
   const dt = Math.min(.034, (now - last) / 1000); last = now;
   updateSwing(now);
+  drawFinish(now);
+  if (stepScout(now)) scene.requestDraw();
   const motion = state.motion;
   if (motion) {
     if (motion.waiting > 0) motion.waiting = Math.max(0, motion.waiting - dt * 1000);
@@ -353,7 +685,8 @@ function tick(now) {
 }
 
 ui.name.textContent = `${play.review.title} — 仮想空間プレイ`;
-Object.entries(CLUBS).forEach(([key, [label]]) => ui.club.append(new Option(label, key)));
+Object.entries(CLUBS).forEach(([key, [label]]) => { ui.club.append(new Option(label, key)); $('#scoutClub').append(new Option(label, key)); });
+$('#scoutClub').addEventListener('change', (event) => { event.target.blur(); scoutClub(event.target.value); });
 for (let index = 0; index < scene.holeCount; index += 1) {
   scene.setHole(index);
   ui.hole.append(new Option(`HOLE ${scene.hole().number}・Par ${scene.hole().par}`, index));

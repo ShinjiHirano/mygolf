@@ -18,21 +18,32 @@
         <div><dt>ピンまで</dt><dd id="distance"></dd></div>
         <div><dt>ライ</dt><dd id="lie"></dd></div>
         <div><dt>打数</dt><dd id="strokes"></dd></div>
+        <div><dt>風</dt><dd id="wind"></dd></div>
         <div><dt>合計</dt><dd id="total">—</dd></div>
       </dl>
       <p id="message" role="status"></p>
       <div class="stage">
         <canvas id="virtualViewport" width="1280" height="720" aria-label="仮想空間のコース"></canvas>
+        <canvas id="finish" aria-hidden="true" hidden></canvas>
       </div>
-      <div class="controls">
+      <div class="controls" id="scoutBar" hidden>
+        <output id="scoutPlan"></output>
+        <label>クラブ <select id="scoutClub"></select></label>
+        <output id="scoutInfo"></output>
+        <button id="scoutAim" type="button">ここを狙う</button>
+        <button id="scoutHigh" type="button">上から見る</button>
+        <button id="scoutBack" type="button">ボールへ戻る</button>
+      </div>
+      <div class="controls" id="shotControls">
         <label>クラブ <select id="club"></select></label>
-        <span class="aim"><button id="aimLeft" type="button" aria-label="狙いを左へ">◀</button><output id="aimValue"></output><button id="aimRight" type="button" aria-label="狙いを右へ">▶</button></span>
+        <span class="aim"><button id="aimLeft" type="button" aria-label="狙いを左へ">◀</button><output id="aimValue"></output><button id="aimRight" type="button" aria-label="狙いを右へ">▶</button><button id="aimPin" type="button">ピンへ向ける</button></span>
         <div class="meter" aria-hidden="true"><span class="zone"></span><span class="center"></span><span id="marker"></span></div>
         <button id="hit" type="button">スイング<small>Space</small></button>
+        <button id="scout" type="button">下見</button>
         <button id="next" type="button" hidden>次のホールへ</button>
         <button id="restart" type="button">このホールを打ち直す</button>
       </div>
-      <p class="help">Space を長押しで振り上げ、離して切り返し、マーカーが中央に来たらもう一度押します。← → で狙い、↑ ↓ でクラブ、Esc で構え直し。</p>
+      <p class="help">Space を長押しで振り上げ、離して切り返し、マーカーが中央に来たらもう一度押します。画面の左右ドラッグで大まかに、← → で 0.5°ずつ（Shift で 5°）向きを調整します。↑ ↓ でクラブ、Esc で構え直し。「下見」では、ホールを高い所から見渡したり、クリックした場所へ移って見回したりできます。下見中の ← → は打つ方向の調整、↑ ↓ は視線の上下です。</p>
     </main>
     <script src="./swing-model.js"></script>
     <script src="./avatar.js"></script>
