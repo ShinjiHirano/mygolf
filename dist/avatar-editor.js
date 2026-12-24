@@ -23,14 +23,13 @@ document.querySelector('#defaults').addEventListener('click', () => {
   look = { ...DEFAULT_AVATAR }; fill(); status.textContent = '初期設定に戻しました。保存すると反映されます。';
 });
 
+const strike = model.timing(model.KEYS, 350, 700);
 // アドレスで静止 → テイクバック → ダウンスイング → フィニッシュで静止、を繰り返す。
 function progress(seconds) {
   const s = seconds % 4;
   if (s < .8) return 0;
   if (s < 2) return .55 * (s - .8) / 1.2;
-  if (s < 2.35) return .55 + .25 * ((s - 2) / .35) ** 1.6;
-  const q = Math.min(1, (s - 2.35) / .7);
-  return .8 + .2 * q * (2 - q);
+  return strike((s - 2) * 1000);
 }
 
 function tick(now) {

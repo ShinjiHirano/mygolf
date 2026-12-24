@@ -16,6 +16,12 @@ const LEFT = [1, 0, 0];
 const PELVIS = [0, .52, -.06];
 const NECK = add(PELVIS, mul(spine(BEND), .29));
 const UPPER_ARM = .18, FOREARM = .17;
+// 伸ばした腕の肩から手元まで。全長よりわずかに短くして、突っ張らない伸び方にする。
+const STRAIGHT = .348;
+const SHOULDER_REACH = .045; // 腕を伸ばすために肩が前へ出られる量
+const CHEST_CENTER = [0, -.025, 0]; // 両肩の中点（胸の座標）
+// 両腕を伸ばした手元。向きは変えず、胸からの距離だけをそろえる。
+const extend = (grip) => add(CHEST_CENTER, mul(unit(sub(grip, CHEST_CENTER)), .33));
 
 // 胸を turn 度ひねった時の向き。＋が左（目標側）。
 function chest(turn, bend = BEND) {
@@ -26,12 +32,12 @@ function chest(turn, bend = BEND) {
 const toWorld = (f, v) => add(mul(f.left, v[0]), mul(f.up, v[1]), mul(f.forward, v[2]));
 const toChest = (f, v) => [dot(v, f.left), dot(v, f.up), dot(v, f.forward)];
 
-const ADDRESS_GRIP = [.02, -.27, .17];
+const ADDRESS_GRIP = extend([.02, -.27, .17]);
 // ボールの位置は、アドレスでヘッドが地面に届く距離から決める。短いクラブほど体に近い。
 const addressHands = add(NECK, toWorld(chest(0), ADDRESS_GRIP));
 const BALL = [ballX, .012, addressHands[2] + Math.sqrt(CLUB ** 2 - (addressHands[1] - .012) ** 2 - (ballX - addressHands[0]) ** 2)];
 const ADDRESS_CLUB = toChest(chest(0), unit(sub(BALL, add(NECK, toWorld(chest(0), ADDRESS_GRIP)))));
-const IMPACT_GRIP = [.05, -.27, .17];
+const IMPACT_GRIP = ADDRESS_GRIP; // 手は胸の前に置いたまま。体の回転だけで戻ってくる
 const IMPACT_CLUB = toChest(chest(0), unit(sub(BALL, add(NECK, toWorld(chest(0), IMPACT_GRIP)))));
 const FINISH_BEND = 8 * Math.PI / 180; // フィニッシュは体を起こす
 
@@ -46,28 +52,34 @@ function onPlane(turn, grip, height, side = -1) {
 }
 
 // トップ（右肩）とフィニッシュ（左肩）は鏡合わせ。片方を決めれば、もう片方は左右を反転する。
-const FINISH_GRIP = [.07, .04, .16];
+// 肩に担ぐ時は、反対側の腕（トップは左、フィニッシュは右）を伸ばしたまま、担ぐ側の肘をたたむ。
+const FINISH_GRIP = [.13, .11, .205];
 const FINISH_WORLD = [-.88, .2, -.43];
 const mirror = (v) => [-v[0], v[1], v[2]];
 const TOP_GRIP = mirror(FINISH_GRIP);
 const TOP_CLUB = mirror(toChest(chest(90, FINISH_BEND), unit(FINISH_WORLD)));
 
+const WAIST_GRIP = extend([0, -.17, .25]);
+const SHOULDER_GRIP = extend([0, -.03, .31]);
+const DROP_GRIP = extend([0, -.12, .25]);
+const DOWN_GRIP = extend([0, -.23, .2]);
+const NEAR_GRIP = extend([.02, -.26, .18]);
 // t: 進行度、turn: 胸のひねり、grip: 胸から見た手元、club: 胸から見たシャフトの向き
 const KEYS = [
   { t: 0, name: 'アドレス', turn: 0, grip: ADDRESS_GRIP, club: ADDRESS_CLUB },
   { t: .2, name: 'テイクバック（手は動かさず胸を回す）', turn: -45, grip: ADDRESS_GRIP, world: onPlane(-45, ADDRESS_GRIP, .2) },
-  { t: .3, name: 'テイクバック（手元を上げ始める）', turn: -70, grip: [0, -.17, .25], world: onPlane(-70, [0, -.17, .25], .62) },
-  { t: .4, name: 'ハーフトップ（手元は肩の高さ）', turn: -90, grip: [0, -.03, .31], world: onPlane(-90, [0, -.03, .31], 1.15) },
+  { t: .3, name: 'テイクバック（手元を上げ始める）', turn: -70, grip: WAIST_GRIP, world: onPlane(-70, WAIST_GRIP, .62) },
+  { t: .4, name: 'ハーフトップ（手元は肩の高さ）', turn: -90, grip: SHOULDER_GRIP, world: onPlane(-90, SHOULDER_GRIP, 1.15) },
   { t: .55, name: 'トップ（右肩に担ぐ）', turn: -90, grip: TOP_GRIP, club: TOP_CLUB },
-  { t: .64, name: '切り返し（手を落とす）', turn: -70, grip: [0, -.12, .25], world: onPlane(-70, [0, -.12, .25], 1.05, 1) },
-  { t: .72, name: 'ダウンスイング（ひねりを戻す）', turn: -35, grip: [0, -.23, .2], world: onPlane(-35, [0, -.23, .2], .9) },
-  { t: .76, name: 'ダウンスイング（ひねりを戻す）', turn: -17, grip: [.02, -.26, .18], world: onPlane(-17, [.02, -.26, .18], .35) },
+  { t: .64, name: '切り返し（手を落とす）', turn: -70, grip: DROP_GRIP, world: onPlane(-70, DROP_GRIP, 1.05, 1) },
+  { t: .72, name: 'ダウンスイング（ひねりを戻す）', turn: -35, grip: DOWN_GRIP, world: onPlane(-35, DOWN_GRIP, .9) },
+  { t: .76, name: 'ダウンスイング（ひねりを戻す）', turn: -17, grip: NEAR_GRIP, world: onPlane(-17, NEAR_GRIP, .35) },
   { t: .8, name: 'インパクト', turn: 0, grip: IMPACT_GRIP, club: IMPACT_CLUB },
   // インパクト後はテイクバックの逆。ヘッドは線より上に出さず、目標方向へ低く振り抜く。
   { t: .83, name: 'フォロー（低く振り抜く）', turn: 22, grip: ADDRESS_GRIP, world: onPlane(22, ADDRESS_GRIP, .065, 1) },
   { t: .86, name: 'フォロー（低く振り抜く）', turn: 45, grip: ADDRESS_GRIP, world: onPlane(45, ADDRESS_GRIP, .19, 1) },
-  { t: .895, name: 'ハイフォロー', turn: 70, grip: [0, -.17, .25], world: onPlane(70, [0, -.17, .25], .6, 1) },
-  { t: .925, name: 'ハイフォロー', turn: 90, grip: [0, -.03, .31], world: onPlane(90, [0, -.03, .31], 1.13, 1) },
+  { t: .895, name: 'ハイフォロー', turn: 70, grip: WAIST_GRIP, world: onPlane(70, WAIST_GRIP, .6, 1) },
+  { t: .925, name: 'ハイフォロー', turn: 90, grip: SHOULDER_GRIP, world: onPlane(90, SHOULDER_GRIP, 1.13, 1) },
   { t: 1, name: 'フィニッシュ（左肩に担ぐ）', turn: 90, grip: FINISH_GRIP, world: FINISH_WORLD },
 ];
 
@@ -92,7 +104,6 @@ function pose(t, hipRatio = .3, keys = KEYS) {
   while (i < keys.length - 2 && t > keys[i + 1].t) i += 1;
   const a = keys[i], b = keys[i + 1];
   let m = Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t)));
-  if (i === keys.length - 2) m *= 2 - m; // 最後は減速して止める
   const mix = (p, q) => p + (q - p) * m;
   const turn = mix(a.turn, b.turn);
   // インパクト後は骨盤が目標側へ出て、上体が起きる。
@@ -102,20 +113,38 @@ function pose(t, hipRatio = .3, keys = KEYS) {
   const pelvis = add(PELVIS, [.09 * release, .02 * rise, .04 * rise]);
   const neck = add(pelvis, mul(spine(bend), .29), [-.06 * release, 0, 0]);
   const frame = chest(turn, bend);
-  const gripLocal = a.grip.map((v, k) => mix(v, b.grip[k]));
+  let gripLocal = a.grip.map((v, k) => mix(v, b.grip[k]));
   // インパクトまでは胸を基準に、フォロー後半は世界の向きで補間する。
   const worldClub = (k) => k.world ?? toWorld(chest(k.turn, BEND + (FINISH_BEND - BEND) * Math.max(0, Math.min(1, (k.t - .925) / .075))), k.club);
   const clubDir = a.world || b.world ? slerp(worldClub(a), worldClub(b), m) : toWorld(frame, slerp(a.club, b.club, m));
   const shoulder = (s) => add(neck, toWorld(frame, [s * .115, -.025, 0]));
   const leftShoulder = shoulder(1), rightShoulder = shoulder(-1);
-  // 腕の長さは固定。届かない位置の手元は肩側へ引き寄せる。
+  // 腕を伸ばす度合い。左はフィニッシュで担ぐまで、右はトップで担ぐ間だけ肘をたたむ。
+  const ramp = (from, to) => { const x = Math.max(0, Math.min(1, (t - from) / (to - from))); return x * x * (3 - 2 * x); };
+  const leftStraight = 1 - ramp(.925, 1);
+  const rightStraight = t < .55 ? 1 - ramp(.4, .55) : ramp(.55, .72);
+  // 腕の長さは固定。片腕だけ伸ばす間は、その肩から手元までの長さを保つ。
   let grip = add(neck, toWorld(frame, gripLocal));
+  const hold = (s, weight) => {
+    const d = sub(grip, s);
+    grip = add(s, mul(unit(d), len(d) + (STRAIGHT - len(d)) * weight));
+  };
+  hold(leftShoulder, leftStraight * (1 - rightStraight));
+  hold(rightShoulder, rightStraight * (1 - leftStraight));
+  // 届かない位置の手元は肩側へ引き寄せる。
   for (let k = 0; k < 3; k += 1) {
     for (const s of [leftShoulder, rightShoulder]) {
       const d = sub(grip, s);
-      if (len(d) > UPPER_ARM + FOREARM) grip = add(s, mul(unit(d), UPPER_ARM + FOREARM));
+      if (len(d) > STRAIGHT + SHOULDER_REACH) grip = add(s, mul(unit(d), STRAIGHT + SHOULDER_REACH));
     }
   }
+  gripLocal = toChest(frame, sub(grip, neck));
+  // 伸ばす腕は、肩を手元の方へ出し入れして長さを合わせる。
+  const reach = (s, weight) => {
+    const d = sub(grip, s), move = Math.max(-SHOULDER_REACH, Math.min(SHOULDER_REACH, len(d) - STRAIGHT));
+    return add(s, mul(unit(d), move * (len(d) > STRAIGHT ? 1 : weight)));
+  };
+  const leftArm = reach(leftShoulder, leftStraight), rightArm = reach(rightShoulder, rightStraight);
   const head = add(neck, mul(spine(bend), .1));
   const clubHead = add(grip, mul(unit(clubDir), CLUB));
   const elbow = (s, sign) => joint(s, grip, UPPER_ARM, FOREARM, add(mul(frame.left, sign * .6), [0, -1, 0]));
@@ -134,8 +163,8 @@ function pose(t, hipRatio = .3, keys = KEYS) {
 
   return {
     gaze, name: (m < .5 ? a : b).name, turn, hipTurn: hipTurn * 180 / Math.PI, gripLocal,
-    chestForward: frame.forward, clubDir: unit(clubDir), head, neck, pelvis, leftShoulder, rightShoulder,
-    leftElbow: elbow(leftShoulder, 1), rightElbow: elbow(rightShoulder, -1), grip, clubHead,
+    chestForward: frame.forward, clubDir: unit(clubDir), head, neck, pelvis, leftShoulder: leftArm, rightShoulder: rightArm,
+    leftElbow: elbow(leftArm, 1), rightElbow: elbow(rightArm, -1), grip, clubHead,
     leftHip, rightHip, leftKnee: knee(leftHip, leftFoot, 0), rightKnee: knee(rightHip, rightFoot, Math.sin(hipTurn) * release), leftFoot, rightFoot,
   };
 }
@@ -148,5 +177,37 @@ function downswing(topT) {
   return [start, ...KEYS.filter((k) => k.t >= (topT >= .36 ? .64 : .76))];
 }
 
-return { KEYS, BALL, NECK, chest, planeZ, pose, downswing };
+// ヘッドが通る道のり（0〜1）から t を返す。再生の速さをヘッドの動きで決めるために使う。
+function headPath(from, to, keys = KEYS) {
+  const n = 80, ts = [], lengths = [0];
+  let prev;
+  for (let i = 0; i <= n; i += 1) {
+    ts.push(from + (to - from) * i / n);
+    const head = pose(ts[i], .3, keys).clubHead;
+    if (prev) lengths.push(lengths[i - 1] + len(sub(head, prev)));
+    prev = head;
+  }
+  const length = lengths[n];
+  const at = (ratio) => {
+    const d = Math.max(0, Math.min(1, ratio)) * length;
+    let i = 1;
+    while (i < n && lengths[i] < d) i += 1;
+    return ts[i - 1] + (ts[i] - ts[i - 1]) * (d - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1);
+  };
+  return { length, at };
+}
+
+// 切り返しからフィニッシュまでの時間（ミリ秒）を t に変える。でんでん太鼓のように、
+// ヘッドはインパクトまで加速し続け、そこから速さがつながったまま減速して止まる。
+function timing(keys = KEYS, downMs = 760, followMs = 800) {
+  const down = headPath(.55, .8, keys), follow = headPath(.8, 1, keys);
+  // 浅い振りでは加速を後ろに寄せ、インパクトの速さを振り抜きに足りるようにする。
+  const speedUp = Math.max(2, 1.6 * follow.length * downMs / (followMs * down.length));
+  const slowDown = speedUp * down.length * followMs / (follow.length * downMs);
+  return (elapsed) => elapsed < downMs
+    ? down.at((Math.max(0, elapsed) / downMs) ** speedUp)
+    : follow.at(1 - (1 - Math.min(1, (elapsed - downMs) / followMs)) ** slowDown);
+}
+
+return { KEYS, BALL, NECK, chest, planeZ, pose, downswing, timing };
 }

@@ -47,15 +47,23 @@ function drawChestView(p) {
 }
 
 // 区間ごとの再生時間（秒）。切り返し以降は速くする。
-const SECONDS = [.45, .2, .2, .35, .12, .09, .035, .035, .035, .045, .06, .06, .22];
-let playing = true, last = performance.now(), hold = 0;
+// トップまでの区間ごとの秒数。切り返し以降はヘッドの動きで速さを決める。
+const SECONDS = [.45, .2, .2, .35];
+const strike = model.timing(KEYS, 420, 750);
+let playing = true, last = performance.now(), hold = 0, elapsed = null; // elapsed: 切り返しからのミリ秒
 
 function tick(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   let t = Number(ui.time.value) / 1000;
   if (playing) {
-    if (t >= 1) { hold += dt; if (hold > 1.2) { t = 0; hold = 0; } }
-    else {
+    if (t >= 1) { hold += dt; if (hold > 1.2) { t = 0; hold = 0; elapsed = null; } }
+    else if (t >= .55) {
+      // スライダーの値は刻みが粗いので、時間は別に持つ。途中から再生する時は今の t から求める。
+      if (elapsed === null) for (elapsed = 0; elapsed < 1170 && strike(elapsed) < t; elapsed += 4);
+      elapsed += dt * 1000;
+      t = elapsed >= 1170 ? 1 : strike(elapsed);
+    } else {
+      elapsed = null;
       let i = 0;
       while (i < KEYS.length - 2 && t >= KEYS[i + 1].t) i += 1;
       t = Math.min(1, t + dt * (KEYS[i + 1].t - KEYS[i].t) / SECONDS[i]);
@@ -67,7 +75,7 @@ function tick(now) {
 }
 
 ui.play.addEventListener('click', () => { playing = !playing; ui.play.textContent = playing ? '一時停止' : '再生'; });
-ui.time.addEventListener('input', () => { playing = false; ui.play.textContent = '再生'; });
+ui.time.addEventListener('input', () => { playing = false; elapsed = null; ui.play.textContent = '再生'; });
 
 // ?t=0.55&view=front で特定の姿勢を止めて表示できる。
 const query = new URLSearchParams(location.search);
