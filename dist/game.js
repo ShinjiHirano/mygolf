@@ -1,5 +1,10 @@
 const canvas = document.querySelector('#course');
 const ctx = canvas.getContext('2d');
+// 打つ場所に立つアバター（course-avatar.js）。
+const golfer = createCourseAvatar();
+function drawCourseGolfer(projectGround, view) {
+  golfer.draw(ctx, projectGround(golfer.anchor ?? state.ball, view), canvas.height * .36);
+}
 const aimMapCanvas = document.querySelector('#aimMap');
 const aimMapContext = aimMapCanvas.getContext('2d');
 
@@ -716,10 +721,15 @@ const state = {
   swingResult: null,
 };
 
-const swing = { phase: 'ready', position: 0, follow: null, top: null, puttStrength: null, previousTime: 0, timer: null, motion: 0 };
+const swing = { phase: 'ready', position: 0, top: null, puttStrength: null, started: 0, progress: 0, timer: null };
 const SWING_SPEED = 1.05;
 const PUTT_MARKER_SPEED = SWING_SPEED / 2;
-const FOLLOW_DISTANCE_BONUS = .1;
+// Space の長押しでトップ（パットはタッチ）を決め、離して切り返し、中央でもう一度押す。
+const BACKSWING_MS = 780; // 長押しでトップが 100% になるまで
+const PUTT_BACKSWING_MS = 1900; // 同じくパットのタッチが 100% になるまで
+const DOWNSWING_MS = 760; // 切り返しからインパクトまで
+const NO_IMPACT_MS = 980; // ここまで押されなければ、打たずに構え直す
+const TRUE_SCALE_MS = 250; // インパクト直前は、メーターの位置がそのまま判定のずれになる
 const PERFECT_IMPACT_SPOT = .025;
 
 function resetScorecard() {
@@ -1640,43 +1650,26 @@ function renderSwing(feedback) {
 }
 
 function stopSwingMarker() {
-  // 直前の移動が実行待ちでも、新しい段階のマーカーを上書きできないよう、
-  // 移動ごとに世代を切り替える。
-  swing.motion += 1;
   if (swing.timer !== null) window.clearInterval(swing.timer);
   swing.timer = null;
-  swing.previousTime = 0;
 }
 
-function moveSwingMarker(direction, speed = SWING_SPEED) {
+// 段階が変わるたびに、前の更新を止めて始め直す。
+function runSwingClock(update) {
   stopSwingMarker();
-  const motion = swing.motion;
-  swing.previousTime = performance.now();
-  swing.timer = window.setInterval(() => {
-    if (motion !== swing.motion) return;
-    const now = performance.now();
-    const elapsed = Math.min(60, now - swing.previousTime) / 1000;
-    swing.previousTime = now;
-    swing.position = Math.max(-1, Math.min(1, swing.position + direction * elapsed * speed));
-    renderSwing();
-    // 端まで来たら止める。押し逃しても、その位置で段階を確定できる。
-    if (swing.position <= -1 || swing.position >= 1) {
-      window.clearInterval(swing.timer);
-      swing.timer = null;
-    }
-  }, 16);
+  swing.started = performance.now();
+  swing.timer = window.setInterval(() => { update(performance.now() - swing.started); renderSwing(); }, 16);
 }
 
 function resetSwing(feedback = '') {
   stopSwingMarker();
-  swing.phase = 'ready'; swing.position = 0; swing.follow = null; swing.top = null; swing.puttStrength = null;
+  swing.phase = 'ready'; swing.position = 0; swing.top = null; swing.puttStrength = null; swing.progress = 0;
   renderSwing(feedback);
 }
 
 function finalizeFullSwingInput() {
   const impactOffset = swing.position;
   const top = swing.top ?? .8;
-  const follow = swing.follow ?? 0;
   // 大きく振りかぶるほど速く振れる一方で、芯の許容帯は狭くなる。
   const sweetSpot = .16 - top * .07;
   const perfectSpot = Math.min(PERFECT_IMPACT_SPOT, sweetSpot);
@@ -1690,15 +1683,13 @@ function finalizeFullSwingInput() {
     : contact === 'sweet'
       ? 1
     : Math.max(.5, 1 - missSeverity * (.32 + top * .18));
-  const followMultiplier = 1 + follow * FOLLOW_DISTANCE_BONUS;
   const accuracyPenalty = 1 + top * .9;
   const apexMultiplier = contact === 'miss' ? Math.max(.68, 1 - missSeverity * .3) : 1;
   const contactText = contact === 'perfect' ? '真芯！' : contact === 'sweet' ? '芯で捉えました' : 'インパクトがずれました';
   const topText = `トップ ${Math.round(top * 100)}%`;
-  const followText = `フォロー +${Math.round(follow * FOLLOW_DISTANCE_BONUS * 100)}%`;
   return {
-    impactOffset, contact, accuracyPenalty, powerMultiplier: followMultiplier * impactMultiplier, apexMultiplier,
-    summary: `${contactText} ／ ${topText} ／ ${followText}`,
+    impactOffset, contact, accuracyPenalty, powerMultiplier: impactMultiplier, apexMultiplier,
+    summary: `${contactText} ／ ${topText}`,
   };
 }
 
@@ -1723,60 +1714,68 @@ function finalizePuttInput() {
   };
 }
 
-function advanceSwing() {
-  if (state.animating || state.cupIn || state.awaitingNextPoint) return;
+const swingBlocked = () => state.animating || state.cupIn || state.awaitingNextPoint;
+
+function startBackswing() {
+  if (swingBlocked() || swing.phase !== 'ready') return;
   const putting = onGreen() && ui.club.value === 'putter';
-  if (putting) {
-    if (swing.phase === 'ready') {
-      swing.position = 0; swing.phase = 'putt-strength';
-      renderSwing('');
-      moveSwingMarker(-1, PUTT_MARKER_SPEED);
-      return;
-    }
-    if (swing.phase === 'putt-strength') {
-      swing.puttStrength = Math.abs(swing.position);
-      ui.power.value = String(Math.max(5, Math.round(swing.puttStrength * 100)));
-      swing.phase = 'putt-impact';
-      renderSwing('');
-      moveSwingMarker(1, PUTT_MARKER_SPEED);
+  swing.phase = putting ? 'putt-strength' : 'top';
+  swing.position = 0;
+  renderSwing('');
+  runSwingClock((held) => {
+    const amount = Math.max(.05, Math.min(1, held / (putting ? PUTT_BACKSWING_MS : BACKSWING_MS)));
+    if (putting) { swing.puttStrength = amount; swing.position = -amount; }
+    else { swing.top = amount; swing.position = amount * .8; }
+    ui.power.value = String(Math.max(5, Math.round(amount * 100)));
+  });
+}
+
+// ボタンを離した時。ここから DOWNSWING_MS でマーカーが中央に届く。
+function releaseBackswing() {
+  if (swing.phase !== 'top' && swing.phase !== 'putt-strength') return;
+  const putting = swing.phase === 'putt-strength';
+  const held = performance.now() - swing.started;
+  const amount = Math.max(.05, Math.min(1, held / (putting ? PUTT_BACKSWING_MS : BACKSWING_MS)));
+  if (putting) swing.puttStrength = amount; else swing.top = amount;
+  ui.power.value = String(Math.max(5, Math.round(amount * 100)));
+  swing.phase = putting ? 'putt-impact' : 'impact';
+  swing.progress = 0;
+  const speed = putting ? PUTT_MARKER_SPEED : SWING_SPEED;
+  const sign = putting ? -1 : 1;
+  const near = TRUE_SCALE_MS / 1000 * speed;
+  const start = Math.max(near + .05, amount * (putting ? 1 : .8));
+  runSwingClock((elapsed) => {
+    const left = DOWNSWING_MS - elapsed;
+    swing.progress = elapsed / DOWNSWING_MS;
+    swing.position = sign * Math.max(-1, left <= TRUE_SCALE_MS
+      ? left / 1000 * speed
+      : near + (start - near) * (left - TRUE_SCALE_MS) / (DOWNSWING_MS - TRUE_SCALE_MS));
+    if (elapsed > NO_IMPACT_MS) {
+      resetSwing('インパクトが入力されませんでした');
+      setMessage('打っていません。もう一度、長押しから始めてください。');
       updateUI(); drawCourse();
-      return;
     }
-    const result = finalizePuttInput();
-    state.swingResult = result;
-    stopSwingMarker();
-    swing.phase = 'ready'; swing.position = 0; swing.puttStrength = null;
-    renderSwing(result.summary);
-    hit();
-    return;
-  }
-  if (swing.phase === 'ready') {
-    swing.position = 0; swing.phase = 'follow';
-    renderSwing('');
-    moveSwingMarker(-1);
-    return;
-  }
-  if (swing.phase === 'follow') {
-    swing.follow = Math.abs(swing.position); swing.phase = 'top';
-    renderSwing('');
-    moveSwingMarker(1);
-    return;
-  }
-  if (swing.phase === 'top') {
-    swing.top = Math.max(0, swing.position);
-    ui.power.value = String(Math.max(5, Math.round(swing.top * 100)));
-    swing.phase = 'impact';
-    renderSwing('');
-    moveSwingMarker(-1);
-    updateUI(); drawCourse();
-    return;
-  }
-  const result = finalizeFullSwingInput();
+  });
+  updateUI(); drawCourse();
+}
+
+function pressImpact() {
+  if (swingBlocked() || (swing.phase !== 'impact' && swing.phase !== 'putt-impact')) return;
+  const putting = swing.phase === 'putt-impact';
+  // ずれは画面の更新ではなく、押した瞬間の時刻で判定する。
+  const left = DOWNSWING_MS - (performance.now() - swing.started);
+  swing.position = (putting ? -1 : 1) * Math.max(-1, Math.min(1, left / 1000 * (putting ? PUTT_MARKER_SPEED : SWING_SPEED)));
+  const result = putting ? finalizePuttInput() : finalizeFullSwingInput();
   state.swingResult = result;
   stopSwingMarker();
-  swing.phase = 'ready'; swing.position = 0; swing.follow = null; swing.top = null;
+  swing.phase = 'ready'; swing.position = 0; swing.top = null; swing.puttStrength = null; swing.progress = 0;
   renderSwing(result.summary);
   hit();
+}
+
+// Space とスイングボタンの両方から使う。押す: 振り上げ／インパクト、離す: 切り返し。
+function swingPressed() {
+  if (swing.phase === 'ready') startBackswing(); else pressImpact();
 }
 
 // 公式ラウンドではホールごとに、方角と強さの両方を抽選する。
@@ -1987,6 +1986,7 @@ function loadHole(index, announce = true) {
   ui.undulation.value = state.undulation; ui.grainX.value = state.grain.x; ui.grainY.value = state.grain.y;
   ui.club.value = hole.par === 3 ? 'iron6' : 'driver'; ui.power.value = 80; ui.grip.value = 0; ui.aim.value = 0; state.coarseAim = 0; aimAtPin();
   state.swingResult = null;
+  golfer.reset();
   resetSwing();
   if (announce) setMessage(`HOLE ${String(state.holeIndex + 1).padStart(2, '0')}・Par ${hole.par}。ティーショットです。${hole.note ? ` ${hole.note}` : ''}`);
   updateUI(); drawCourse();
@@ -2415,6 +2415,7 @@ function drawFairwayPlayerView() {
     ctx.stroke(); ctx.setLineDash([]);
   }
   drawTrees(view);
+  drawCourseGolfer(courseLevelProject, view);
   const ball = courseLevelProject(state.ball, view, state.flightHeight);
   const ballRadius = Math.max(4, 12 - ball.depth / 24);
   ctx.fillStyle = '#fffdf5'; ctx.beginPath(); ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#18342a'; ctx.lineWidth = 2; ctx.stroke();
@@ -2633,6 +2634,7 @@ function drawPuttView() {
     state.puttTrail.forEach((point, index) => { const q = greenLevelProject(point, view); index ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
     ctx.stroke(); ctx.setLineDash([]);
   }
+  drawCourseGolfer(greenLevelProject, view);
   if (state.cupIn && state.cupCelebrationStart) drawCupCelebration(pin);
   else if (state.cupIn) drawTapInNotice();
   else {
@@ -2722,6 +2724,7 @@ function hit() {
   const impact = impactForShot();
   const plan = shotPlan(impact);
   beginShotRecord(plan);
+  golfer.hit(state.ball, ui.club.value, intendedPlan.club === 'putter' && intendedPlan.lie === 'グリーン');
   // 狙いはこのショットの計算に使い切る。次の一打は常に正面から組み立てる。
   ui.aim.value = 0;
   // グリーンへ届くショットは、まず計算上の着地点へ落とし、その後の転がりを
@@ -3072,6 +3075,7 @@ function finishShot(target, impact = { launchError: 0, spinAxis: 0 }, treeHit = 
 function moveToNextPoint() {
   if (!state.awaitingNextPoint) return;
   state.awaitingNextPoint = false;
+  golfer.reset();
   state.cameraAnchor = null;
   state.flightView = null;
   aimAtPin();
@@ -3162,7 +3166,28 @@ ui.aimMap.addEventListener('pointerup', () => { aimMapDragging = false; });
 ui.aimMap.addEventListener('pointercancel', () => { aimMapDragging = false; });
 ui.experience.addEventListener('input', () => { state.experience = Number(ui.experience.value); updateUI(); drawCourse(); });
 ui.headSpeed.addEventListener('input', () => { state.headSpeed = Number(ui.headSpeed.value); updateUI(); drawCourse(); });
-ui.hit.addEventListener('click', advanceSwing); ui.nextPoint.addEventListener('click', moveToNextPoint); ui.nextHole.addEventListener('click', advanceHole);
+ui.hit.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  ui.hit.setPointerCapture(event.pointerId);
+  swingPressed();
+});
+ui.hit.addEventListener('pointerup', releaseBackswing);
+ui.hit.addEventListener('pointercancel', () => resetSwing());
+ui.hit.addEventListener('contextmenu', (event) => event.preventDefault());
+// 狙いのスライダーやボタンにフォーカスがあっても、Space はスイングに使う。
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape' && swing.phase !== 'ready') resetSwing();
+  if (event.code !== 'Space' || document.body.dataset.screen === 'settings' || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  if (!event.repeat) swingPressed();
+});
+window.addEventListener('keyup', (event) => {
+  if (event.code !== 'Space' || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  releaseBackswing();
+});
+window.addEventListener('blur', () => { if (swing.phase === 'top' || swing.phase === 'putt-strength') resetSwing(); });
+ui.nextPoint.addEventListener('click', moveToNextPoint); ui.nextHole.addEventListener('click', advanceHole);
 ui.reset.addEventListener('click', () => { reset(); showScreen('play'); });
 ui.openSettings.addEventListener('click', () => showScreen('settings'));
 ui.closeSettings.addEventListener('click', () => showScreen('play'));
@@ -3481,3 +3506,11 @@ updateRoundModeControls();
 randomizeOfficialWind();
 loadHole(0);
 initializeCourseLibrary();
+
+// スイングメーターに合わせてアバターを動かす。姿勢が変わった時だけ描き直す。
+function animateGolfer(now) {
+  const busy = state.animating || state.awaitingNextPoint || Boolean(state.puttMiss) || state.puttRolling;
+  if (golfer.update(now, swing, ui.club.value, busy)) drawCourse();
+  requestAnimationFrame(animateGolfer);
+}
+requestAnimationFrame(animateGolfer);

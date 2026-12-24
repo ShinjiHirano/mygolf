@@ -22,6 +22,7 @@
             <strong id="holePar">Par 4</strong>
             <span class="scorecard-cue" aria-hidden="true">▦</span>
           </button>
+          <a class="minor-button header-settings" href="./avatar.html">アバター</a>
           <a class="minor-button header-settings" href="./range.html">練習場</a>
           <button id="openSettings" class="minor-button header-settings" type="button">設定</button>
         </div>
@@ -88,7 +89,7 @@
           </div>
         </div>
         <p id="swingFeedback" class="swing-feedback" role="status" hidden></p>
-        <button id="hit" class="hit-button swing-hit" type="button">スイング</button>
+        <button id="hit" class="hit-button swing-hit" type="button" title="長押しで振り上げ、離して切り返し、中央でもう一度押す（Space でも操作できます）">スイング<br /><small>Space</small></button>
       </section>
 
       <section id="settingsScreen" class="mobile-screen settings-screen" aria-label="ラウンド設定" hidden>
@@ -292,6 +293,9 @@
 
     <input id="courseFile" type="file" accept="application/json,.json" hidden />
 
+    <script src="./swing-model.js"></script>
+    <script src="./avatar.js"></script>
+    <script src="./course-avatar.js"></script>
     <script type="module" src="./game.js"></script>
   </body>
 </html>

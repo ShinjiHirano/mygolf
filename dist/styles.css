@@ -117,6 +117,7 @@ input[type="range"] { accent-color: #c0ef72; width: 100%; }
 .next-hole { grid-column: 1 / -1; background: #245f4a; }
 .hit-button:active { transform: translateY(.18rem); box-shadow: 0 .07rem 0 #7caa42; }
 .course-shot-controls .course-hit { grid-column: auto; font-size: .82rem; }
+.swing-hit { touch-action: none; user-select: none; }
 .course-view-height input[type="range"], .course-vertical-control input[type="range"] { width: 1.2rem; }
 .course-vertical-control input[type="range"] { width: 1.15rem; }
 .course-view-height output, .course-vertical-control output, .course-aim-control output { float: none; }

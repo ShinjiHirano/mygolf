@@ -1,0 +1,111 @@
+// コースのプレイ画面に立つアバター。スイングメーターの状態を姿勢に変えるだけで、打球の計算には関わらない。
+// swing-model.js と avatar.js の後に読み込む。
+function createCourseAvatar() {
+  const look = loadAvatar();
+  const HEAD_SCALE = 2.2; // 画面のボールは実寸より大きいので、ヘッドも合わせる
+  // [手元からヘッドまで（身長比）, アドレスの左右位置, ロフト]。ロフトがないものはウッドのヘッド。
+  const SPECS = {
+    driver: [driverClub(look), .12], wood3: [.6, .11], wood5: [.59, .1], hybrid: [.575, .09],
+    iron4: [.57, .08, 22], iron5: [.563, .07, 26], iron6: [.557, .06, 30], iron7: [.55, .05, 34],
+    iron8: [.543, .04, 38], iron9: [.537, .03, 42], pw: [.52, .02, 46], gw: [.52, .02, 50],
+    sw: [.515, .02, 56], lw: [.515, .02, 60], putter: [.45, 0, 4],
+  };
+  // パターは肩の回転だけの振り子。t=.2 がアドレス、大きいほどテイクバック側。
+  const PUTT_ADDRESS = .2, PUTT_RANGE = .2;
+  const DOWN_MS = 760, FOLLOW_MS = 800;
+  const models = new Map();
+
+  function modelFor(club) {
+    if (!models.has(club)) {
+      const [length, ballX, loft] = SPECS[club] ?? SPECS.iron7;
+      const model = createSwingModel({ club: length, ballX, wood: loft === undefined, loft });
+      const { grip, club: shaft } = model.KEYS[0];
+      model.puttKeys = [30, 0, -30].map((turn, i) => ({ t: i * PUTT_ADDRESS, name: 'パット', turn, grip, club: shaft }));
+      models.set(club, model);
+    }
+    return models.get(club);
+  }
+
+  const backswingT = (top) => {
+    const marks = [0, .2, .4, .55], x = Math.max(0, Math.min(1, top)) * 3, i = Math.min(2, Math.floor(x));
+    return marks[i] + (marks[i + 1] - marks[i]) * (x - i);
+  };
+  const putt = (t) => ({ club: 'putter', keys: modelFor('putter').puttKeys, t });
+  const address = (club) => (club === 'putter' ? putt(PUTT_ADDRESS) : { club, t: 0 });
+  let shown = null, down = null, strike = null, anchor = null, strength = .5;
+
+  function downswing(club, top) {
+    const model = modelFor(club), keys = model.downswing(backswingT(top));
+    return { club, keys, timing: model.timing(keys, DOWN_MS, FOLLOW_MS), elapsed: 0 };
+  }
+
+  function poseFor(now, swing, club, busy) {
+    if (strike) {
+      const since = now - strike.started;
+      // 打球の結果が出るまで、フィニッシュの姿勢で見送る。
+      if (!busy && since > 1700) { strike = null; anchor = null; return address(club); }
+      if (strike.putt) {
+        const m = Math.max(0, Math.min(1, since / 420));
+        return putt(strike.from + (strike.to - strike.from) * m * (2 - m));
+      }
+      // 早く押した時は、残りのダウンスイングを 80ms で終えてから振り抜く。
+      const rest = Math.max(0, DOWN_MS - strike.from), catchUp = rest > 0 ? 80 : 0;
+      const elapsed = since < catchUp ? strike.from + rest * since / catchUp : strike.from + rest + Math.max(0, since - catchUp);
+      return { club: strike.club, keys: strike.keys, t: Math.min(strike.end, strike.timing(elapsed)) };
+    }
+    if (swing.phase === 'top') {
+      down = null;
+      return { club, t: backswingT(swing.top ?? 0) };
+    }
+    if (swing.phase === 'impact') {
+      // 切り返してから DOWN_MS でボールに届く。
+      if (!down || down.club !== club) down = downswing(club, swing.top ?? .8);
+      down.elapsed = swing.progress * DOWN_MS;
+      return { club, keys: down.keys, t: down.timing(down.elapsed) };
+    }
+    down = null;
+    if (swing.phase === 'putt-strength') {
+      strength = swing.puttStrength ?? 0;
+      return putt(PUTT_ADDRESS + PUTT_RANGE * strength);
+    }
+    if (swing.phase === 'putt-impact') {
+      strength = swing.puttStrength ?? strength;
+      return putt(Math.max(PUTT_ADDRESS - PUTT_RANGE * strength, PUTT_ADDRESS + PUTT_RANGE * strength * (1 - swing.progress)));
+    }
+    return address(club);
+  }
+
+  // 毎フレーム呼ぶ。姿勢が変わった時に true を返す。
+  function update(now, swing, club, busy) {
+    const next = poseFor(now, swing, club, busy);
+    const changed = !shown || next.club !== shown.club || Math.abs(next.t - shown.t) > 1e-4;
+    shown = next;
+    return changed;
+  }
+
+  // インパクトのボタンを押した時に呼ぶ。ball は打った場所（ワールド座標）。
+  function hit(ball, club, isPutt) {
+    anchor = { ...ball };
+    if (isPutt) strike = { putt: true, started: performance.now(), from: shown?.t ?? PUTT_ADDRESS, to: PUTT_ADDRESS - PUTT_RANGE * strength };
+    else {
+      const path = down && down.club === club ? down : downswing(club, .8);
+      strike = { club, started: performance.now(), from: path.elapsed, keys: path.keys, timing: path.timing, end: 1 };
+    }
+    down = null;
+  }
+
+  function reset() { strike = null; anchor = null; down = null; }
+
+  // foot はボールの画面上の位置。scale は身長 170cm の画面上の高さ。
+  function draw(ctx, foot, scale) {
+    if (!shown) return;
+    const model = modelFor(shown.club), p = model.pose(shown.t, .3, shown.keys), size = scale * avatarScale(look);
+    const sink = size * .022 * HEAD_SCALE; // ボールがヘッドに隠れないよう、少し手前に立つ
+    const project = (q) => ({ x: foot.x + (q[2] - model.BALL[2]) * size, y: foot.y - (q[1] - model.BALL[1]) * size + sink, depth: -q[0] });
+    ctx.save();
+    drawGolfer(ctx, p, project, { unitSize: size, look, headScale: HEAD_SCALE });
+    ctx.restore();
+  }
+
+  return { update, hit, reset, draw, get anchor() { return anchor; } };
+}
