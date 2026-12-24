@@ -1,0 +1,212 @@
+{
+ "source": "front-view 12-frame driver sequence, right-handed; hand-measured, approx +/-0.02 units",
+ "units": "x,y in body heights (address cap top to ground). x+ = toward target (screen right). y+ = up. origin = ground at address stance centre.",
+ "shaftClockDeg": "grip->clubhead on screen, clockwise from 12 o clock (90 = toward target)",
+ "timing": "not available from stills; do not treat frames as equally spaced",
+ "frames": [
+  {
+   "frame": 1,
+   "phase": "address",
+   "joints": {
+    "head": [-0.013, 0.924],
+    "neck": [-0.004, 0.837],
+    "pelvis": [0.028, 0.527],
+    "grip": [0.05, 0.424],
+    "clubHead": [0.012, -0.038],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.191, 0.0]
+   },
+   "spineTiltDeg": -6,
+   "shaftClockDeg": 185,
+   "shaftProjected": 0.464,
+   "shaftUnwrappedDeg": 185
+  },
+  {
+   "frame": 2,
+   "phase": "takeaway",
+   "joints": {
+    "head": [-0.075, 0.918],
+    "neck": [-0.059, 0.832],
+    "pelvis": [-0.032, 0.522],
+    "grip": [-0.146, 0.446],
+    "clubHead": [-0.646, 0.109],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.184, 0.0]
+   },
+   "spineTiltDeg": -5,
+   "shaftClockDeg": 236,
+   "shaftProjected": 0.603,
+   "shaftUnwrappedDeg": 236
+  },
+  {
+   "frame": 3,
+   "phase": "backswing_mid",
+   "joints": {
+    "head": [-0.086, 0.918],
+    "neck": [-0.053, 0.837],
+    "pelvis": [-0.026, 0.527],
+    "grip": [-0.368, 0.674],
+    "clubHead": [-0.608, 1.054],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.189, 0.0]
+   },
+   "spineTiltDeg": -5,
+   "shaftClockDeg": 328,
+   "shaftProjected": 0.449,
+   "shaftUnwrappedDeg": 328
+  },
+  {
+   "frame": 4,
+   "phase": "top_entry",
+   "joints": {
+    "head": [-0.08, 0.918],
+    "neck": [-0.053, 0.832],
+    "pelvis": [-0.037, 0.533],
+    "grip": [-0.167, 0.946],
+    "clubHead": [0.436, 1.009],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.178, 0.0]
+   },
+   "spineTiltDeg": -3,
+   "shaftClockDeg": 84,
+   "shaftProjected": 0.606,
+   "shaftUnwrappedDeg": 444
+  },
+  {
+   "frame": 5,
+   "phase": "top",
+   "joints": {
+    "head": [-0.055, 0.902],
+    "neck": [-0.026, 0.815],
+    "pelvis": [-0.01, 0.527],
+    "grip": [-0.07, 0.962],
+    "clubHead": [0.463, 0.745],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.184, 0.0]
+   },
+   "spineTiltDeg": -3,
+   "shaftClockDeg": 112,
+   "shaftProjected": 0.575,
+   "shaftUnwrappedDeg": 472
+  },
+  {
+   "frame": 6,
+   "phase": "transition",
+   "joints": {
+    "head": [-0.015, 0.87],
+    "neck": [0.007, 0.783],
+    "pelvis": [0.034, 0.516],
+    "grip": [-0.178, 0.87],
+    "clubHead": [0.425, 0.946],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.178, 0.0]
+   },
+   "spineTiltDeg": -6,
+   "shaftClockDeg": 83,
+   "shaftProjected": 0.608,
+   "shaftUnwrappedDeg": 443
+  },
+  {
+   "frame": 7,
+   "phase": "downswing",
+   "joints": {
+    "head": [-0.015, 0.859],
+    "neck": [0.012, 0.772],
+    "pelvis": [0.05, 0.522],
+    "grip": [-0.211, 0.543],
+    "clubHead": [-0.434, 0.918],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.195, 0.0]
+   },
+   "spineTiltDeg": -9,
+   "shaftClockDeg": 329,
+   "shaftProjected": 0.436,
+   "shaftUnwrappedDeg": 329
+  },
+  {
+   "frame": 8,
+   "phase": "post_impact",
+   "joints": {
+    "head": [-0.048, 0.848],
+    "neck": [0.028, 0.799],
+    "pelvis": [0.088, 0.549],
+    "grip": [0.18, 0.489],
+    "clubHead": [0.376, 0.049],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.2, 0.005]
+   },
+   "spineTiltDeg": -13,
+   "shaftClockDeg": 156,
+   "shaftProjected": 0.482,
+   "shaftUnwrappedDeg": 156
+  },
+  {
+   "frame": 9,
+   "phase": "follow",
+   "joints": {
+    "head": [-0.032, 0.864],
+    "neck": [0.028, 0.799],
+    "pelvis": [0.093, 0.565],
+    "grip": [0.349, 0.815],
+    "clubHead": [0.713, 1.109],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.173, 0.016]
+   },
+   "spineTiltDeg": -16,
+   "shaftClockDeg": 51,
+   "shaftProjected": 0.468,
+   "shaftUnwrappedDeg": 51
+  },
+  {
+   "frame": 10,
+   "phase": "follow_high",
+   "joints": {
+    "head": [0.012, 0.929],
+    "neck": [0.039, 0.853],
+    "pelvis": [0.115, 0.565],
+    "grip": [0.164, 1.038],
+    "clubHead": [-0.276, 1.359],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.146, 0.022]
+   },
+   "spineTiltDeg": -15,
+   "shaftClockDeg": 306,
+   "shaftProjected": 0.545,
+   "shaftUnwrappedDeg": -54
+  },
+  {
+   "frame": 11,
+   "phase": "finish_entry",
+   "joints": {
+    "head": [0.012, 0.967],
+    "neck": [0.039, 0.87],
+    "pelvis": [0.126, 0.571],
+    "grip": [-0.037, 1.06],
+    "clubHead": [-0.472, 0.853],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.129, 0.033]
+   },
+   "spineTiltDeg": -16,
+   "shaftClockDeg": 245,
+   "shaftProjected": 0.482,
+   "shaftUnwrappedDeg": -115
+  },
+  {
+   "frame": 12,
+   "phase": "finish",
+   "joints": {
+    "head": [0.017, 0.973],
+    "neck": [0.05, 0.891],
+    "pelvis": [0.137, 0.582],
+    "grip": [-0.113, 0.946],
+    "clubHead": [0.382, 0.745],
+    "leadFoot": [0.191, 0.0],
+    "trailFoot": [-0.091, 0.043]
+   },
+   "spineTiltDeg": -16,
+   "shaftClockDeg": 112,
+   "shaftProjected": 0.534,
+   "shaftUnwrappedDeg": -248
+  }
+ ]
+}

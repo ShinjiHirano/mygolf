@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fairway Atelier — スイング試作</title>
+    <style>
+      body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #0b3a2e; color: #eef8e8; }
+      main { max-width: 760px; margin: 0 auto; }
+      canvas { width: 100%; height: auto; border-radius: 10px; }
+      .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+      #time { width: 100%; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>スイング試作（胸基準モデル）</h1>
+      <p><b id="phase"></b>　<span id="turn"></span></p>
+      <canvas id="view" width="760" height="720" aria-label="スイングするアバター"></canvas>
+      <input id="time" type="range" min="0" max="1000" value="0" aria-label="スイングの進行" />
+      <div class="controls">
+        <button id="play" type="button">一時停止</button>
+        <label>視点 <select id="camera"><option value="rear">後ろ（飛球線後方）</option><option value="front">正面</option></select></label>
+        <label>腰の回転（胸に対する割合） <input id="hip" type="range" min="0" max="60" value="30" /></label>
+      </div>
+    </main>
+    <script src="./swing-model.js"></script>
+    <script src="./avatar.js"></script>
+    <script src="./swing.js"></script>
+  </body>
+</html>

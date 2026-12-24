@@ -11,7 +11,7 @@
     <main class="range-shell">
       <header class="range-header">
         <div><p>PRACTICE RANGE</p><h1>Fairway Atelier 練習場</h1><span>コースの片隅で、素振りと打球を試せます</span></div>
-        <a href="./index.html">コースへ戻る</a>
+        <nav><a href="./avatar.html">アバター作成</a> <a href="./index.html">コースへ戻る</a></nav>
       </header>
       <section class="range-status" aria-label="練習状況">
         <div><span>クラブ</span><select id="club"><option value="driver">Driver</option><option value="iron7" selected>7 Iron</option><option value="pw">PW</option></select></div>
@@ -20,7 +20,7 @@
         <div><span>推定キャリー</span><strong id="carry">—</strong></div>
       </section>
       <section class="range-stage" aria-label="練習場">
-        <canvas id="range" width="1200" height="720" aria-label="練習場とワイヤーフレームのゴルファー"></canvas>
+        <canvas id="range" width="1200" height="720" aria-label="練習場とスイングするゴルファー"></canvas>
         <div class="range-overlay"><b id="phase">Point 1・アドレス</b><span id="message">Space を長押ししてテイクバックし、離すと切り返します。Point 6 で再度 Space を押してインパクトします。</span></div>
         <div class="range-key"><kbd>Space</kbd> ①長押し：テイクバック　②離す：切り返し　③Point 6で一回押す：インパクト　<kbd>←</kbd><kbd>→</kbd>：狙い　<kbd>R</kbd>：打ち直し</div>
       </section>
@@ -31,6 +31,8 @@
       </section>
       <section class="range-readout" aria-live="polite"><h2>スイング解析</h2><p id="analysis">まずは素振りです。アバターの腕とクラブの動きを確認してください。</p></section>
     </main>
+    <script src="./swing-model.js"></script>
+    <script src="./avatar.js"></script>
     <script src="./range.js"></script>
   </body>
 </html>
