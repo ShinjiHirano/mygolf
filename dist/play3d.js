@@ -26,7 +26,7 @@ const BACKSWING_MS = 780, PUTT_BACKSWING_MS = 1900, DOWNSWING_MS = 760, NO_IMPAC
 const CUP_RADIUS = .12, CUP_SPEED = 1.7; // 画面で遊びやすいように、実物より少し入りやすくする
 
 const swing = { phase: 'ready', top: null, puttStrength: null, started: 0, progress: 0 };
-const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, motion: null, done: false, from: null, scores: [], winds: [], wind: { x: 0, y: 0 } };
+const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, buried: false, motion: null, done: false, from: null, scores: [], winds: [], wind: { x: 0, y: 0 } };
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const yards = (m) => Math.round(m / .9144);
@@ -57,6 +57,29 @@ function setGrip(index) {
   if (scout) { scout.plan = predict(); describeScout(); }
   scene.requestDraw();
 }
+
+/* ---- ライ ---- */
+const WOODS = ['driver', 'wood3', 'wood5', 'hybrid'], LONG_IRONS = ['iron4', 'iron5', 'iron6'];
+const BAD_LIE_RATE = .25, BAD_LIE_DISTANCE = .9; // ラフとバンカーで、沈んでいる確率と飛距離の割合
+// ライがクラブに与える影響。distance は飛距離、spread はばらつき、mishit は芯を外す確率、roll は転がりの倍率。
+function lieEffect(lie, club) {
+  const effect = { distance: 1, spread: 1, mishit: 1, roll: 1 };
+  if (lie === 'rough') {
+    const distance = WOODS.includes(club) ? .75 : LONG_IRONS.includes(club) ? .8 : .9;
+    return { distance, spread: 1.3, mishit: 1.3, roll: 1.5 }; // スピンが減るので、よく転がる
+  }
+  if (lie === 'bunker') {
+    const distance = club === 'sw' ? .9 : ['pw', 'gw', 'lw'].includes(club) ? .8 : WOODS.includes(club) ? .4 : .6;
+    const hard = club === 'sw' ? 1.2 : 2;
+    return { ...effect, distance, spread: hard, mishit: hard };
+  }
+  // 地面から直接打つドライバーは、芯を外しやすい。
+  if (club === 'driver' && lie !== 'tee') effect.mishit = 1.5;
+  return effect;
+}
+// 今のライでの飛距離の割合。沈んでいる分も含める。
+const lieDistance = (club = ui.club.value) => lieEffect(lieAt(state.ball), club).distance * (state.buried ? BAD_LIE_DISTANCE : 1);
+const lieName = () => { const lie = lieAt(state.ball); return `${LIE_NAMES[lie] ?? lie}${state.buried ? '（沈んでいる）' : ''}`; };
 
 /* ---- 風 ---- */
 // ホールごとに向きと強さ（1.2〜6.0 m/s）を決める。打ち直しても同じ風。x, y は風が吹いていく向き。
@@ -108,13 +131,15 @@ function suggestClub() {
   if (lie === 'green') return 'putter';
   if (lie === 'bunker') return remaining > 60 ? 'pw' : 'sw';
   const usable = Object.keys(CLUBS).filter((key) => key !== 'putter' && (key !== 'driver' || lie === 'tee'));
-  return usable.reverse().find((key) => CLUBS[key][1] >= remaining) ?? usable.at(-1);
+  return usable.reverse().find((key) => CLUBS[key][1] * lieDistance(key) >= remaining) ?? usable.at(-1);
 }
 
 // 打つ前の準備。クラブと向きを選び直す。
 function address() {
   state.motion = null; state.aim = 0; state.grip = 0; state.height = 0;
   golfer.reset();
+  // ライの良し悪しは、球が止まった時に決まる。
+  state.buried = ['rough', 'bunker'].includes(lieAt(state.ball)) && Math.random() < BAD_LIE_RATE;
   ui.club.value = suggestClub();
   const to = target();
   state.yaw = Math.atan2(to.x - state.ball.x, to.y - state.ball.y);
@@ -129,7 +154,7 @@ function loadHole(index) {
   state.wind = state.winds[index] ??= randomWind();
   const tee = scene.nodes()[0];
   ui.shot.textContent = '—';
-  state.ball = { x: tee.x, y: tee.y }; state.strokes = 0; state.done = false; state.holed = false;
+  state.ball = { x: tee.x, y: tee.y }; state.buried = false; state.strokes = 0; state.done = false; state.holed = false;
   ui.hole.value = String(index);
   ui.next.hidden = true;
   address();
@@ -138,9 +163,8 @@ function loadHole(index) {
 }
 
 function update() {
-  const lie = lieAt(state.ball);
   ui.distance.textContent = `${yards(dist(state.ball, cup()))} yd`;
-  ui.lie.textContent = LIE_NAMES[lie] ?? lie;
+  ui.lie.textContent = lieName();
   ui.strokes.textContent = state.strokes;
   const wind = windView();
   ui.wind.textContent = `${wind.arrow} ${wind.strength.toFixed(1)} m/s ${wind.name}`;
@@ -375,7 +399,7 @@ function drawAimLine(ctx) {
   const amount = swing.top ?? swing.puttStrength;
   const reach = putting()
     ? (amount === null ? dist(state.ball, cup()) : puttRange(amount))
-    : CLUBS[ui.club.value][1] * grip()[2] * (amount ?? 1) * lieFactor(lieAt(state.ball));
+    : CLUBS[ui.club.value][1] * grip()[2] * (amount ?? 1) * lieDistance();
   ctx.fillStyle = '#fff08a';
   const step = Math.max(.6, reach / 28);
   for (let d = step; d <= reach; d += step) {
@@ -392,7 +416,7 @@ function drawAimLine(ctx) {
   ctx.strokeText(label, q.x, q.y - 12); ctx.fillText(label, q.x, q.y - 12);
   if (putting()) return;
   // 風に流された後の着弾点の目安。
-  const carry = reach / (1 + CLUBS[ui.club.value][3]), drift = windDrift(reach);
+  const carry = reach / (1 + CLUBS[ui.club.value][3] * lieEffect(lieAt(state.ball), ui.club.value).roll), drift = windDrift(reach);
   const moved = { x: state.ball.x + f.x * carry + drift.x, y: state.ball.y + f.y * carry + drift.y };
   const w = scene.project({ ...moved, z: ground(moved) + .2 });
   if (!w) return;
@@ -403,7 +427,6 @@ function drawAimLine(ctx) {
 }
 
 /* ---- 打球 ---- */
-const lieFactor = (lie) => (lie === 'rough' ? .85 : lie === 'bunker' ? (ui.club.value === 'sw' ? .9 : .65) : 1);
 
 // パットは 50% で平らな面ならカップまで。100% は残りの 2 倍（最低 20m）。
 function puttRange(amount) {
@@ -434,11 +457,12 @@ function scatter(result, isPutt) {
   if (isPutt) return { ...result, power: result.power * (1 + spread() * skill.puttDistance), degrees: result.degrees + spread() * skill.puttDegrees };
   // 芯を外す確率は、短いクラブほど低い（LW はドライバーの 3 割）。
   const clubs = Object.keys(CLUBS).filter((key) => key !== 'putter'), length = 1 - .7 * clubs.indexOf(ui.club.value) / (clubs.length - 1);
-  const steady = grip()[5], mishit = Math.random() < skill.mishit * length * steady;
+  const lie = lieEffect(lieAt(state.ball), ui.club.value);
+  const steady = grip()[5], mishit = Math.random() < skill.mishit * length * steady * lie.mishit;
   return {
     ...result,
-    power: result.power * (1 + spread() * skill.distance * steady) * (mishit ? MISHIT_POWER : 1),
-    degrees: result.degrees + spread() * skill.degrees * steady,
+    power: result.power * (1 + spread() * skill.distance * steady * lie.spread) * (mishit ? MISHIT_POWER : 1),
+    degrees: result.degrees + spread() * skill.degrees * steady * lie.spread,
     text: mishit ? '芯を外しました' : result.text,
   };
 }
@@ -460,8 +484,9 @@ function launchBall(amount, result, isPutt) {
     const speed = Math.sqrt(2 * DECELERATION.green * Math.max(.1, puttRange(amount) * result.power));
     motion.phase = 'roll'; motion.velocity = { x: f.x * speed, y: f.y * speed };
   } else {
-    const total = carryMax * grip()[2] * amount * result.power * lieFactor(lieAt(state.ball));
-    const carry = total / (1 + roll), curve = carry * result.curve;
+    const total = carryMax * grip()[2] * amount * result.power * lieDistance();
+    const run = roll * lieEffect(lieAt(state.ball), ui.club.value).roll;
+    const carry = total / (1 + run), curve = carry * result.curve;
     // 風の影響は飛行の後半ほど大きく出る（制御点には含めず、落下点だけをずらす）。
     const drift = windDrift(total);
     motion.phase = 'fly';
@@ -470,7 +495,7 @@ function launchBall(amount, result, isPutt) {
     motion.control = { x: state.ball.x + f.x * carry * .5, y: state.ball.y + f.y * carry * .5 };
     motion.apex = Math.max(1.2, carry * Math.tan(launch * Math.PI / 180) / 4);
     motion.duration = Math.max(.7, .8 * Math.sqrt(8 * motion.apex / 9.81));
-    motion.rollSpeed = Math.sqrt(2 * DECELERATION.fairway * total * roll / (1 + roll));
+    motion.rollSpeed = Math.sqrt(2 * DECELERATION.fairway * total * run / (1 + run));
     motion.trees = scene.generatedTrees();
   }
   return motion;
@@ -480,6 +505,7 @@ function strike(result, amount, isPutt) {
   golfer.hit(state.ball, ui.club.value, isPutt);
   state.strokes += 1;
   state.from = { ...state.ball };
+  state.fromBuried = state.buried;
   ui.message.textContent = result.text;
   // インパクトまでの振りを見せてから、球を動かす。
   state.motion = launchBall(amount, result, isPutt);
@@ -570,8 +596,9 @@ function finish() {
   recordShot(state.motion); // 池・OB で戻す前の位置で測る
   const surface = lieAt(state.ball);
   state.motion = null; state.height = 0;
-  let note = `停止：${LIE_NAMES[surface]}です。`;
-  if (surface === 'water' || surface === 'ob') {
+  let note = '';
+  const penalty = surface === 'water' || surface === 'ob';
+  if (penalty) {
     state.strokes += 1; state.ball = { ...state.from };
     note = `${LIE_NAMES[surface]}です。1打罰で、打った場所から打ち直します。`;
   }
@@ -579,6 +606,8 @@ function finish() {
   if (dist(state.ball, cup()) < .35 && lieAt(state.ball) === 'green') { state.strokes += 1; return holeOut(); }
   const before = ui.message.textContent;
   address();
+  if (penalty && state.fromBuried !== state.buried) { state.buried = state.fromBuried; ui.club.value = suggestClub(); update(); }
+  if (!penalty) note = `停止：${lieName()}です。`;
   ui.message.textContent = `${before} 飛距離 ${ui.shot.textContent}。${note} ピンまで ${yards(dist(state.ball, cup()))} yd。`;
 }
 
