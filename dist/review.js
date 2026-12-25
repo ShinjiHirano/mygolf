@@ -22,28 +22,6 @@ if (!review?.sourceBrief?.holes?.length) {
 review.prompts ??= [];
 review.history ??= [{ generation: review.generation ?? 0, prompt: '', createdAt: review.createdAt ?? new Date().toISOString() }];
 const VIRTUAL_GENERATION_STORAGE_PREFIX = 'fairway-atelier-virtual-generation:';
-const HOLE_01_GENERATION_PROMPT = {
-  version: 4,
-  label: 'HOLE 01 仮想空間生成指示 v4',
-  prompt: `対象: HOLE 01 / Par 5
-
-ティーからポイント001、ポイント002、グリーンへ続く既存ルートを基準にする。各ポイントの座標・高度・フェアウェイ中心線は固定する。
-
-各区間で、フェアウェイ両側にフェアウェイ幅の約半分のラフを設ける。ラフ外側には低い樹木を均等に並べ、その外側をOBとする。OB境界には赤白の杭を配置する。
-
-ティーから累積200yd地点の右ラフ中央寄りに、進行方向と平行な長さ20yd・幅10mのバンカーを設置する。
-
-グリーンは半径20ydの円形とする。基本傾斜は受け・弱い（入口側を低くする）。芝目は奥から入口へ・弱い。アンジュレーションは中央に、半径5yd・最大高4.3cmで、中心から外周へ滑らかに低下する円形の盛り上がりを1つ設ける。
-
-グリーン周囲はラフとする。最終進入線からグリーンへ入る中央約10mは、バンカー・池・深いラフ・樹木を置かず、寄せる余地を確保する。この進入余地は「花道」と呼ぶが、独立したレイアウト要素としては保存しない。左右のラフに幅5m・長さ10mのバンカーを置き、グリーン周りの左右バンカーは、長辺をグリーン正面と平行に向ける。`,
-  green: {
-    shape: { type: 'circle', radiusYd: 20 },
-    baseSlope: { direction: 'receiver', strength: 'weak' },
-    grain: { direction: 'back-to-front', strength: 'weak' },
-    undulations: [{ type: 'mound', position: 'center', radiusYd: 5, heightCm: 4.3, falloff: 'smooth' }],
-  },
-  updatedAt: '2026-12-23',
-};
 function cloneGenerationDirective(value) { return JSON.parse(JSON.stringify(value)); }
 function generationStorageKey() { return `${VIRTUAL_GENERATION_STORAGE_PREFIX}${encodeURIComponent(review.title)}`; }
 function saveGenerationDirectives() {
@@ -61,10 +39,8 @@ function restoreGenerationDirectives() {
     if (record?.courseTitle === review.title && record.directives && typeof record.directives === 'object') stored = record.directives;
   } catch { /* 初回または壊れた保存値は無視する。 */ }
   review.sourceBrief.holes.forEach(hole => {
-    const initial = review.title === 'セブンミリオンCC（個人用・諸元テスト）' && hole.number === 1 ? HOLE_01_GENERATION_PROMPT : null;
     const own = hole.layout?.virtualSpaceGeneration, kept = stored[hole.number];
-    const saved = kept && (!own || String(kept.updatedAt ?? '') > String(own.updatedAt ?? '')) ? kept : own;
-    const directive = initial && (!saved || Number(saved.version ?? 0) < initial.version) ? initial : saved;
+    const directive = kept && (!own || String(kept.updatedAt ?? '') > String(own.updatedAt ?? '')) ? kept : own;
     if (!directive) return;
     hole.layout ??= { nodes: defaultNodes(hole) };
     hole.layout.virtualSpaceGeneration = cloneGenerationDirective(directive);
@@ -91,10 +67,6 @@ function hash(value) {
   for (let index = 0; index < value.length; index += 1) result = Math.imul(result ^ value.charCodeAt(index), 16777619);
   return result >>> 0;
 }
-function randomFor(seed) {
-  let value = seed >>> 0;
-  return () => { value += 0x6D2B79F5; let next = value; next = Math.imul(next ^ next >>> 15, next | 1); next ^= next + Math.imul(next ^ next >>> 7, next | 61); return ((next ^ next >>> 14) >>> 0) / 4294967296; };
-}
 function hole() { return review.sourceBrief.holes[holeIndex]; }
 function defaultNodes(currentHole) {
   const distance = currentHole.lengthYd * .9144;
@@ -110,7 +82,7 @@ function applyGenerationGeometryToLayout(currentHole, directive) {
   currentHole.layout.green.radiusX = radius;
   currentHole.layout.green.radiusY = radius;
 }
-function nodes() { return hole().layout?.nodes ?? defaultNodes(hole()); }
+function nodes() { const route = hole().layout?.nodes ?? defaultNodes(hole()); route.markers = hole().layout?.markers; return route; }
 function routeLength(route = nodes()) { return route.slice(1).reduce((sum, node, index) => sum + Math.hypot(node.x - route[index].x, node.y - route[index].y), 0); }
 function routeAt(progress, route = nodes()) {
   let remaining = routeLength(route) * Math.max(0, Math.min(1, progress));
@@ -168,30 +140,52 @@ function routeLegAt(point) {
   }
   return best;
 }
-function routeLegCorridor(point, extraWidth = 0) {
-  const frame = routeLegAt(point);
-  return frame && Math.abs(frame.lateral) <= frame.width + extraWidth ? frame : null;
+// 配置の基準はプロンプトで指定したポイント。{ pointId, distance, lateral } の distance はそのポイントから
+// 経路に沿った距離（m、正はグリーン側）、lateral は中心線からの距離（m、正は右）。
+function pointAlong(nodes, pointId) {
+  // 目印ポイント（nodes.markers）は、経路ポイントからパス沿いに distance 進んだ位置。
+  const marker = nodes.markers?.find(item => item.id === pointId);
+  if (marker) return pointAlong(nodes, marker.pointId) + marker.distance;
+  let along = 0;
+  for (let index = 0; index < nodes.length; index += 1) {
+    if (index) along += Math.hypot(nodes[index].x - nodes[index - 1].x, nodes[index].y - nodes[index - 1].y);
+    if (nodes[index].id === pointId) return along;
+  }
+  return 0;
 }
-function anchorPosition(anchor) {
+function resolveAnchor(nodes, anchor) {
+  if (!anchor.pointId) return anchor;
+  const total = routeLength(nodes) || 1, at = pointAlong(nodes, anchor.pointId) + (anchor.distance ?? 0);
+  const clamped = Math.max(0, Math.min(total, at));
+  return { progress: clamped / total, forward: at - clamped, lateral: anchor.lateral ?? 0 };
+}
+// 区間の from / to（{ pointId, distance }）を、ティーからの距離 fromYd / toYd にする。
+function resolveFeatures(nodes, features = {}) {
+  const yd = end => Math.max(0, pointAlong(nodes, end.pointId) + (end.distance ?? 0)) / .9144;
+  return Object.fromEntries(Object.entries(features).map(([type, value]) => [type, Array.isArray(value)
+    ? value.map(item => ({ ...item, ...(item.from ? { fromYd: yd(item.from) } : {}), ...(item.to ? { toYd: yd(item.to) } : {}) }))
+    : value]));
+}
+function anchorPosition(target) {
+  const anchor = resolveAnchor(nodes(), target);
   const frame = routeAt(anchor.progress ?? 0);
   const forward = anchor.forward ?? 0, lateral = anchor.lateral ?? 0;
   return { x: frame.x + frame.direction.x * forward + frame.direction.y * lateral, y: frame.y + frame.direction.y * forward - frame.direction.x * lateral };
 }
 function objectPosition(object) { return object.position ?? anchorPosition(object.anchor); }
-function reviewBunkers() {
-  // 編集依頼: HOLE 01 のティーから200yd、右ラフに長さ20yd・幅10mのバンカー。
-  if (hole().number !== 1) return [];
-  const frame = routeAtDistance(200 * .9144), right = { x: frame.direction.y, y: -frame.direction.x };
-  const roughCenter = frame.width * .75;
-  return [{
-    position: { x: frame.x + right.x * roughCenter, y: frame.y + right.y * roughCenter },
-    // rx は進行方向の半径（20ydの半分）、ry は横幅10mの半分。
-    rx: 10 * .9144, ry: 5, rotation: Math.atan2(frame.direction.y, frame.direction.x),
-  }];
+// コース要素（ラフ・OB・樹木の列・花道）は layout.features に書かれたものだけを使う。
+function courseFeatures() { return resolveFeatures(nodes(), hole().layout?.features); }
+// ティーから alongYd の地点の side（'left' | 'right'）に当てはまる指定。
+function featuresAt(list, alongYd, side) {
+  return (list ?? []).filter(item => (item.side === side || item.side === 'both') && alongYd >= (item.fromYd ?? -Infinity) && alongYd <= (item.toYd ?? Infinity));
 }
+function roughWidthAt(alongYd, side) { return Math.max(0, ...featuresAt(courseFeatures().rough, alongYd, side).map(item => item.width)); }
+// OB境界のルート中心からの距離。指定がなければ Infinity。
+function obDistanceAt(alongYd, side) { return Math.min(Infinity, ...featuresAt(courseFeatures().ob, alongYd, side).map(item => item.distance)); }
+function firstCutAt(start, end, ratio) { return (start.firstCut ?? 0) + ((end.firstCut ?? 0) - (start.firstCut ?? 0)) * ratio; }
 function greenApproachGeometry() {
-  // 編集依頼は現在レビュー中の HOLE 01 にだけ適用する。
-  if (hole().number !== 1) return null;
+  const spec = courseFeatures().approach;
+  if (!spec) return null;
   const route = nodes(), previous = route.at(-2), greenNode = route.at(-1), shape = hole().layout?.green ?? {};
   if (!previous || !greenNode) return null;
   const center = { x: greenNode.x + (shape.offsetX ?? 0), y: greenNode.y + (shape.offsetY ?? 0) };
@@ -200,29 +194,24 @@ function greenApproachGeometry() {
   const rx = shape.radiusX ?? 16, ry = shape.radiusY ?? 11;
   const greenRadius = 1 / Math.hypot(direction.x / rx, direction.y / ry);
   const fringeRadius = greenRadius * 1.32;
+  const approachHalf = spec.width / 2, total = routeLength() / .9144;
+  const roughOuter = side => (greenNode.width ?? 30) / 2 + (greenNode.firstCut ?? 0) + roughWidthAt(total, side);
   return {
-    center, direction, right, fringeRadius,
-    fairwayEnd: fringeRadius + 18, approachHalf: 5,
-    roughHalf: Math.max((greenNode.width ?? 30) / 2 + 5, 18),
+    center, direction, right, fringeRadius, approachHalf,
+    fairwayEnd: fringeRadius + spec.length,
+    roughLeft: Math.max(approachHalf, roughOuter('left')), roughRight: Math.max(approachHalf, roughOuter('right')),
   };
 }
-function reviewGreenBunkers() {
-  const approach = greenApproachGeometry();
-  if (!approach) return [];
-  // 花道の両側ラフに、グリーン正面へ長辺を向けた横長 10m × 5m のバンカーを置く。
-  const bunkerBefore = approach.fringeRadius + 8, lateral = approach.approachHalf + 5 + 2;
-  return [-1, 1].map(side => ({
-    position: {
-      x: approach.center.x - approach.direction.x * bunkerBefore + approach.right.x * lateral * side,
-      y: approach.center.y - approach.direction.y * bunkerBefore + approach.right.y * lateral * side,
-    },
-    rx: 5, ry: 2.5, rotation: Math.atan2(approach.direction.y, approach.direction.x) + Math.PI / 2,
-  }));
+// 経路に固定した池・バンカーは、レイアウト編集画面と同じく rx を進行方向に向ける。
+function orientedHazard(object) {
+  if (!object.anchor) return object;
+  const { direction } = routeAt(resolveAnchor(nodes(), object.anchor).progress ?? 0);
+  return { ...object, rotation: Math.atan2(direction.y, direction.x) + (object.angle ?? 0) * Math.PI / 180 };
 }
 function virtualObjects() {
   const objects = hole().layout?.objects ?? {};
   return {
-    waters: objects.waters ?? [], bunkers: [...(objects.bunkers ?? []), ...reviewBunkers(), ...reviewGreenBunkers()], trees: objects.trees ?? [], groves: objects.groves ?? [],
+    waters: (objects.waters ?? []).map(orientedHazard), bunkers: (objects.bunkers ?? []).map(orientedHazard), trees: objects.trees ?? [], groves: objects.groves ?? [],
   };
 }
 function promptText() { return review.prompts.map(entry => entry.text).join('\n'); }
@@ -230,10 +219,8 @@ function rebuildConfig() {
   const text = promptText();
   const seed = hash(`${review.sourceBrief.generator?.seed ?? 1}|${hole().number}|${text}`);
   const lower = text.toLowerCase();
-  generationConfig = {
-    seed, random: randomFor(seed), treeBoost: /林|樹木|低木|木|forest|tree/.test(lower) ? 1 : 0,
-    rough: /ラフ|荒い|深い|rough/.test(lower), warm: /夕|夕焼け|暖|sunset|gold/.test(lower), mist: /霧|mist|fog/.test(lower), hills: /丘|起伏|斜面|hill|slope/.test(lower),
-  };
+  // 文章の単語からコース要素は作らない。変わるのは空の見え方だけ。
+  generationConfig = { seed, warm: /夕|夕焼け|暖|sunset|gold/.test(lower), mist: /霧|mist|fog/.test(lower) };
 }
 function greenTerrainDelta(x, y) {
   const greenSpec = hole().layout?.virtualSpaceGeneration?.green;
@@ -282,14 +269,7 @@ function terrainHeight(x, y) {
   const nearest = closestRoute({ x, y });
   // 断面図で指定されたポイント高を主地形として扱う。通常はルート上の
   // 補間高だけを返し、任意の波状ノイズで上り下りを勝手に反転させない。
-  const ground = nearest.point.z + slopeDelta(nearest) + greenTerrainDelta(x, y);
-  if (!generationConfig.hills) return ground;
-  // 「丘」「起伏」が明示された場合も、ルート中心線（distance=0）は不変。
-  // フェアウェイ外側へ向かうほどだけ追加起伏を強くする。
-  const random = generationConfig.seed / 0xFFFFFFFF;
-  const falloff = Math.min(1, nearest.distance / 28);
-  const undulation = Math.sin(x * .034 + random * 18) * 4 + Math.cos(y * .027 - random * 11) * 2.6 + Math.sin((x + y) * .012) * 1.4;
-  return ground + undulation * falloff;
+  return nearest.point.z + slopeDelta(nearest) + greenTerrainDelta(x, y);
 }
 function greenFrame() {
   const route = nodes(), previous = route.at(-2), greenNode = route.at(-1), shape = hole().layout?.green ?? {};
@@ -387,22 +367,23 @@ function surfaceAt(x, y) {
     const dx = x - approach.center.x, dy = y - approach.center.y;
     const beforeGreen = -(dx * approach.direction.x + dy * approach.direction.y);
     const lateral = dx * approach.right.x + dy * approach.right.y;
-    if (beforeGreen >= approach.fringeRadius && beforeGreen <= approach.fairwayEnd && Math.abs(lateral) <= approach.roughHalf) {
+    if (beforeGreen >= approach.fringeRadius && beforeGreen <= approach.fairwayEnd && lateral >= -approach.roughLeft && lateral <= approach.roughRight) {
       return Math.abs(lateral) <= approach.approachHalf ? 'approach' : 'rough';
     }
   }
   const tee = route[0];
   if (Math.hypot(x - tee.x, y - tee.y) <= 13) return 'tee';
-  const routeLeg = routeLegAt({ x, y });
-  if (routeLeg) {
-    const fairwayHalf = routeLeg.width / 2, roughWidth = fairwayHalf;
-    if (Math.abs(routeLeg.lateral) <= fairwayHalf) return 'fairway';
-    if (Math.abs(routeLeg.lateral) <= fairwayHalf + roughWidth) return 'rough';
-    // 樹木列の外側をOBとして低彩度の地表で区別する。
-    if (Math.abs(routeLeg.lateral) <= fairwayHalf + roughWidth + 30) return 'ob';
-  }
-  const nearest = closestRoute({ x, y });
-  return nearest.distance <= nearest.width / 2 ? 'fairway' : 'rough';
+  const nearest = closestRoute({ x, y }), routeLeg = routeLegAt({ x, y });
+  const lateral = routeLeg ? routeLeg.lateral : (Math.sign(nearest.lateral) || 1) * nearest.distance;
+  const alongYd = nearest.progress * routeLength() / .9144, side = lateral < 0 ? 'left' : 'right';
+  const fairwayHalf = (routeLeg ?? nearest).width / 2;
+  const firstCut = routeLeg ? firstCutAt(routeLeg.start, routeLeg.end, routeLeg.ratio) : 0;
+  if (Math.abs(lateral) <= fairwayHalf) return 'fairway';
+  if (Math.abs(lateral) <= fairwayHalf + firstCut) return 'firstcut';
+  // ティーより手前とグリーンより奥にはOBを作らない。
+  if ((routeLeg || (nearest.progress > 0 && nearest.progress < 1)) && Math.abs(lateral) > obDistanceAt(alongYd, side)) return 'ob';
+  // 指定のない地面は、指定されたラフと同じ扱いにする。
+  return 'rough';
 }
 function worldBounds() {
   const route = nodes();
@@ -440,38 +421,25 @@ function colorFor(surface, depth, x, y) {
   else if (surface === 'water') base = [29, 127, 176 + Math.round(noise * 10)];
   else if (surface === 'bunker') base = [205 + Math.round(noise * 10), 178 + Math.round(noise * 8), 112 + Math.round(noise * 5)];
   else if (surface === 'ob') base = [38, 79, 51];
-  else base = generationConfig.rough ? [43, 101, 59] : [47, 119, 66];
+  else if (surface === 'firstcut') base = [68, 141, 70];
+  else base = [47, 119, 66];
   const texture = surface === 'fairway' || surface === 'green' || surface === 'tee' ? noise * 4 : noise * 11;
   return `rgb(${base.map(value => Math.max(0, Math.min(255, Math.round((value + texture) * shade)))).join(',')})`;
 }
 function generatedTrees() {
-  const route = nodes(), bounds = worldBounds(), objects = virtualObjects(), result = [];
+  const objects = virtualObjects(), result = [];
   objects.trees.forEach(tree => { const point = anchorPosition(tree.anchor); result.push({ ...point, height: tree.height ?? 14, radius: tree.canopyRadius ?? 5.5 }); });
   objects.groves.forEach(grove => { const center = anchorPosition(grove.anchor); for (let index = 0; index < 9; index += 1) { const angle = index * 2.4; result.push({ x: center.x + Math.cos(angle) * (4 + index % 3 * 4), y: center.y + Math.sin(angle) * (4 + index % 3 * 4), height: grove.height ?? 14, radius: 4.5 + index % 2 }); } });
-  const routeNodes = nodes();
-  for (let leg = 1; leg < routeNodes.length; leg += 1) {
-    const first = routeNodes[leg - 1], second = routeNodes[leg], length = Math.hypot(second.x - first.x, second.y - first.y) || 1;
-    const direction = { x: (second.x - first.x) / length, y: (second.y - first.y) / length }, right = { x: direction.y, y: -direction.x };
-    const count = Math.max(4, Math.ceil(length / 11));
-    for (let index = 1; index < count; index += 1) {
-      const ratio = index / count, width = (first.width ?? 30) + ((second.width ?? first.width ?? 30) - (first.width ?? 30)) * ratio;
-      const offset = width + 4.5;
-      for (const side of [-1, 1]) {
-        const stagger = (index % 2 ? .7 : -.7);
-        result.push({
-          x: first.x + direction.x * (length * ratio + stagger) + right.x * offset * side,
-          y: first.y + direction.y * (length * ratio + stagger) + right.y * offset * side,
-          height: 5.5 + (index % 3) * .9, radius: 3.8 + (index % 2) * .55,
-        });
+  const total = routeLength();
+  (courseFeatures().treeRows ?? []).forEach(row => {
+    const from = Math.max(0, (row.fromYd ?? 0) * .9144), to = Math.min(total, (row.toYd ?? Infinity) * .9144);
+    for (let along = from + row.spacing / 2; along < to; along += row.spacing) {
+      const point = routeAtDistance(along), right = { x: point.direction.y, y: -point.direction.x };
+      for (const side of row.side === 'both' ? [-1, 1] : [row.side === 'left' ? -1 : 1]) {
+        result.push({ x: point.x + right.x * row.distance * side, y: point.y + right.y * row.distance * side, height: row.height, radius: row.radius });
       }
     }
-  }
-  const random = randomFor(generationConfig.seed ^ 0x9E3779B9), count = 18 + generationConfig.treeBoost * 34;
-  for (let index = 0; index < count; index += 1) {
-    const x = bounds.minX + random() * (bounds.maxX - bounds.minX), y = bounds.minY + random() * (bounds.maxY - bounds.minY);
-    // 全ポイント間の帯は、上で置く整った樹木列を見せるためランダム木を入れない。
-    if (surfaceAt(x, y) === 'rough' && closestRoute({ x, y }).distance > 24 && !routeLegCorridor({ x, y }, 40)) result.push({ x, y, height: 9 + random() * 8, radius: 3.5 + random() * 3 });
-  }
+  });
   return result;
 }
 function drawTree(tree) {
@@ -483,24 +451,20 @@ function drawTree(tree) {
   crown.addColorStop(0, '#77b65d'); crown.addColorStop(1, '#174a30'); context.fillStyle = crown; context.beginPath(); context.arc(top.x, top.y, radius, 0, Math.PI * 2); context.fill();
 }
 function drawObStakes() {
-  const route = nodes();
-  if (route.length < 2) return;
-  for (let leg = 1; leg < route.length; leg += 1) {
-    const start = route[leg - 1], end = route[leg], dx = end.x - start.x, dy = end.y - start.y;
-    const length = Math.hypot(dx, dy) || 1, direction = { x: dx / length, y: dy / length }, right = { x: direction.y, y: -direction.x };
-    const count = Math.max(3, Math.ceil(length / 20));
-    for (let index = 1; index < count; index += 1) {
-      const ratio = index / count, width = (start.width ?? 30) + ((end.width ?? start.width ?? 30) - (start.width ?? 30)) * ratio;
-      for (const side of [-1, 1]) {
-        const offset = width + 12;
-        const x = start.x + direction.x * length * ratio + right.x * offset * side, y = start.y + direction.y * length * ratio + right.y * offset * side;
+  const total = routeLength();
+  (courseFeatures().ob ?? []).forEach(line => {
+    const from = Math.max(0, (line.fromYd ?? 0) * .9144), to = Math.min(total, (line.toYd ?? Infinity) * .9144);
+    for (let along = from + 10; along < to; along += 20) {
+      const point = routeAtDistance(along), right = { x: point.direction.y, y: -point.direction.x };
+      for (const side of line.side === 'both' ? [-1, 1] : [line.side === 'left' ? -1 : 1]) {
+        const x = point.x + right.x * line.distance * side, y = point.y + right.y * line.distance * side;
         const base = project({ x, y, z: terrainHeight(x, y) + .05 }), top = project({ x, y, z: terrainHeight(x, y) + 1.35 });
         if (!base || !top) continue;
         context.strokeStyle = '#f4f1d8'; context.lineWidth = Math.max(1, top.scale * .25); context.beginPath(); context.moveTo(base.x, base.y); context.lineTo(top.x, top.y); context.stroke();
         context.strokeStyle = '#ce4d46'; context.lineWidth = Math.max(1, top.scale * .3); context.beginPath(); context.moveTo(top.x, top.y); context.lineTo((top.x + base.x) / 2, (top.y + base.y) / 2); context.stroke();
       }
     }
-  }
+  });
 }
 function isTerrainOccluded(point, targetHeight) {
   if (!['walk', 'green-read'].includes(camera.mode)) return false;
@@ -877,8 +841,8 @@ function drawGreenApproachSurface() {
   });
   // 既存のフェアウェイリボンを短いラフ帯で覆い、中央だけを花道として残す。
   drawGroundPolygon([
-    pointAt(approach.fairwayEnd, -approach.roughHalf), pointAt(approach.fringeRadius, -approach.roughHalf),
-    pointAt(approach.fringeRadius, approach.roughHalf), pointAt(approach.fairwayEnd, approach.roughHalf),
+    pointAt(approach.fairwayEnd, -approach.roughLeft), pointAt(approach.fringeRadius, -approach.roughLeft),
+    pointAt(approach.fringeRadius, approach.roughRight), pointAt(approach.fairwayEnd, approach.roughRight),
   ], '#397943');
   drawGroundPolygon([
     pointAt(approach.fairwayEnd, -approach.approachHalf), pointAt(approach.fringeRadius, -approach.approachHalf),
@@ -886,26 +850,28 @@ function drawGreenApproachSurface() {
   ], '#619f51');
 }
 function drawSmoothCourseSurfaces() {
-  // 全ポイント間で、フェアウェイ幅の半分を各側にラフとして連続描画する。
-  const opening = nodes();
+  // フェアウェイの外側に、ファーストカットと指定されたラフを帯で描く。
+  const opening = nodes(), courseLength = routeLength() / .9144;
+  let coveredYd = 0;
   for (let leg = 1; leg < opening.length; leg += 1) {
     const start = opening[leg - 1], end = opening[leg], dx = end.x - start.x, dy = end.y - start.y;
     const length = Math.hypot(dx, dy) || 1, direction = { x: dx / length, y: dy / length }, right = { x: direction.y, y: -direction.x };
     const samples = Math.max(16, Math.ceil(length / 6));
     for (let index = 0; index < samples; index += 1) {
-      const points = [index / samples, (index + 1) / samples].map(ratio => {
-        const width = (start.width ?? 30) + ((end.width ?? start.width ?? 30) - (start.width ?? 30)) * ratio;
-        const center = { x: start.x + direction.x * length * ratio, y: start.y + direction.y * length * ratio };
-        return { center, fairwayHalf: width / 2, outer: width };
-      });
+      const ratios = [index / samples, (index + 1) / samples];
+      const alongYd = Math.min(courseLength, coveredYd + length * (index + .5) / samples / .9144);
       for (const side of [-1, 1]) {
-        const innerA = { x: points[0].center.x + right.x * points[0].fairwayHalf * side, y: points[0].center.y + right.y * points[0].fairwayHalf * side };
-        const outerA = { x: points[0].center.x + right.x * points[0].outer * side, y: points[0].center.y + right.y * points[0].outer * side };
-        const innerB = { x: points[1].center.x + right.x * points[1].fairwayHalf * side, y: points[1].center.y + right.y * points[1].fairwayHalf * side };
-        const outerB = { x: points[1].center.x + right.x * points[1].outer * side, y: points[1].center.y + right.y * points[1].outer * side };
-        drawGroundPolygon([innerA, innerB, outerB, outerA], index % 2 ? '#3d8547' : '#367b42');
+        const rough = roughWidthAt(alongYd, side < 0 ? 'left' : 'right');
+        const edges = ratios.map(ratio => {
+          const half = ((start.width ?? 30) + ((end.width ?? start.width ?? 30) - (start.width ?? 30)) * ratio) / 2;
+          const cut = half + firstCutAt(start, end, ratio);
+          return [half, cut, cut + rough].map(offset => ({ x: start.x + direction.x * length * ratio + right.x * offset * side, y: start.y + direction.y * length * ratio + right.y * offset * side }));
+        });
+        if (rough > 0) drawGroundPolygon([edges[0][1], edges[1][1], edges[1][2], edges[0][2]], index % 2 ? '#3d8547' : '#367b42');
+        drawGroundPolygon([edges[0][0], edges[1][0], edges[1][1], edges[0][1]], index % 2 ? '#4d964a' : '#488f47');
       }
     }
+    coveredYd += length / .9144;
   }
   const total = routeLength(), samples = Math.max(44, Math.ceil(total / 7)), greenApproach = greenApproachGeometry();
   const strips = [];

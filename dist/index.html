@@ -214,7 +214,7 @@
           </div>
           <button class="close-button" value="cancel" aria-label="閉じる">×</button>
         </div>
-        <p class="layout-editor-note">統計の距離から初期化したルートに、ポイントを追加して経路を編集します。ポイントをクリックすると選択され、ドラッグでは選択したポイントだけが動きます。グリーン・池・バンカー・樹木は GUI で配置・選択して移動・変形できます。実在コースの形状を再現するものではありません。</p>
+        <p class="layout-editor-note">コースの平面図（ポイントと経路の長さ）と断面図（ポイントの高度）を決めます。ポイントをクリックすると選択され、ドラッグでは選択したポイントだけが動きます。目印ポイント（M1…）はパス上を移動し、配置の基準にします。フェアウェイ幅・ハザード・樹木・OB・グリーンなどは、生成プロンプトで指定します（平面図には表示のみ）。実在コースの形状を再現するものではありません。</p>
         <label class="layout-hole-picker" for="layoutHole">編集するホール <select id="layoutHole" aria-label="編集するホール"></select></label>
         <canvas id="layoutPreview" width="800" height="440" aria-label="編集中コースのレイアウトプレビュー"></canvas>
         <p id="layoutPreviewSummary" class="layout-preview-summary"></p>
@@ -223,7 +223,7 @@
           <canvas id="layoutProfile" width="800" height="250" aria-label="ティーからグリーンまでの高低差断面図"></canvas>
           <p>ティーからグリーンへ進む主経路の高さです。白いポイントを上下へドラッグして登り・下り・台地を、左右へドラッグして距離を設計できます。ほかのポイントは自動で動きません。右端のポイントがグリーンです。</p>
         </section>
-        <section class="layout-controls" aria-label="ホールの特徴">
+        <section class="layout-controls" aria-label="経路の編集">
           <div class="layout-control-row">
             <span>主経路</span>
             <output id="layoutNodeInfo">ティーとグリーンの2ポイント</output>
@@ -233,44 +233,12 @@
             <div class="choice-buttons"><button id="addLayoutNode" type="button">選択区間へ追加</button><button id="deleteLayoutNode" type="button">選択ポイントを削除</button></div>
           </div>
           <div class="layout-control-row">
-            <span>選択した要素</span>
-            <button id="deleteLayoutObject" type="button" disabled>選択を削除</button>
+            <span>目印ポイント</span>
+            <div class="choice-buttons"><button id="addLayoutMarker" type="button">選択区間へ追加</button><button id="deleteLayoutMarker" type="button" disabled>選択した目印を削除</button></div>
           </div>
           <div class="layout-control-row">
             <span>現在ホールのレイアウト</span>
-            <button id="resetLayoutToBrief" type="button">諸元に戻す</button>
-          </div>
-          <div class="layout-control-row">
-            <label for="fairwayWidth">フェアウェイ幅 <output id="fairwayWidthValue"></output></label>
-            <input id="fairwayWidth" type="range" min="18" max="60" step="1" />
-          </div>
-          <div class="layout-control-row">
-            <label for="firstCutWidth">ファーストカット <output id="firstCutWidthValue"></output></label>
-            <input id="firstCutWidth" type="range" min="0" max="12" step="1" />
-          </div>
-          <div class="layout-control-row">
-            <label for="objectLength">選択した楕円・コース方向 <output id="objectLengthValue">未選択</output></label>
-            <input id="objectLength" type="range" step="2" disabled />
-          </div>
-          <div class="layout-control-row">
-            <label for="objectWidth">選択した楕円・横幅 <output id="objectWidthValue">未選択</output></label>
-            <input id="objectWidth" type="range" step="2" disabled />
-          </div>
-          <div class="layout-control-row">
-            <label for="objectAngle">選択した楕円・傾き <output id="objectAngleValue">未選択</output></label>
-            <input id="objectAngle" type="range" min="-90" max="90" step="5" value="0" disabled />
-          </div>
-          <div class="layout-control-row">
-            <span>配置する要素</span>
-            <div class="choice-buttons"><button data-place-mode="water" type="button">池を置く</button><button data-place-mode="bunker" type="button">バンカーを置く</button><button data-place-mode="tree" type="button">特別な木</button><button data-place-mode="grove" type="button">林を置く</button></div>
-          </div>
-          <div class="layout-control-row">
-            <label for="treeHeight">木の高さ <output id="treeHeightValue"></output></label>
-            <input id="treeHeight" type="range" min="7" max="24" step="1" value="14" />
-          </div>
-          <div class="layout-control-row">
-            <span>配置の操作</span>
-            <output id="placementHint">要素を選び、平面図をクリック</output>
+            <button id="resetLayoutToBrief" type="button">経路を諸元に戻す</button>
           </div>
         </section>
         <p class="layout-editor-warning">ポイントの位置は個別に編集します。ポイントをドラッグしても、ほかのポイントや配置済みの要素は自動で動きません。ルート長はこの画面では固定・保存しません。</p>

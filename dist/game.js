@@ -32,7 +32,7 @@ const ui = {
   courseTitle: document.querySelector('#courseTitle'), courseName: document.querySelector('#courseName'), holeNumber: document.querySelector('#holeNumber'), holePar: document.querySelector('#holePar'), exportCourse: document.querySelector('#exportCourse'),
   scoreCard: document.querySelector('#scoreCard'), scoreDialog: document.querySelector('#scoreDialog'), scoreSummary: document.querySelector('#scoreSummary'), scoreTableBody: document.querySelector('#scoreTableBody'), showCurrentScore: document.querySelector('#showCurrentScore'), showScoreHistory: document.querySelector('#showScoreHistory'), showShotReview: document.querySelector('#showShotReview'), scoreHistoryPanel: document.querySelector('#scoreHistoryPanel'), scoreHistoryInfo: document.querySelector('#scoreHistoryInfo'), scoreHistoryBody: document.querySelector('#scoreHistoryBody'), shotReviewPanel: document.querySelector('#shotReviewPanel'), reviewHole: document.querySelector('#reviewHole'), shotReviewMap: document.querySelector('#shotReviewMap'), shotReviewInfo: document.querySelector('#shotReviewInfo'),
   importCourse: document.querySelector('#importCourse'), courseFile: document.querySelector('#courseFile'), savedCourses: document.querySelector('#savedCourses'), loadSavedCourse: document.querySelector('#loadSavedCourse'), deleteSavedCourse: document.querySelector('#deleteSavedCourse'), courseLibraryInfo: document.querySelector('#courseLibraryInfo'), resumeRound: document.querySelector('#resumeRound'), roundResumeInfo: document.querySelector('#roundResumeInfo'),
-  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), deleteLayoutObject: document.querySelector('#deleteLayoutObject'), resetLayoutToBrief: document.querySelector('#resetLayoutToBrief'), fairwayWidth: document.querySelector('#fairwayWidth'), fairwayWidthValue: document.querySelector('#fairwayWidthValue'), firstCutWidth: document.querySelector('#firstCutWidth'), firstCutWidthValue: document.querySelector('#firstCutWidthValue'), objectLength: document.querySelector('#objectLength'), objectLengthValue: document.querySelector('#objectLengthValue'), objectWidth: document.querySelector('#objectWidth'), objectWidthValue: document.querySelector('#objectWidthValue'), objectAngle: document.querySelector('#objectAngle'), objectAngleValue: document.querySelector('#objectAngleValue'), treeHeight: document.querySelector('#treeHeight'), treeHeightValue: document.querySelector('#treeHeightValue'), placementHint: document.querySelector('#placementHint'), saveLayoutJson: document.querySelector('#saveLayoutJson'), openVirtualReview: document.querySelector('#openVirtualReview'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
+  openLayoutEditor: document.querySelector('#openLayoutEditor'), layoutEditorHint: document.querySelector('#layoutEditorHint'), layoutEditorDialog: document.querySelector('#layoutEditorDialog'), layoutHole: document.querySelector('#layoutHole'), layoutPreview: document.querySelector('#layoutPreview'), layoutPreviewSummary: document.querySelector('#layoutPreviewSummary'), layoutProfile: document.querySelector('#layoutProfile'), layoutProfileSummary: document.querySelector('#layoutProfileSummary'), layoutNodeInfo: document.querySelector('#layoutNodeInfo'), addLayoutNode: document.querySelector('#addLayoutNode'), addLayoutMarker: document.querySelector('#addLayoutMarker'), deleteLayoutMarker: document.querySelector('#deleteLayoutMarker'), deleteLayoutNode: document.querySelector('#deleteLayoutNode'), resetLayoutToBrief: document.querySelector('#resetLayoutToBrief'), saveLayoutJson: document.querySelector('#saveLayoutJson'), openVirtualReview: document.querySelector('#openVirtualReview'), applyLayoutChanges: document.querySelector('#applyLayoutChanges'),
   courseStage: document.querySelector('.course-stage'), courseTopControls: document.querySelector('.course-top-controls'), courseSideControls: document.querySelector('.course-side-controls'),
 };
 
@@ -64,8 +64,7 @@ let layoutDraft = null;
 let selectedLayoutNodeIndex = 1;
 let selectedLayoutSegmentIndex = 0;
 let layoutDrag = null;
-let layoutPlacementMode = null;
-let selectedLayoutObject = null;
+let selectedLayoutMarker = null;
 let layoutPreviewProjection = null;
 let layoutProfileMaximumDistance = null;
 let layoutProfileHeightRange = null;
@@ -92,6 +91,36 @@ function seededRandom(seed) {
   };
 }
 
+// 仮想空間のコース要素。レイアウト編集かプロンプトの変換で指定したものだけを描く。
+const FEATURE_TYPES = {
+  rough: { label: 'ラフ', fields: [['width', 'ファーストカット外の幅 m', 1, 60, 10]] },
+  ob: { label: 'OB境界', fields: [['distance', 'ルート中心から m', 5, 150, 30]] },
+  treeRows: { label: '樹木の列', fields: [['distance', 'ルート中心から m', 5, 150, 35], ['spacing', '間隔 m', 3, 60, 11], ['height', '高さ m', 2, 30, 6]] },
+  approach: { label: '花道', fields: [['length', 'カラー手前の長さ m', 1, 80, 18], ['width', '幅 m', 2, 40, 10]] },
+};
+const FEATURE_SIDES = { both: '左右', left: '左', right: '右' };
+
+function referencedPointIds(layout) {
+  const anchors = Object.values(layout.objects ?? {}).flat().map(object => object?.anchor?.pointId);
+  const ends = Object.values(layout.features ?? {}).flat().flatMap(item => [item?.from?.pointId, item?.to?.pointId]);
+  return [...anchors, ...ends].filter(Boolean);
+}
+
+function validateFeatures(features, fail) {
+  if (!features || typeof features !== 'object' || Array.isArray(features)) fail('features');
+  Object.entries(features).forEach(([type, value]) => {
+    if (!FEATURE_TYPES[type]) fail(`features.${type}`);
+    if (type !== 'approach' && (!Array.isArray(value) || value.length > 40)) fail(`features.${type}`);
+    (type === 'approach' ? [value] : value).forEach(item => {
+      if (!item || FEATURE_TYPES[type].fields.some(([key, , min, max]) => !isNumberIn(item[key], min, max))) fail(`features.${type} の値`);
+      if (type !== 'approach' && !FEATURE_SIDES[item.side]) fail(`features.${type}.side`);
+      if (type === 'treeRows' && !isNumberIn(item.radius, .5, 15)) fail('features.treeRows.radius');
+      if (['from', 'to'].some(key => item[key] !== undefined && (typeof item[key]?.pointId !== 'string' || !isNumberIn(item[key].distance ?? 0, -800, 800)))) fail(`features.${type} の基準ポイント`);
+      if (['fromYd', 'toYd'].some(key => item[key] !== undefined && !isNumberIn(item[key], 0, 800))) fail(`features.${type} の区間`);
+    });
+  });
+}
+
 function validateCourseBrief(pack) {
   const fail = message => { throw new Error(`コース諸元が不正です: ${message}`); };
   if (pack?.format !== COURSE_BRIEF_FORMAT || pack?.version !== COURSE_BRIEF_VERSION) fail('format または version');
@@ -116,8 +145,14 @@ function validateCourseBrief(pack) {
         if (!node || typeof node.id !== 'string' || !node.id || !isNumberIn(node.x, -750, 750) || !isNumberIn(node.y, -750, 750) || !isNumberIn(node.z, -80, 80) || !isNumberIn(node.width, 12, 80)) fail(`holes[${index}].layout.nodes[${nodeIndex}]`);
       });
       if (new Set(nodes.map(node => node.id)).size !== nodes.length) fail(`holes[${index}].layout.nodes の pointId 重複`);
+      const ids = new Set(nodes.map(node => node.id));
+      const markers = hole.layout.markers ?? [];
+      if (!Array.isArray(markers) || markers.length > 40 || markers.some(marker => !marker || !/^M\d+$/.test(marker.id) || !ids.has(marker.pointId) || !isNumberIn(marker.distance, -800, 800))) fail(`holes[${index}].layout.markers`);
+      markers.forEach(marker => ids.add(marker.id));
+      if (referencedPointIds(hole.layout).some(id => !ids.has(id))) fail(`holes[${index}].layout の基準ポイントがありません`);
       if (nodes[0].kind !== 'tee' || nodes[nodes.length - 1].kind !== 'green') fail(`holes[${index}].layout.nodes の始点または終点`);
     }
+    if (hole.layout?.features !== undefined) validateFeatures(hole.layout.features, message => fail(`holes[${index}].layout.${message}`));
     if (hole.dogleg !== undefined && !doglegs.includes(hole.dogleg)) fail(`holes[${index}].dogleg`);
     if (hole.doglegStrength !== undefined && (!Number.isInteger(hole.doglegStrength) || hole.doglegStrength < 0 || hole.doglegStrength > 3)) fail(`holes[${index}].doglegStrength`);
     if (hole.elevation !== undefined && !elevations.includes(hole.elevation)) fail(`holes[${index}].elevation`);
@@ -192,7 +227,34 @@ function routeFrameAt(nodes, progress, lateral = 0) {
   return { x: here.x + dy / length * lateral, y: here.y - dx / length * lateral, z: here.z, rotation: Math.atan2(dy, dx) };
 }
 
-function routeAnchorFrame(nodes, anchor) {
+// 配置の基準はプロンプトで指定したポイント。{ pointId, distance, lateral } の distance はそのポイントから
+// 経路に沿った距離（m、正はグリーン側）、lateral は中心線からの距離（m、正は右）。
+function pointAlong(nodes, pointId) {
+  // 目印ポイント（nodes.markers）は、経路ポイントからパス沿いに distance 進んだ位置。
+  const marker = nodes.markers?.find(item => item.id === pointId);
+  if (marker) return pointAlong(nodes, marker.pointId) + marker.distance;
+  let along = 0;
+  for (let index = 0; index < nodes.length; index += 1) {
+    if (index) along += Math.hypot(nodes[index].x - nodes[index - 1].x, nodes[index].y - nodes[index - 1].y);
+    if (nodes[index].id === pointId) return along;
+  }
+  return 0;
+}
+function resolveAnchor(nodes, anchor) {
+  if (!anchor.pointId) return anchor;
+  const total = routeLength(nodes) || 1, at = pointAlong(nodes, anchor.pointId) + (anchor.distance ?? 0);
+  const clamped = Math.max(0, Math.min(total, at));
+  return { progress: clamped / total, forward: at - clamped, lateral: anchor.lateral ?? 0 };
+}
+// 区間の from / to（{ pointId, distance }）を、ティーからの距離 fromYd / toYd にする。
+function resolveFeatures(nodes, features = {}) {
+  const yd = end => Math.max(0, pointAlong(nodes, end.pointId) + (end.distance ?? 0)) / .9144;
+  return Object.fromEntries(Object.entries(features).map(([type, value]) => [type, Array.isArray(value)
+    ? value.map(item => ({ ...item, ...(item.from ? { fromYd: yd(item.from) } : {}), ...(item.to ? { toYd: yd(item.to) } : {}) }))
+    : value]));
+}
+function routeAnchorFrame(nodes, target) {
+  const anchor = resolveAnchor(nodes, target);
   const frame = routeFrameAt(nodes, anchor.progress, anchor.lateral);
   const forward = anchor.forward ?? 0;
   return { ...frame, x: frame.x + Math.cos(frame.rotation) * forward, y: frame.y + Math.sin(frame.rotation) * forward };
@@ -255,6 +317,7 @@ function routeSideForPoint(nodes, point) {
 
 function buildHoleFromBrief(briefHole, random, style) {
   const routeNodes = routeNodesFor(briefHole).map(node => ({ ...node }));
+  routeNodes.markers = briefHole.layout?.markers;
   const lengthM = routeLength(routeNodes);
   const teeNode = routeNodes[0], greenNode = routeNodes[routeNodes.length - 1];
   const layout = briefHole.layout;
@@ -295,7 +358,8 @@ function buildHoleFromBrief(briefHole, random, style) {
   const groveTrees = (objects?.groves ?? []).flatMap(grove => Array.from({ length: 9 }, (_, index) => {
     const angle = index * 2.4, radius = 4 + (index % 3) * 4;
     const forward = Math.sin(angle) * radius, lateral = Math.cos(angle) * radius;
-    const point = routeAnchorFrame(routeNodes, { ...grove.anchor, progress: grove.anchor.progress + forward / Math.max(1, lengthM), lateral: grove.anchor.lateral + lateral });
+    const base = resolveAnchor(routeNodes, grove.anchor);
+    const point = routeAnchorFrame(routeNodes, { ...base, progress: base.progress + forward / Math.max(1, lengthM), lateral: base.lateral + lateral });
     return { x: point.x, y: point.y, trunkRadius: 1, trunkHeight: 2.5, canopyRadius: 4.6 + (index % 2), canopyBase: 3, canopyTop: grove.height };
   }));
   return {
@@ -338,7 +402,6 @@ function currentLayoutHole() {
 function editableRoute(hole) {
   if (!hole.layout) hole.layout = { nodes: initialRouteNodes(hole) };
   normalizeRoutePointIds(hole, hole.layout.nodes);
-  hole.layout.nodes.forEach(node => { if (node.firstCut === undefined) node.firstCut = 5; });
   hole.layout.green ??= { radiusX: 16, radiusY: 11, offsetX: 0, offsetY: 0, angle: 0 };
   hole.layout.green.offsetX ??= 0; hole.layout.green.offsetY ??= 0; hole.layout.green.angle ??= 0;
   hole.layout.objects ??= { waters: [], bunkers: [], trees: [], groves: [] };
@@ -348,6 +411,8 @@ function editableRoute(hole) {
   objects.trees ??= []; objects.groves ??= [];
   delete objects.water;
   delete objects.bunker;
+  hole.layout.markers ??= [];
+  hole.layout.nodes.markers = hole.layout.markers;
   return hole.layout.nodes;
 }
 
@@ -415,6 +480,7 @@ function drawLayoutPreview() {
     });
     previewContext.beginPath(); [...left, ...right.reverse()].forEach((point, pointIndex) => pointIndex ? previewContext.lineTo(point.x, point.y) : previewContext.moveTo(point.x, point.y)); previewContext.closePath(); previewContext.fillStyle = color; previewContext.fill();
   };
+  drawFeatureBands(previewContext, project, nodes, resolveFeatures(nodes, briefHole.layout.features));
   drawRibbon(node => node.firstCut ?? 0, '#4d9d58');
   drawRibbon(() => 0, '#70bf68');
   generated.fairway.features.forEach(feature => {
@@ -443,20 +509,6 @@ function drawLayoutPreview() {
   previewContext.strokeStyle = '#efffcd'; previewContext.lineWidth = 3; previewContext.stroke();
   const greenOffset = Math.hypot(briefHole.layout.green.offsetX, briefHole.layout.green.offsetY);
   previewContext.fillStyle = '#effbea'; previewContext.font = '700 13px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText('GREEN', green.x, green.y - generated.green.radiusY * scale - 8);
-  if (selectedLayoutObject) {
-    const object = selectedLayoutObjectData(briefHole);
-    if (object) {
-      const frame = selectedLayoutObject.kind === 'green' ? null : routeAnchorFrame(nodes, object.anchor);
-      const p = selectedLayoutObject.kind === 'green' ? green : project(frame);
-      previewContext.strokeStyle = '#ffdf72'; previewContext.lineWidth = 4; previewContext.setLineDash([7, 4]); previewContext.beginPath();
-      if (selectedLayoutObject.kind === 'green') previewContext.ellipse(p.x, p.y, object.radiusX * scale, object.radiusY * scale, -generated.green.rotation, 0, Math.PI * 2);
-      else if (['water', 'bunker'].includes(selectedLayoutObject.kind)) {
-        const rotation = -(frame.rotation + (object.angle ?? 0) * Math.PI / 180);
-        previewContext.ellipse(p.x, p.y, object.rx * scale, object.ry * scale, rotation, 0, Math.PI * 2);
-      } else previewContext.arc(p.x, p.y, 17, 0, Math.PI * 2);
-      previewContext.stroke(); previewContext.setLineDash([]);
-    }
-  }
   previewContext.fillStyle = '#ecf8e2'; previewContext.fillRect(tee.x - 10, tee.y - 4, 20, 8);
   // 編集図では旗竿を描かず、グリーン中央のカップだけを示す。
   previewContext.fillStyle = '#fff9d7'; previewContext.beginPath(); previewContext.arc(green.x, green.y, 4, 0, Math.PI * 2); previewContext.fill(); previewContext.strokeStyle = '#356a31'; previewContext.lineWidth = 2; previewContext.stroke();
@@ -470,7 +522,83 @@ function drawLayoutPreview() {
     previewContext.fillStyle = '#effbea'; previewContext.font = selected ? '800 13px system-ui' : '700 12px system-ui'; previewContext.textAlign = 'center';
     previewContext.fillText(`${pointRole} · ${node.id}`, p.x, p.y - 17);
   });
+  drawFeatureLines(previewContext, project, nodes, briefHole.layout, generated.green);
+  nodes.markers.forEach(marker => {
+    const p = project(routePointAt(nodes, markerProgress(nodes, marker))), size = marker.id === selectedLayoutMarker ? 10 : 7;
+    previewContext.fillStyle = '#7fe4ff'; previewContext.strokeStyle = marker.id === selectedLayoutMarker ? '#ffdf72' : '#063b2d'; previewContext.lineWidth = 3;
+    tracePath(previewContext, [{ x: p.x, y: p.y - size }, { x: p.x + size, y: p.y }, { x: p.x, y: p.y + size }, { x: p.x - size, y: p.y }]);
+    previewContext.closePath(); previewContext.fill(); previewContext.stroke();
+    previewContext.fillStyle = '#d5f6ff'; previewContext.font = '800 12px system-ui'; previewContext.textAlign = 'left'; previewContext.fillText(marker.id, p.x + 14, p.y + 4);
+  });
   drawLayoutProfile(generated);
+}
+
+function markerProgress(nodes, marker) { return Math.max(0, Math.min(1, pointAlong(nodes, marker.id) / (routeLength(nodes) || 1))); }
+// パス上の距離 along の位置を、手前の経路ポイントからの距離にして目印に記録する。
+function placeMarker(nodes, marker, along) {
+  let base = nodes[0], covered = 0;
+  for (let index = 1; index < nodes.length - 1; index += 1) {
+    const next = pointAlong(nodes, nodes[index].id);
+    if (next > along) break;
+    base = nodes[index]; covered = next;
+  }
+  marker.pointId = base.id; marker.distance = Math.round((along - covered) * 10) / 10;
+}
+// 画面上の point に一番近いパス上の位置を、ティーからの距離で返す。
+function pathDistanceAt(nodes, point, project) {
+  let best = { distance: Infinity, along: 0 }, covered = 0;
+  for (let index = 1; index < nodes.length; index += 1) {
+    const from = nodes[index - 1], to = nodes[index], start = project(from), end = project(to), dx = end.x - start.x, dy = end.y - start.y;
+    const ratio = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy || 1)));
+    const distance = Math.hypot(point.x - (start.x + dx * ratio), point.y - (start.y + dy * ratio)), length = Math.hypot(to.x - from.x, to.y - from.y);
+    if (distance < best.distance) best = { distance, along: covered + length * ratio };
+    covered += length;
+  }
+  return best.along;
+}
+function markerDescription(nodes, marker) {
+  const index = nodes.findIndex(node => node.id === marker.pointId);
+  const base = index === 0 ? 'ティー' : index === nodes.length - 1 ? 'グリーン' : `P${index}`;
+  return `${marker.id}（${base}から${yards(marker.distance)}yd）`;
+}
+
+// ルート上の区間（yd）を points 個の点にし、中心から offset m 横へずらした線にする。
+function featureLine(nodes, item, side, offset, project) {
+  const total = routeLength(nodes) || 1;
+  const from = Math.min(total, (item.fromYd ?? 0) * .9144), to = Math.max(from, Math.min(total, (item.toYd ?? Infinity) * .9144));
+  return Array.from({ length: 41 }, (_, index) => project(routeFrameAt(nodes, (from + (to - from) * index / 40) / total, offset * side)));
+}
+function featureSides(item) { return item.side === 'both' ? [-1, 1] : [item.side === 'left' ? -1 : 1]; }
+function tracePath(context, points) {
+  context.beginPath(); points.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y));
+}
+function drawFeatureBands(context, project, nodes, features) {
+  const edge = nodes.reduce((sum, node) => sum + node.width / 2 + (node.firstCut ?? 0), 0) / nodes.length;
+  (features?.rough ?? []).forEach(item => featureSides(item).forEach(side => {
+    tracePath(context, [...featureLine(nodes, item, side, edge, project), ...featureLine(nodes, item, side, edge + item.width, project).reverse()]);
+    context.closePath(); context.fillStyle = '#2f7440'; context.fill();
+  }));
+}
+function drawFeatureLines(context, project, nodes, layout, green) {
+  const features = resolveFeatures(nodes, layout.features);
+  (features.ob ?? []).forEach(item => featureSides(item).forEach(side => {
+    tracePath(context, featureLine(nodes, item, side, item.distance, project));
+    context.strokeStyle = '#ff8a80'; context.lineWidth = 2; context.setLineDash([6, 4]); context.stroke(); context.setLineDash([]);
+  }));
+  (features.treeRows ?? []).forEach(item => featureSides(item).forEach(side => {
+    const total = routeLength(nodes) || 1, from = (item.fromYd ?? 0) * .9144, to = Math.min(total, (item.toYd ?? Infinity) * .9144);
+    for (let along = from + item.spacing / 2; along < to; along += item.spacing) {
+      const p = project(routeFrameAt(nodes, along / total, item.distance * side));
+      context.fillStyle = '#123a25'; context.beginPath(); context.arc(p.x, p.y, 3, 0, Math.PI * 2); context.fill();
+    }
+  }));
+  if (features.approach) {
+    const previous = nodes[nodes.length - 2], dx = green.x - previous.x, dy = green.y - previous.y, length = Math.hypot(dx, dy) || 1;
+    const fringe = Math.max(green.radiusX, green.radiusY) * 1.32, half = features.approach.width / 2;
+    const at = (before, lateral) => project({ x: green.x - dx / length * before + dy / length * lateral, y: green.y - dy / length * before - dx / length * lateral });
+    tracePath(context, [at(fringe, -half), at(fringe + features.approach.length, -half), at(fringe + features.approach.length, half), at(fringe, half)]);
+    context.closePath(); context.fillStyle = '#b8ee8a99'; context.fill();
+  }
 }
 
 function generatedFairwayHeight(hole, point) {
@@ -567,19 +695,6 @@ function drawLayoutProfile(hole) {
     profileContext.fillStyle = marker.color; profileContext.beginPath(); profileContext.moveTo(x, y - 7); profileContext.lineTo(x - 5, y + 2); profileContext.lineTo(x + 5, y + 2); profileContext.closePath(); profileContext.fill();
     profileContext.font = '700 10px system-ui'; profileContext.textAlign = 'center'; profileContext.fillText(`${marker.kind} ${yards(marker.distance)}yd`, x, y - 10);
   });
-  const editingHole = currentLayoutHole();
-  const selectedHazard = ['water', 'bunker'].includes(selectedLayoutObject?.kind) ? selectedLayoutObjectData(editingHole) : null;
-  if (selectedHazard?.anchor) {
-    const center = total * selectedHazard.anchor.progress + (selectedHazard.anchor.forward ?? 0);
-    const angle = (selectedHazard.angle ?? 0) * Math.PI / 180;
-    // 斜めの楕円も、コース方向へ投影した実効半径を使う。
-    const radius = Math.sqrt((selectedHazard.rx * Math.cos(angle)) ** 2 + (selectedHazard.ry * Math.sin(angle)) ** 2);
-    const start = xForDistance(center - radius), end = xForDistance(center + radius);
-    const color = selectedLayoutObject.kind === 'water' ? '#69c8e9' : '#f0d384';
-    const y = height - padding.bottom + 11;
-    profileContext.strokeStyle = color; profileContext.lineWidth = 6; profileContext.lineCap = 'round'; profileContext.beginPath(); profileContext.moveTo(start, y); profileContext.lineTo(end, y); profileContext.stroke();
-    profileContext.fillStyle = color; profileContext.font = '700 10px system-ui'; profileContext.textAlign = 'center'; profileContext.fillText(`${selectedLayoutObject.kind === 'water' ? '池' : 'バンカー'} ${Math.round(radius * 2)}m`, (start + end) / 2, y + 13);
-  }
   profileContext.fillStyle = '#eaffd7'; profileContext.font = '700 16px system-ui'; profileContext.textAlign = 'center';
   profileContext.fillText('TEE', xFor(0), height - padding.bottom + 20); profileContext.fillText('GREEN', xFor(1), height - padding.bottom + 20);
   profileContext.fillStyle = '#b8d8c1'; profileContext.textAlign = 'right'; profileContext.font = '600 13px system-ui';
@@ -590,6 +705,12 @@ function drawLayoutProfile(hole) {
     const x = xFor(covered / total), y = yFor(generatedFairwayHeight(hole, node));
     profileContext.fillStyle = index === selectedLayoutNodeIndex ? '#ffdf72' : '#eaffd7'; profileContext.strokeStyle = '#063b2d'; profileContext.lineWidth = 2;
     profileContext.beginPath(); profileContext.arc(x, y, index === selectedLayoutNodeIndex ? 8 : 6, 0, Math.PI * 2); profileContext.fill(); profileContext.stroke();
+  });
+  (route.markers ?? []).forEach(marker => {
+    const x = xFor(markerProgress(route, marker));
+    profileContext.strokeStyle = marker.id === selectedLayoutMarker ? '#ffdf72' : '#7fe4ff'; profileContext.lineWidth = 1.5; profileContext.setLineDash([4, 3]);
+    profileContext.beginPath(); profileContext.moveTo(x, padding.top); profileContext.lineTo(x, height - padding.bottom); profileContext.stroke(); profileContext.setLineDash([]);
+    profileContext.fillStyle = '#d5f6ff'; profileContext.font = '700 11px system-ui'; profileContext.textAlign = 'center'; profileContext.fillText(marker.id, x, padding.top - 6);
   });
   ui.layoutProfileSummary.textContent = `高低差 ${difference >= 0 ? '+' : ''}${difference.toFixed(1)} m　最高差 ${(high - low).toFixed(1)} m`;
 }
@@ -604,33 +725,11 @@ function renderLayoutEditor() {
   const selectedRole = selectedLayoutNodeIndex === 0 ? 'ティー（固定）' : selectedLayoutNodeIndex === nodes.length - 1 ? 'グリーン' : `中間ポイント ${selectedLayoutNodeIndex}`;
   ui.layoutNodeInfo.textContent = `${nodes.length} ポイント ／ 選択: ${selectedRole} ・ ${selectedNode.id}`;
   ui.deleteLayoutNode.disabled = selectedLayoutNodeIndex === 0 || selectedLayoutNodeIndex === nodes.length - 1;
-  ui.deleteLayoutObject.disabled = !selectedLayoutObject || selectedLayoutObject.kind === 'green';
-  ui.fairwayWidth.value = String(selectedNode.width); ui.firstCutWidth.value = String(selectedNode.firstCut ?? 5);
-  ui.fairwayWidthValue.textContent = `${selectedNode.width} m`; ui.firstCutWidthValue.textContent = `${selectedNode.firstCut ?? 5} m`;
-  const selectedEllipse = ['green', 'water', 'bunker'].includes(selectedLayoutObject?.kind) ? selectedLayoutObjectData(hole) : null;
-  const ellipseLimits = {
-    green: { length: [12, 56], width: [10, 48] },
-    water: { length: [10, 80], width: [10, 70] },
-    bunker: { length: [8, 60], width: [6, 40] },
-  }[selectedLayoutObject?.kind];
-  ui.objectLength.disabled = !selectedEllipse; ui.objectWidth.disabled = !selectedEllipse; ui.objectAngle.disabled = !selectedEllipse;
-  if (selectedEllipse) {
-    const radiusX = selectedLayoutObject.kind === 'green' ? selectedEllipse.radiusX : selectedEllipse.rx;
-    const radiusY = selectedLayoutObject.kind === 'green' ? selectedEllipse.radiusY : selectedEllipse.ry;
-    ui.objectLength.min = String(ellipseLimits.length[0]); ui.objectLength.max = String(ellipseLimits.length[1]); ui.objectLength.value = String(radiusX * 2);
-    ui.objectWidth.min = String(ellipseLimits.width[0]); ui.objectWidth.max = String(ellipseLimits.width[1]); ui.objectWidth.value = String(radiusY * 2);
-    ui.objectAngle.value = String(selectedEllipse.angle ?? 0);
-    ui.objectLengthValue.textContent = `${radiusX * 2} m`; ui.objectWidthValue.textContent = `${radiusY * 2} m`;
-    ui.objectAngleValue.textContent = `${Number(selectedEllipse.angle ?? 0) >= 0 ? '+' : ''}${selectedEllipse.angle ?? 0}°`;
-  } else {
-    ui.objectLengthValue.textContent = '未選択'; ui.objectWidthValue.textContent = '未選択'; ui.objectAngleValue.textContent = '未選択';
-  }
-  ui.treeHeightValue.textContent = `${ui.treeHeight.value} m`;
-  const objectName = selectedLayoutObject && `${{ green: 'グリーン', water: '池', bunker: 'バンカー', tree: '特別な木', grove: '林' }[selectedLayoutObject.kind]}${['water', 'bunker'].includes(selectedLayoutObject.kind) ? ` ${selectedLayoutObject.index + 1}` : ''}`;
-  const selectedObject = selectedLayoutObjectData(hole);
-  const objectDistance = selectedObject?.anchor ? `${yards(selectedObject.anchor.progress * routeLength(nodes) + (selectedObject.anchor.forward ?? 0))}yd` : null;
-  ui.placementHint.textContent = layoutPlacementMode ? `${{ water: '池', bunker: 'バンカー', tree: '特別な木', grove: '林' }[layoutPlacementMode]}を置く場所を平面図でクリック` : objectName ? `選択中: ${objectName}${selectedLayoutObject.kind === 'green' ? '（平面図でドラッグして移動）' : `（ティーから ${objectDistance}／平面図でドラッグして移動）`}` : 'グリーン・池・バンカーを選択して、共通の楕円編集で形を調整できます。';
   ui.layoutPreviewSummary.textContent = `HOLE ${String(Number(ui.layoutHole.value) + 1).padStart(2, '0')} ・ Par ${hole.par}　${nodes.length} ポイントを個別に編集できます`;
+  const marker = nodes.markers.find(item => item.id === selectedLayoutMarker);
+  if (marker) ui.layoutNodeInfo.textContent = `選択: 目印 ${markerDescription(nodes, marker)}`;
+  ui.deleteLayoutMarker.disabled = !marker;
+  if (marker) ui.deleteLayoutNode.disabled = true;
   drawLayoutPreview();
 }
 
@@ -646,7 +745,7 @@ function openLayoutEditor() {
   });
   layoutDraft.holes.forEach(editableRoute);
   ui.layoutHole.value = String(Math.min(state.holeIndex, layoutDraft.holes.length - 1));
-  selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; selectedLayoutObject = null;
+  selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0;
   renderLayoutEditor();
   ui.layoutEditorDialog.showModal();
 }
@@ -3217,7 +3316,7 @@ ui.courseTitle.addEventListener('input', () => { state.courseTitle = ui.courseTi
 ui.exportCourse.addEventListener('click', exportPack);
 ui.importCourse.addEventListener('click', () => ui.courseFile.click());
 ui.openLayoutEditor.addEventListener('click', openLayoutEditor);
-ui.layoutHole.addEventListener('change', () => { selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; selectedLayoutObject = null; resetLayoutViewport(); renderLayoutEditor(); });
+ui.layoutHole.addEventListener('change', () => { selectedLayoutMarker = null; selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; resetLayoutViewport(); renderLayoutEditor(); });
 function canvasPointerPosition(event, canvasElement) {
   const rect = canvasElement.getBoundingClientRect();
   return { x: (event.clientX - rect.left) * canvasElement.width / rect.width, y: (event.clientY - rect.top) * canvasElement.height / rect.height };
@@ -3232,77 +3331,30 @@ function nearestLayoutSegment(point, nodes, project) {
   }
   return best;
 }
-function layoutObjectHit(hole, nodes, project, point) {
-  const objects = hole.layout.objects, candidates = [];
-  objects.waters.forEach((object, index) => candidates.push({ kind: 'water', object, index, radius: Math.max(24, object.rx, object.ry) }));
-  objects.bunkers.forEach((object, index) => candidates.push({ kind: 'bunker', object, index, radius: Math.max(20, object.rx, object.ry) }));
-  objects.trees.forEach((object, index) => candidates.push({ kind: 'tree', object, index, radius: 16 }));
-  objects.groves.forEach((object, index) => candidates.push({ kind: 'grove', object, index, radius: 34 }));
-  return candidates.map(candidate => {
-    const frame = routeAnchorFrame(nodes, candidate.object.anchor), screen = project(frame);
-    return { ...candidate, distance: Math.hypot(screen.x - point.x, screen.y - point.y) };
-  }).filter(candidate => candidate.distance <= candidate.radius).sort((a, b) => a.distance - b.distance)[0] ?? null;
-}
-function selectedLayoutObjectData(hole) {
-  if (!selectedLayoutObject) return null;
-  if (selectedLayoutObject.kind === 'green') return hole.layout.green;
-  const objects = hole.layout.objects;
-  return selectedLayoutObject.index === null ? objects[selectedLayoutObject.kind] : objects[`${selectedLayoutObject.kind}s`]?.[selectedLayoutObject.index];
-}
 ui.layoutPreview.addEventListener('pointerdown', event => {
   const hole = currentLayoutHole(); if (!hole) return;
   const nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), { project } = layoutCanvasProjection(nodes);
-  if (layoutPlacementMode) {
-    const position = layoutCanvasProjection(nodes).unproject(point), anchor = routeAnchorForPoint(nodes, position), objects = hole.layout.objects;
-    if (layoutPlacementMode === 'water') {
-      objects.waters.push({ anchor, rx: 15, ry: 18, angle: 0 });
-      selectedLayoutObject = { kind: 'water', index: objects.waters.length - 1 };
-    }
-    if (layoutPlacementMode === 'bunker') {
-      objects.bunkers.push({ anchor, rx: 11, ry: 6, angle: 0 });
-      selectedLayoutObject = { kind: 'bunker', index: objects.bunkers.length - 1 };
-    }
-    if (layoutPlacementMode === 'tree') objects.trees.push({ id: `tree-${Date.now()}`, anchor, height: Number(ui.treeHeight.value), canopyRadius: 5.5 });
-    if (layoutPlacementMode === 'grove') objects.groves.push({ id: `grove-${Date.now()}`, anchor, height: Number(ui.treeHeight.value) });
-    layoutPlacementMode = null; renderLayoutEditor(); return;
-  }
   // ポイントを最優先でヒットさせる。グリーンやハザードと重なっていても、
   // ポイントをクリックした場合は必ずその一点だけが選択・移動対象になる。
   const pointHit = nodes.map((node, index) => ({ index, distance: Math.hypot(project(node).x - point.x, project(node).y - point.y) })).sort((a, b) => a.distance - b.distance)[0];
   if (pointHit?.distance <= 18) {
+    selectedLayoutMarker = null;
     selectedLayoutNodeIndex = pointHit.index;
     selectedLayoutSegmentIndex = Math.max(0, Math.min(nodes.length - 2, pointHit.index === nodes.length - 1 ? pointHit.index - 1 : pointHit.index));
-    selectedLayoutObject = null;
     if (pointHit.index !== 0) { layoutDrag = { kind: 'xy', index: pointHit.index }; ui.layoutPreview.setPointerCapture(event.pointerId); }
     renderLayoutEditor(); return;
   }
-  const greenNode = nodes[nodes.length - 1], green = hole.layout.green;
-  const greenPoint = project({ x: greenNode.x + green.offsetX, y: greenNode.y + green.offsetY });
-  const greenRadius = Math.max(green.radiusX, green.radiusY) * layoutCanvasProjection(nodes).scale;
-  if (Math.hypot(greenPoint.x - point.x, greenPoint.y - point.y) <= Math.max(18, greenRadius)) {
-    selectedLayoutObject = { kind: 'green', index: null };
-    layoutDrag = { kind: 'green' }; ui.layoutPreview.setPointerCapture(event.pointerId);
-    renderLayoutEditor(); return;
-  }
-  const objectHit = layoutObjectHit(hole, nodes, project, point);
-  if (objectHit) {
-    selectedLayoutObject = { kind: objectHit.kind, index: objectHit.index };
-    layoutDrag = { kind: 'object', object: selectedLayoutObject }; ui.layoutPreview.setPointerCapture(event.pointerId);
-    renderLayoutEditor(); return;
-  }
+  const markerHit = nodes.markers.find(marker => { const p = project(routePointAt(nodes, markerProgress(nodes, marker))); return Math.hypot(p.x - point.x, p.y - point.y) <= 16; });
+  selectedLayoutMarker = markerHit?.id ?? null;
+  if (markerHit) { layoutDrag = { kind: 'marker' }; ui.layoutPreview.setPointerCapture(event.pointerId); renderLayoutEditor(); return; }
   const segment = nearestLayoutSegment(point, nodes, project); selectedLayoutSegmentIndex = segment.index;
   renderLayoutEditor();
 });
 ui.layoutPreview.addEventListener('pointermove', event => {
-  if (layoutDrag?.kind === 'green') {
-    const hole = currentLayoutHole(), nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), position = layoutCanvasProjection(nodes).unproject(point), greenNode = nodes[nodes.length - 1];
-    hole.layout.green.offsetX = Math.max(-80, Math.min(80, Math.round((position.x - greenNode.x) * 10) / 10));
-    hole.layout.green.offsetY = Math.max(-80, Math.min(80, Math.round((position.y - greenNode.y) * 10) / 10));
-    renderLayoutEditor(); return;
-  }
-  if (layoutDrag?.kind === 'object') {
-    const hole = currentLayoutHole(), nodes = editableRoute(hole), point = canvasPointerPosition(event, ui.layoutPreview), position = layoutCanvasProjection(nodes).unproject(point);
-    const object = selectedLayoutObjectData(hole); if (object) object.anchor = routeAnchorForPoint(nodes, position);
+  if (layoutDrag?.kind === 'marker') {
+    const nodes = editableRoute(currentLayoutHole()), marker = nodes.markers.find(item => item.id === selectedLayoutMarker);
+    if (!marker) return;
+    placeMarker(nodes, marker, pathDistanceAt(nodes, canvasPointerPosition(event, ui.layoutPreview), layoutCanvasProjection(nodes).project));
     renderLayoutEditor(); return;
   }
   if (layoutDrag?.kind !== 'xy') return;
@@ -3340,7 +3392,7 @@ ui.layoutProfile.addEventListener('pointerdown', event => {
   nodes.forEach((node, index) => { if (index) covered += Math.hypot(node.x - nodes[index - 1].x, node.y - nodes[index - 1].y); const x = xForDistance(covered); const distance = Math.abs(point.x - x); if (distance < hit.distance) hit = { index, distance }; });
   if (hit.distance >= 22) return;
   selectedLayoutNodeIndex = hit.index;
-  selectedLayoutObject = null;
+
   if (hit.index !== 0) {
     event.preventDefault();
     layoutDrag = { kind: 'profile', index: hit.index, x: point.x, startY: point.y, startZ: nodes[hit.index].z };
@@ -3365,54 +3417,49 @@ ui.layoutProfile.addEventListener('pointermove', event => {
 ui.layoutProfile.addEventListener('pointerup', endLayoutDrag); ui.layoutProfile.addEventListener('pointercancel', endLayoutDrag); ui.layoutProfile.addEventListener('lostpointercapture', endLayoutDrag);
 ui.addLayoutNode.addEventListener('click', () => {
   const hole = currentLayoutHole(), nodes = editableRoute(hole), index = selectedLayoutSegmentIndex, start = nodes[index], end = nodes[index + 1];
-  const node = { id: nextRoutePointId(hole, nodes), kind: 'fairway', x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2, width: (start.width + end.width) / 2, firstCut: ((start.firstCut ?? 5) + (end.firstCut ?? 5)) / 2 };
-  nodes.splice(index + 1, 0, node); selectedLayoutNodeIndex = index + 1; selectedLayoutObject = null; renderLayoutEditor();
+  const node = { id: nextRoutePointId(hole, nodes), kind: 'fairway', x: (start.x + end.x) / 2, y: (start.y + end.y) / 2, z: (start.z + end.z) / 2, width: (start.width + end.width) / 2, firstCut: ((start.firstCut ?? 0) + (end.firstCut ?? 0)) / 2 };
+  nodes.splice(index + 1, 0, node); selectedLayoutNodeIndex = index + 1; renderLayoutEditor();
+});
+ui.addLayoutMarker.addEventListener('click', () => {
+  const hole = currentLayoutHole(), nodes = editableRoute(hole), index = selectedLayoutSegmentIndex;
+  const marker = { id: `M${1 + Math.max(0, ...nodes.markers.map(item => Number(item.id.slice(1))))}` };
+  placeMarker(nodes, marker, (pointAlong(nodes, nodes[index].id) + pointAlong(nodes, nodes[index + 1].id)) / 2);
+  nodes.markers.push(marker); selectedLayoutMarker = marker.id; renderLayoutEditor();
+});
+ui.deleteLayoutMarker.addEventListener('click', () => {
+  const hole = currentLayoutHole(), position = editableRoute(hole).markers.findIndex(item => item.id === selectedLayoutMarker);
+  if (position < 0) return;
+  if (referencedPointIds(hole.layout).includes(selectedLayoutMarker)) { ui.layoutPreviewSummary.textContent = 'この目印は配置の基準になっているため削除できません。先にプロンプトで基準を変えてください。'; return; }
+  hole.layout.markers.splice(position, 1); selectedLayoutMarker = null; renderLayoutEditor();
 });
 ui.deleteLayoutNode.addEventListener('click', () => {
   const nodes = editableRoute(currentLayoutHole()); if (selectedLayoutNodeIndex === 0 || selectedLayoutNodeIndex === nodes.length - 1) return;
-  nodes.splice(selectedLayoutNodeIndex, 1); selectedLayoutNodeIndex = Math.max(1, selectedLayoutNodeIndex - 1); selectedLayoutSegmentIndex = Math.max(0, selectedLayoutNodeIndex - 1); renderLayoutEditor();
-});
-ui.deleteLayoutObject.addEventListener('click', () => {
-  const hole = currentLayoutHole();
-  if (!selectedLayoutObject || !hole || !window.confirm('選択した要素を削除しますか？')) return;
-  const { kind, index } = selectedLayoutObject, objects = hole.layout.objects;
-  if (index === null) objects[kind] = null;
-  else objects[`${kind}s`]?.splice(index, 1);
-  selectedLayoutObject = null;
-  renderLayoutEditor();
+  if (referencedPointIds(currentLayoutHole().layout).includes(nodes[selectedLayoutNodeIndex].id)) { ui.layoutPreviewSummary.textContent = 'このポイントは配置の基準になっているため削除できません。先にプロンプトで基準を変えてください。'; return; }
+  const removedId = nodes[selectedLayoutNodeIndex].id;
+  const orphans = nodes.markers.filter(marker => marker.pointId === removedId).map(marker => ({ marker, along: pointAlong(nodes, marker.id) }));
+  nodes.splice(selectedLayoutNodeIndex, 1);
+  orphans.forEach(({ marker, along }) => placeMarker(nodes, marker, Math.min(along, routeLength(nodes)))); selectedLayoutNodeIndex = Math.max(1, selectedLayoutNodeIndex - 1); selectedLayoutSegmentIndex = Math.max(0, selectedLayoutNodeIndex - 1); renderLayoutEditor();
 });
 ui.resetLayoutToBrief.addEventListener('click', () => {
   const hole = currentLayoutHole();
-  if (!hole || !window.confirm('このホールのノード・配置要素・形状を諸元ベースの初期状態に戻しますか？')) return;
-  delete hole.layout;
+  if (!hole || !window.confirm('このホールの経路と高度を、諸元の初期状態に戻しますか？（配置済みのハザードなどは残ります）')) return;
+  // 幅はプロンプトで指定した値なので、両端の分を引き継ぐ。
+  const previous = hole.layout.nodes;
+  // 消える中間ポイントを基準にした配置は、今の位置をティーからの距離に直して残す。
+  const removed = new Set(previous.slice(1, -1).map(node => node.id));
+  const rebase = end => { if (removed.has(end?.pointId)) { end.distance = pointAlong(previous, end.pointId) + (end.distance ?? 0); end.pointId = previous[0].id; } };
+  (hole.layout.markers ?? []).forEach(marker => { if (removed.has(marker.pointId)) { marker.distance += pointAlong(previous, marker.pointId); marker.pointId = previous[0].id; } });
+  Object.values(hole.layout.objects ?? {}).flat().forEach(object => rebase(object?.anchor));
+  Object.values(hole.layout.features ?? {}).flat().forEach(item => { rebase(item.from); rebase(item.to); });
+  hole.layout.nodes = initialRouteNodes(hole).map((node, index) => {
+    const { width, firstCut } = previous.at(index ? -1 : 0);
+    return { ...node, width, ...(firstCut === undefined ? {} : { firstCut }) };
+  });
   editableRoute(hole);
-  selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0; selectedLayoutObject = null; layoutPlacementMode = null;
+  selectedLayoutNodeIndex = 1; selectedLayoutSegmentIndex = 0;
   resetLayoutViewport();
   renderLayoutEditor();
 });
-ui.fairwayWidth.addEventListener('input', () => { const node = editableRoute(currentLayoutHole())[selectedLayoutNodeIndex]; node.width = Number(ui.fairwayWidth.value); renderLayoutEditor(); });
-ui.firstCutWidth.addEventListener('input', () => { const node = editableRoute(currentLayoutHole())[selectedLayoutNodeIndex]; node.firstCut = Number(ui.firstCutWidth.value); renderLayoutEditor(); });
-function selectedLayoutEllipse() {
-  return ['green', 'water', 'bunker'].includes(selectedLayoutObject?.kind) ? selectedLayoutObjectData(currentLayoutHole()) : null;
-}
-ui.objectLength.addEventListener('input', () => {
-  const ellipse = selectedLayoutEllipse(); if (!ellipse) return;
-  if (selectedLayoutObject.kind === 'green') ellipse.radiusX = Number(ui.objectLength.value) / 2;
-  else ellipse.rx = Number(ui.objectLength.value) / 2;
-  renderLayoutEditor();
-});
-ui.objectWidth.addEventListener('input', () => {
-  const ellipse = selectedLayoutEllipse(); if (!ellipse) return;
-  if (selectedLayoutObject.kind === 'green') ellipse.radiusY = Number(ui.objectWidth.value) / 2;
-  else ellipse.ry = Number(ui.objectWidth.value) / 2;
-  renderLayoutEditor();
-});
-ui.objectAngle.addEventListener('input', () => {
-  const ellipse = selectedLayoutEllipse(); if (!ellipse) return;
-  ellipse.angle = Number(ui.objectAngle.value); renderLayoutEditor();
-});
-ui.treeHeight.addEventListener('input', renderLayoutEditor);
-document.querySelectorAll('[data-place-mode]').forEach(button => button.addEventListener('click', () => { layoutPlacementMode = button.dataset.placeMode; renderLayoutEditor(); }));
 ui.saveLayoutJson.addEventListener('click', () => {
   if (!layoutDraft) return;
   try { validateCourseBrief(layoutDraft); downloadCourseBrief(layoutDraft); }

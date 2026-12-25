@@ -20,8 +20,8 @@ const CLUBS = {
 };
 // ヘッドスピードに合わせて距離を伸び縮みさせる（パターを除く）。
 for (const [key, club] of Object.entries(CLUBS)) if (key !== 'putter') club[1] *= headSpeedFactor(speed);
-const LIE_NAMES = { tee: 'ティー', fairway: 'フェアウェイ', approach: '花道', rough: 'ラフ', bunker: 'バンカー', fringe: 'カラー', green: 'グリーン', water: '池', ob: 'OB' };
-const DECELERATION = { green: 1.1, fringe: 2.2, approach: 3.5, fairway: 4, tee: 4, rough: 9, ob: 9, bunker: 30, water: 30 };
+const LIE_NAMES = { tee: 'ティー', fairway: 'フェアウェイ', approach: '花道', firstcut: 'ファーストカット', rough: 'ラフ', bunker: 'バンカー', fringe: 'カラー', green: 'グリーン', water: '池', ob: 'OB' };
+const DECELERATION = { green: 1.1, fringe: 2.2, approach: 3.5, fairway: 4, tee: 4, firstcut: 6, rough: 9, ob: 9, bunker: 30, water: 30 };
 const BACKSWING_MS = 780, PUTT_BACKSWING_MS = 1900, DOWNSWING_MS = 760, NO_IMPACT_MS = 980;
 const CUP_RADIUS = .12, CUP_SPEED = 1.7; // 画面で遊びやすいように、実物より少し入りやすくする
 
@@ -64,6 +64,7 @@ const BAD_LIE_RATE = .25, BAD_LIE_DISTANCE = .9; // ラフとバンカーで、�
 // ライがクラブに与える影響。distance は飛距離、spread はばらつき、mishit は芯を外す確率、roll は転がりの倍率。
 function lieEffect(lie, club) {
   const effect = { distance: 1, spread: 1, mishit: 1, roll: 1 };
+  if (lie === 'firstcut') return { ...effect, roll: 1.2 };
   if (lie === 'rough') {
     const distance = WOODS.includes(club) ? .75 : LONG_IRONS.includes(club) ? .8 : .9;
     return { distance, spread: 1.3, mishit: 1.3, roll: 1.5 }; // スピンが減るので、よく転がる
@@ -544,7 +545,7 @@ function flightStep(motion, ball, dt) {
   } else if (u >= 1 || (u > .15 && z <= ground(next))) {
     height = 0; motion.phase = 'roll';
     const dx = motion.land.x - motion.control.x, dy = motion.land.y - motion.control.y, length = Math.hypot(dx, dy) || 1;
-    const soft = { bunker: 0, water: 0, rough: .45, ob: .45, green: .6 }[lieAt(next)] ?? 1;
+    const soft = { bunker: 0, water: 0, firstcut: .9, rough: .45, ob: .45, green: .6 }[lieAt(next)] ?? 1;
     motion.velocity = { x: dx / length * motion.rollSpeed * soft, y: dy / length * motion.rollSpeed * soft };
   }
   return { ball: next, height };
