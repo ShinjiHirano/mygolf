@@ -45,6 +45,12 @@ const IRON_CAVITY = [[0.46, -0.03], [0.40, -0.12], [0.07, -0.16], [-0.30, -0.11]
 const IRON_GEM = [[0.27, -0.11], [0.09, -0.13], [-0.07, -0.08], [0.13, -0.05]]; // 上側の光る面
 const IRON_VEE = [[0.37, 0.09], [0.08, 0.12], [-0.00, 0.02], [-0.29, 0.04]]; // 下側の V 字の稜線
 const IRON_WIDTH_CM = 8;
+// パター（ピン型のブレード）。写真を元に、フェース板と、後ろに張り出すフランジと両端のおもりに分ける。
+// 寸法は幅を 1 とする。断面は [フェースから後ろへ, 上] を反時計回りに並べる。
+const PUTTER_WIDTH_CM = 13.5;
+const PUTTER_PLATE = { from: -.5, to: .5, section: [[0, -.095], [.075, -.095], [.075, .095], [0, .095]] };
+const PUTTER_FLANGE = { from: -.34, to: .34, section: [[.075, -.095], [.25, -.095], [.25, -.05], [.075, -.04]] };
+const PUTTER_WEIGHTS = [[-.49, -.34], [.34, .49]].map(([from, to]) => ({ from, to, section: [[.075, -.095], [.27, -.095], [.27, -.045], [.19, .005], [.075, .035]] }));
 
 // 点の集まりを囲む輪郭（凸包）。胴体を、どの方向から見ても厚みのある面にする。
 function hull(points) {
@@ -75,8 +81,8 @@ function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, he
   const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const polygon = (points) => { ctx.beginPath(); points.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.closePath(); };
   // ロフトの分だけ寝かせたフェース上の点。back はフェースから裏へ下がる距離（幅に対する比）。
-  function ironPoint(u, v, back = 0) {
-    const { face, toe, loft } = p.iron, width = IRON_WIDTH_CM * headScale / look.height;
+  function ironPoint(u, v, back = 0, width = IRON_WIDTH_CM * headScale / look.height) {
+    const { face, toe, loft } = p.iron;
     const up = norm(cross3(toe, face)), c = Math.cos(loft * Math.PI / 180), s = Math.sin(loft * Math.PI / 180);
     const normal = add(mul(face, c), mul(up, s)), slope = add(mul(up, c), mul(face, -s));
     // フェースの下端の少し後ろがボールに接する位置。
@@ -104,6 +110,49 @@ function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, he
         ctx.fillStyle = '#f7f9fa'; polygon(back(IRON_GEM)); ctx.fill();
         ctx.strokeStyle = '#eef1f3'; ctx.lineWidth = .05 * width * unitSize; line(back(IRON_VEE));
       }
+    } });
+  }
+
+  // 銀色のブレード型パター。L 字に曲がったネックと、フランジの黒い合わせ線を持つ。
+  const putterWidth = () => PUTTER_WIDTH_CM * headScale / look.height;
+  const putterPoint = (u, v, back = 0) => ironPoint(u, v, back, putterWidth());
+  function putterHead() {
+    const width = putterWidth(), origin = putterPoint(0, 0);
+    // 面の向き（[トゥ側, 上, 後ろ]）が視点の方を向いているか。
+    const towards = ([u, v, back], [du, dv, db]) => project(putterPoint(u + du * .1, v + dv * .1, back + db * .1)).depth - project(putterPoint(u, v, back)).depth;
+    // 断面をトゥ方向へ伸ばした立体。こちらを向いた面だけを塗る。
+    const solid = ({ from, to, section }) => {
+      const mid = [0, 1].map((i) => section.reduce((s, q) => s + q[i], 0) / section.length);
+      const faces = [[from, -1], [to, 1]].map(([u, dir]) => ({
+        points: section.map(([back, v]) => [u, v, back]), at: [u, mid[1], mid[0]], normal: [dir, 0, 0], color: '#a7aba9',
+      }));
+      section.forEach(([b1, v1], i) => {
+        const [b2, v2] = section[(i + 1) % section.length], length = Math.hypot(b2 - b1, v2 - v1);
+        const nb = (v2 - v1) / length, nv = (b1 - b2) / length;
+        faces.push({ points: [[from, v1, b1], [to, v1, b1], [to, v2, b2], [from, v2, b2]], at: [(from + to) / 2, (v1 + v2) / 2, (b1 + b2) / 2],
+          normal: [0, nv, nb], color: nv > .7 ? '#e6e7e3' : nv < -.7 ? '#8b8f8d' : nb < 0 ? '#d3d5d2' : '#bfc2bf' });
+      });
+      for (const f of faces.filter((f) => towards(f.at, f.normal) > 0)) {
+        ctx.fillStyle = f.color; polygon(f.points.map(([u, v, back]) => project(putterPoint(u, v, back)))); ctx.fill();
+        ctx.strokeStyle = '#6f7573'; ctx.lineWidth = Math.max(.5, .007 * width * unitSize); ctx.stroke();
+      }
+    };
+    const line = (a, b, color, thick) => {
+      const q = project(putterPoint(...a)), r = project(putterPoint(...b));
+      ctx.strokeStyle = color; ctx.lineWidth = Math.max(1, thick * width * unitSize); ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(r.x, r.y); ctx.stroke();
+    };
+    const back = () => {
+      const nearest = ({ from, to }) => project(putterPoint((from + to) / 2, -.05, .17)).depth;
+      for (const part of [PUTTER_FLANGE, ...PUTTER_WEIGHTS].sort((a, b) => nearest(a) - nearest(b))) {
+        solid(part);
+        if (part === PUTTER_FLANGE && towards([0, -.045, .16], [0, 1, 0]) > 0) line([0, -.04, .08], [0, -.05, .25], '#16181a', .022);
+      }
+    };
+    parts.push({ depth: project(origin).depth, paint: () => {
+      ctx.lineJoin = 'round';
+      // フェース板を挟んで、視点に近い側を後から描く。
+      if (towards([0, 0, 0], [0, 0, -1]) > 0) { back(); solid(PUTTER_PLATE); } else { solid(PUTTER_PLATE); back(); }
     } });
   }
 
@@ -204,7 +253,12 @@ function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, he
   const onHead = (u, v, back = 0) => add(faceCenter, mul(p.wood.toe, u * width), mul(headUp, v * width), mul(p.wood.face, -back));
   const headUp = p.wood && norm(cross3(p.wood.toe, p.wood.face));
   const hosel = p.wood ? onHead(-.43, .14, width * .12) : p.clubHead;
-  if (p.iron) {
+  if (p.iron?.putter) {
+    // ヒール寄りから立ち上がり、目標側へ曲がってからシャフトにつながる。
+    const neck = [[-.34, .085, .035], [-.34, .21, .035], [-.34, .25, -.06], [-.34, .34, -.065]].map((q) => putterPoint(...q));
+    limb(p.grip, neck[3], .005, .004, '#8d959d');
+    for (let i = 0; i < 3; i += 1) limb(neck[i], neck[i + 1], .0045 * headScale, .0042 * headScale, '#c4c8c6');
+  } else if (p.iron) {
     const heel = ironPoint(-.42, -.06, .06), shaft = norm(add(p.grip, mul(heel, -1)));
     const along = (cm) => add(heel, mul(shaft, cm * headScale / look.height));
     limb(p.grip, along(8), .005, .004, '#8d959d');
@@ -213,6 +267,7 @@ function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, he
   } else limb(p.grip, hosel, .005, .004, '#6b747c');
   disc(p.grip, .022, '#f6f6f2');
   if (p.wood) driverHead();
+  else if (p.iron?.putter) putterHead();
   else if (p.iron) ironHead();
   else disc(p.clubHead, .026, '#20252a');
 

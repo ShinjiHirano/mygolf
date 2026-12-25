@@ -1,7 +1,7 @@
 const canvas = document.querySelector('#range'), ctx = canvas.getContext('2d');
 const ui = { club:document.querySelector('#club'), aim:document.querySelector('#aim'), aimValue:document.querySelector('#aimValue'), success:document.querySelector('#success'), carry:document.querySelector('#carry'), phase:document.querySelector('#phase'), message:document.querySelector('#message'), analysis:document.querySelector('#analysis'), place:document.querySelector('#placeBall'), swing:document.querySelector('#swing'), reset:document.querySelector('#reset') };
 // BALL と打ち出し線は固定。長いクラブほど、アバターの立ち位置をボールから遠ざける。
-const clubs = { driver:{ label:'Driver', carry:205, launch:13, model:createSwingModel({club:driverClub(loadAvatar()),ballX:.12}) }, iron7:{ label:'7 Iron', carry:135, launch:27, model:createSwingModel({club:.55,ballX:.05,wood:false,loft:34}) }, pw:{ label:'PW', carry:88, launch:43, model:createSwingModel({club:.52,ballX:.02,wood:false,loft:46}) } };
+const clubs = { driver:{ label:'Driver', carry:205, launch:13, model:createSwingModel({club:driverClub(loadAvatar()),ballX:.12}) }, iron7:{ label:'7 Iron', carry:135, launch:27, model:createSwingModel({club:.55,ballX:.05,bend:40,reach:5,wood:false,loft:34}) }, pw:{ label:'PW', carry:88, launch:43, model:createSwingModel({club:.52,ballX:.02,bend:42,reach:3,wood:false,loft:46}) } };
 // 画面のボール（実寸の約1.7倍）に合わせて、ヘッドも大きく描く。
 const HEAD_SCALE = 1.7;
 // アバターの姿勢。t はモデルの進行度、keys は切り返し後の経路。

@@ -2,7 +2,9 @@
 // 世界座標: x=目標方向、y=上、z=ボール側。長さは身長=1。右打ち。
 // 胸の座標: [左, 背骨に沿って上, 胸の正面]。原点は首の付け根。
 // swing.html と range.html の共通モデル。
-function createSwingModel({ club: CLUB = .62, ballX = .12, wood: WOOD = true, loft: LOFT = 34 } = {}) {
+function createSwingModel({ club: CLUB = .62, ballX = .12, wood: WOOD = true, loft: LOFT = 34, putter: PUTTER = false, bend = 33, reach = 12 } = {}) {
+// bend はアドレスの前傾角、reach は手元が肩の真下から前へ出る角度（度）。既定値はドライバー。
+// 短いクラブほど前傾を深く、手元を体に近づける。
 const add = (...v) => v.reduce((a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
 const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const sub = (a, b) => add(a, mul(b, -1));
@@ -10,7 +12,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const len = (a) => Math.hypot(...a);
 const unit = (a) => mul(a, 1 / (len(a) || 1));
 
-const BEND = 35 * Math.PI / 180; // 前傾角
+const BEND = bend * Math.PI / 180; // 前傾角
 const spine = (bend) => [0, Math.cos(bend), Math.sin(bend)];
 const LEFT = [1, 0, 0];
 const PELVIS = [0, .52, -.06];
@@ -32,10 +34,23 @@ function chest(turn, bend = BEND) {
 const toWorld = (f, v) => add(mul(f.left, v[0]), mul(f.up, v[1]), mul(f.forward, v[2]));
 const toChest = (f, v) => [dot(v, f.left), dot(v, f.up), dot(v, f.forward)];
 
-const ADDRESS_GRIP = extend([.02, -.27, .17]);
-// ボールの位置は、アドレスでヘッドが地面に届く距離から決める。短いクラブほど体に近い。
-const addressHands = add(NECK, toWorld(chest(0), ADDRESS_GRIP));
-const BALL = [ballX, .012, addressHands[2] + Math.sqrt(CLUB ** 2 - (addressHands[1] - .012) ** 2 - (ballX - addressHands[0]) ** 2)];
+const BALL_Y = .012;
+const armAngle = (reach + bend) * Math.PI / 180;
+const shoulders = add(NECK, toWorld(chest(0), CHEST_CENTER));
+let ADDRESS_GRIP = extend(add(CHEST_CENTER, [.02, -.33 * Math.cos(armAngle), .33 * Math.sin(armAngle)]));
+// パターは顔を下に向け、目の真下にボールを置く。EYE_FORWARD は頭の中心から目が前に出る長さ。
+const HEAD_BEND = PUTTER ? 70 * Math.PI / 180 : null, EYE_FORWARD = .018;
+let BALL;
+if (PUTTER) {
+  // 手元は肩の真下。シャフトの長さが合う高さまで、肘を曲げて手元を上げる。
+  BALL = [ballX, BALL_Y, NECK[2] + .1 * Math.sin(HEAD_BEND) + EYE_FORWARD];
+  const x = .02, z = shoulders[2], y = BALL_Y + Math.sqrt(CLUB ** 2 - (BALL[2] - z) ** 2 - (ballX - x) ** 2);
+  ADDRESS_GRIP = toChest(chest(0), sub([x, y, z], NECK));
+} else {
+  // ボールの位置は、アドレスでヘッドが地面に届く距離から決める。短いクラブほど体に近い。
+  const hands = add(NECK, toWorld(chest(0), ADDRESS_GRIP));
+  BALL = [ballX, BALL_Y, hands[2] + Math.sqrt(CLUB ** 2 - (hands[1] - BALL_Y) ** 2 - (ballX - hands[0]) ** 2)];
+}
 const ADDRESS_CLUB = toChest(chest(0), unit(sub(BALL, add(NECK, toWorld(chest(0), ADDRESS_GRIP)))));
 const IMPACT_GRIP = ADDRESS_GRIP; // 手は胸の前に置いたまま。体の回転だけで戻ってくる
 const IMPACT_CLUB = toChest(chest(0), unit(sub(BALL, add(NECK, toWorld(chest(0), IMPACT_GRIP)))));
@@ -62,8 +77,10 @@ const TOP_CLUB = mirror(toChest(chest(90, FINISH_BEND), unit(FINISH_WORLD)));
 const WAIST_GRIP = extend([0, -.17, .25]);
 const SHOULDER_GRIP = extend([0, -.03, .31]);
 const DROP_GRIP = extend([0, -.12, .25]);
-const DOWN_GRIP = extend([0, -.23, .2]);
-const NEAR_GRIP = extend([.02, -.26, .18]);
+// インパクト直前の手元は、アドレスで前に出した分に合わせてずらす。
+const shift = sub(ADDRESS_GRIP, extend([.02, -.27, .17]));
+const DOWN_GRIP = extend(add([0, -.23, .2], mul(shift, .5)));
+const NEAR_GRIP = extend(add([.02, -.26, .18], shift));
 // t: 進行度、turn: 胸のひねり、grip: 胸から見た手元、club: 胸から見たシャフトの向き
 const KEYS = [
   { t: 0, name: 'アドレス', turn: 0, grip: ADDRESS_GRIP, club: ADDRESS_CLUB },
@@ -121,10 +138,10 @@ function pose(t, hipRatio = .3, keys = KEYS) {
   // インパクト後は骨盤が目標側へ出て、上体が起きる。
   const release = Math.max(0, Math.min(1, (t - .72) / .28));
   const rise = Math.max(0, Math.min(1, (t - .925) / .075));
-  const bend = BEND + (FINISH_BEND - BEND) * rise;
+  const lean = BEND + (FINISH_BEND - BEND) * rise;
   const pelvis = add(PELVIS, [.09 * release, .02 * rise, .04 * rise]);
-  const neck = add(pelvis, mul(spine(bend), .29), [-.06 * release, 0, 0]);
-  const frame = chest(turn, bend);
+  const neck = add(pelvis, mul(spine(lean), .29), [-.06 * release, 0, 0]);
+  const frame = chest(turn, lean);
   let gripLocal = a.grip.map((v, k) => mix(v, b.grip[k]));
   // インパクトまでは胸を基準に、フォロー後半は世界の向きで補間する。
   const worldClub = (k) => k.world ?? toWorld(chest(k.turn, BEND + (FINISH_BEND - BEND) * Math.max(0, Math.min(1, (k.t - .925) / .075))), k.club);
@@ -133,8 +150,9 @@ function pose(t, hipRatio = .3, keys = KEYS) {
   const leftShoulder = shoulder(1), rightShoulder = shoulder(-1);
   // 腕を伸ばす度合い。左はフィニッシュで担ぐまで、右はトップで担ぐ間だけ肘をたたむ。
   const ramp = (from, to) => { const x = Math.max(0, Math.min(1, (t - from) / (to - from))); return x * x * (3 - 2 * x); };
-  const leftStraight = 1 - ramp(.925, 1);
-  const rightStraight = t < .55 ? 1 - ramp(.4, .55) : ramp(.55, .72);
+  // パターは両肘を軽く曲げたまま打つ。
+  const leftStraight = PUTTER ? 0 : 1 - ramp(.925, 1);
+  const rightStraight = PUTTER ? 0 : t < .55 ? 1 - ramp(.4, .55) : ramp(.55, .72);
   // 腕の長さは固定。片腕だけ伸ばす間は、その肩から手元までの長さを保つ。
   let grip = add(neck, toWorld(frame, gripLocal));
   const hold = (s, weight) => {
@@ -157,7 +175,7 @@ function pose(t, hipRatio = .3, keys = KEYS) {
     return add(s, mul(unit(d), move * (len(d) > STRAIGHT ? 1 : weight)));
   };
   const leftArm = reach(leftShoulder, leftStraight), rightArm = reach(rightShoulder, rightStraight);
-  const head = add(neck, mul(spine(bend), .1));
+  const head = add(neck, mul(spine(HEAD_BEND ?? lean), .1));
   const clubHead = add(grip, mul(unit(clubDir), CLUB));
   const elbow = (s, sign) => joint(s, grip, UPPER_ARM, FOREARM, add(mul(frame.left, sign * .6), [0, -1, 0]));
 
@@ -175,7 +193,7 @@ function pose(t, hipRatio = .3, keys = KEYS) {
 
   return {
     wood: WOOD ? headAxes(frame, unit(clubDir)) : null,
-    iron: WOOD ? null : { ...headAxes(frame, unit(clubDir)), loft: LOFT },
+    iron: WOOD ? null : { ...headAxes(frame, unit(clubDir)), loft: LOFT, putter: PUTTER },
     gaze, name: (m < .5 ? a : b).name, turn, hipTurn: hipTurn * 180 / Math.PI, gripLocal,
     chestForward: frame.forward, clubDir: unit(clubDir), head, neck, pelvis, leftShoulder: leftArm, rightShoulder: rightArm,
     leftElbow: elbow(leftArm, 1), rightElbow: elbow(rightArm, -1), grip, clubHead,

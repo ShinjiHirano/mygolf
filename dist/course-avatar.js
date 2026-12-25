@@ -3,12 +3,12 @@
 function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
   const look = loadAvatar();
   // HEAD_SCALE: 画面のボールは実寸より大きいので、ヘッドも合わせる。
-  // [手元からヘッドまで（身長比）, アドレスの左右位置, ロフト]。ロフトがないものはウッドのヘッド。
+  // [手元からヘッドまで（身長比）, アドレスの左右位置, 前傾角, 手元が前へ出る角度, ロフト]。ロフトがないものはウッドのヘッド。
   const SPECS = {
-    driver: [driverClub(look), .12], wood3: [.6, .11], wood5: [.59, .1], hybrid: [.575, .09],
-    iron4: [.57, .08, 22], iron5: [.563, .07, 26], iron6: [.557, .06, 30], iron7: [.55, .05, 34],
-    iron8: [.543, .04, 38], iron9: [.537, .03, 42], pw: [.52, .02, 46], gw: [.52, .02, 50],
-    sw: [.515, .02, 56], lw: [.515, .02, 60], putter: [.45, 0, 4],
+    driver: [driverClub(look), .12, 33, 12], wood3: [.6, .11, 35, 10], wood5: [.59, .1, 36, 9], hybrid: [.575, .09, 37, 8],
+    iron4: [.57, .08, 38, 7, 22], iron5: [.563, .07, 38.5, 6.5, 26], iron6: [.557, .06, 39, 6, 30], iron7: [.55, .05, 40, 5, 34],
+    iron8: [.543, .04, 40.5, 4.5, 38], iron9: [.537, .03, 41, 4, 42], pw: [.52, .02, 42, 3, 46], gw: [.52, .02, 42.5, 2.5, 50],
+    sw: [.515, .02, 43, 2, 56], lw: [.515, .02, 43, 2, 60], putter: [.45, 0, 45, 0, 4],
   };
   // パターは肩の回転だけの振り子。t=.2 がアドレス、大きいほどテイクバック側。
   const PUTT_ADDRESS = .2, PUTT_RANGE = .2;
@@ -17,8 +17,8 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
 
   function modelFor(club) {
     if (!models.has(club)) {
-      const [length, ballX, loft] = SPECS[club] ?? SPECS.iron7;
-      const model = createSwingModel({ club: length, ballX, wood: loft === undefined, loft });
+      const [length, ballX, bend, reach, loft] = SPECS[club] ?? SPECS.iron7;
+      const model = createSwingModel({ club: length, ballX, bend, reach, wood: loft === undefined, loft, putter: club === 'putter' });
       const { grip, club: shaft } = model.KEYS[0];
       model.puttKeys = [30, 0, -30].map((turn, i) => ({ t: i * PUTT_ADDRESS, name: 'パット', turn, grip, club: shaft }));
       models.set(club, model);
