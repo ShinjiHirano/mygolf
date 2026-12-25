@@ -10,6 +10,8 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
     iron8: [.543, .04, 40.5, 4.5, 38], iron9: [.537, .03, 41, 4, 42], pw: [.52, .02, 42, 3, 46], gw: [.52, .02, 42.5, 2.5, 50],
     sw: [.515, .02, 43, 2, 56], lw: [.515, .02, 43, 2, 60], putter: [.45, 0, 45, 0, 4],
   };
+  // ヘッドの容積（cc）。見た目の大きさだけに使う。
+  const HEAD_CC = { driver: 460, wood3: 200, wood5: 180, hybrid: 120 };
   // パターは肩の回転だけの振り子。t=.2 がアドレス、大きいほどテイクバック側。
   const PUTT_ADDRESS = .2, PUTT_RANGE = .2;
   const DOWN_MS = 760, FOLLOW_MS = 800;
@@ -18,7 +20,7 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
   function modelFor(club) {
     if (!models.has(club)) {
       const [length, ballX, bend, reach, loft] = SPECS[club] ?? SPECS.iron7;
-      const model = createSwingModel({ club: length, ballX, bend, reach, wood: loft === undefined, loft, putter: club === 'putter' });
+      const model = createSwingModel({ club: length, ballX, bend, reach, wood: loft === undefined, loft, putter: club === 'putter', cc: HEAD_CC[club] });
       const { grip, club: shaft } = model.KEYS[0];
       model.puttKeys = [30, 0, -30].map((turn, i) => ({ t: i * PUTT_ADDRESS, name: 'パット', turn, grip, club: shaft }));
       models.set(club, model);

@@ -2,7 +2,7 @@
 // 世界座標: x=目標方向、y=上、z=ボール側。長さは身長=1。右打ち。
 // 胸の座標: [左, 背骨に沿って上, 胸の正面]。原点は首の付け根。
 // swing.html と range.html の共通モデル。
-function createSwingModel({ club: CLUB = .62, ballX = .12, wood: WOOD = true, loft: LOFT = 34, putter: PUTTER = false, bend = 33, reach = 12 } = {}) {
+function createSwingModel({ club: CLUB = .62, ballX = .12, wood: WOOD = true, loft: LOFT = 34, putter: PUTTER = false, cc: CC = 460, bend = 33, reach = 12 } = {}) {
 // bend はアドレスの前傾角、reach は手元が肩の真下から前へ出る角度（度）。既定値はドライバー。
 // 短いクラブほど前傾を深く、手元を体に近づける。
 const add = (...v) => v.reduce((a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
@@ -192,7 +192,7 @@ function pose(t, hipRatio = .3, keys = KEYS) {
   const gaze = unit(add(mul(unit(sub(BALL, head)), 1 - look), mul([1, -.1, 0], look)));
 
   return {
-    wood: WOOD ? headAxes(frame, unit(clubDir)) : null,
+    wood: WOOD ? { ...headAxes(frame, unit(clubDir)), cc: CC } : null,
     iron: WOOD ? null : { ...headAxes(frame, unit(clubDir)), loft: LOFT, putter: PUTTER },
     gaze, name: (m < .5 ? a : b).name, turn, hipTurn: hipTurn * 180 / Math.PI, gripLocal,
     chestForward: frame.forward, clubDir: unit(clubDir), head, neck, pelvis, leftShoulder: leftArm, rightShoulder: rightArm,

@@ -38,7 +38,9 @@ function shade(hex, amount) {
 
 // ドライバーのヘッド。フェースの輪郭は正面写真から [トゥ側, 上] で写し取った（幅を 1 とする）。
 const DRIVER_FACE = [[.49, .06], [.43, .17], [.3, .23], [.03, .27], [-.2, .25], [-.33, .19], [-.45, .1], [-.5, .0], [-.43, -.13], [-.3, -.2], [-.05, -.25], [.2, -.23], [.36, -.15], [.46, -.04]];
-const DRIVER_WIDTH_CM = 12, DRIVER_DEPTH_CM = 11;
+const DRIVER_WIDTH_CM = 12, DRIVER_DEPTH_CM = 11, DRIVER_CC = 460;
+// ウッドとハイブリッドはドライバーと同じ形で、容積の比の立方根だけ小さくする。
+const woodSize = (cc = DRIVER_CC) => Math.cbrt(cc / DRIVER_CC);
 // アイアンの輪郭と裏の模様 [トゥ側, 上]。背面写真から写し取った（ソールを水平に、幅を 1 とする）。
 const IRON_FACE = [[0.50, -0.03], [0.50, -0.14], [0.45, -0.21], [0.11, -0.24], [-0.32, -0.21], [-0.44, -0.16], [-0.50, -0.05], [-0.49, 0.07], [-0.34, 0.16], [0.01, 0.21], [0.29, 0.24], [0.41, 0.18]];
 const IRON_CAVITY = [[0.46, -0.03], [0.40, -0.12], [0.07, -0.16], [-0.30, -0.11], [-0.39, 0.01], [-0.31, 0.08], [0.03, 0.14], [0.31, 0.18], [0.40, 0.12]];
@@ -158,7 +160,7 @@ function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, he
 
   // 後ろに丸くふくらんだ黒いヘッド。フェースは、こちらを向いている時だけ描く。
   function driverHead() {
-    const depth = DRIVER_DEPTH_CM * headScale / look.height;
+    const depth = DRIVER_DEPTH_CM * woodSize(p.wood.cc) * headScale / look.height;
     const face = DRIVER_FACE.map(([u, v]) => project(onHead(u, v)));
     const rear = [[.9, .35], [.65, .75], [.3, 1]].flatMap(([size, back]) => DRIVER_FACE.map(([u, v]) => project(onHead(u * size, v * size, back * depth))));
     const outline = hull([...face, ...rear]);
@@ -247,7 +249,7 @@ function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, he
   const gripEnd = p.grip.map((v, i) => v - p.clubDir[i] * GRIP_END_CM / look.height);
   limb(gripEnd, p.grip, .007, .006, '#2b2f33');
   // ウッドのシャフトは、ヘッドのヒール側の首（ホーゼル）につながる。
-  const width = DRIVER_WIDTH_CM * headScale / look.height;
+  const width = DRIVER_WIDTH_CM * woodSize(p.wood?.cc) * headScale / look.height;
   // フェースはボールの手前の面に接する（clubHead はアドレスでボールの中心）。
   const faceCenter = p.wood && add(p.clubHead, mul(p.wood.face, -.012));
   const onHead = (u, v, back = 0) => add(faceCenter, mul(p.wood.toe, u * width), mul(headUp, v * width), mul(p.wood.face, -back));
