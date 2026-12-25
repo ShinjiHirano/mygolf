@@ -79,7 +79,23 @@ function lieEffect(lie, club) {
 }
 // 今のライでの飛距離の割合。沈んでいる分も含める。
 const lieDistance = (club = ui.club.value) => lieEffect(lieAt(state.ball), club).distance * (state.buried ? BAD_LIE_DISTANCE : 1);
-const lieName = () => { const lie = lieAt(state.ball); return `${LIE_NAMES[lie] ?? lie}${state.buried ? '（沈んでいる）' : ''}`; };
+// つま先下がり・上がり。登録された傾斜データだけから、足元と球の先の高さの差を測る（データがなければ影響しない）。
+// 正は球が足元より高い（つま先上がり）、負は低い（つま先下がり）。右打ちで、足は狙いの線の左側にある。
+const TILT_SHOWN = .03, TILT_LIMIT = .15, TILT_CURVE = .8;
+function sideTilt() {
+  const lie = lieAt(state.ball);
+  if (lie === 'tee' || lie === 'green') return 0;
+  const r = rightOf(state.yaw + state.aim * Math.PI / 180);
+  const at = (d) => scene.slopeHeight(state.ball.x + r.x * d, state.ball.y + r.y * d);
+  return Math.max(-TILT_LIMIT, Math.min(TILT_LIMIT, (at(.5) - at(-1)) / 1.5));
+}
+// 曲がる量（キャリーに対する比、正は右）。つま先下がりは右（スライス）、上がりは左（フック）。
+const tiltCurve = () => -sideTilt() * TILT_CURVE;
+const lieName = () => {
+  const lie = lieAt(state.ball), tilt = sideTilt();
+  const notes = [state.buried && '沈んでいる', Math.abs(tilt) >= TILT_SHOWN && (tilt > 0 ? 'つま先上がり' : 'つま先下がり')].filter(Boolean);
+  return `${LIE_NAMES[lie] ?? lie}${notes.length ? `（${notes.join('・')}）` : ''}`;
+};
 
 /* ---- 風 ---- */
 // ホールごとに向きと強さ（1.2〜6.0 m/s）を決める。打ち直しても同じ風。x, y は風が吹いていく向き。
@@ -417,13 +433,14 @@ function drawAimLine(ctx) {
   if (putting()) return;
   // 風に流された後の着弾点の目安。
   const carry = reach / (1 + CLUBS[ui.club.value][3] * lieEffect(lieAt(state.ball), ui.club.value).roll), drift = windDrift(reach);
-  const moved = { x: state.ball.x + f.x * carry + drift.x, y: state.ball.y + f.y * carry + drift.y };
+  const r = rightOf(yaw), bend = carry * tiltCurve();
+  const moved = { x: state.ball.x + f.x * carry + r.x * bend + drift.x, y: state.ball.y + f.y * carry + r.y * bend + drift.y };
   const w = scene.project({ ...moved, z: ground(moved) + .2 });
   if (!w) return;
   ctx.strokeStyle = '#ff8a70'; ctx.lineWidth = Math.max(3, canvas.width / 400);
   ctx.beginPath(); ctx.arc(w.x, w.y, Math.max(6, canvas.width / 130), 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = '#ffd2c4'; ctx.strokeStyle = '#0a2c1f'; ctx.lineWidth = 4;
-  ctx.strokeText('着弾（風込み）', w.x, w.y + canvas.width / 55); ctx.fillText('着弾（風込み）', w.x, w.y + canvas.width / 55);
+  ctx.strokeText('着弾（風・傾斜込み）', w.x, w.y + canvas.width / 55); ctx.fillText('着弾（風・傾斜込み）', w.x, w.y + canvas.width / 55);
 }
 
 /* ---- 打球 ---- */
@@ -486,7 +503,7 @@ function launchBall(amount, result, isPutt) {
   } else {
     const total = carryMax * grip()[2] * amount * result.power * lieDistance();
     const run = roll * lieEffect(lieAt(state.ball), ui.club.value).roll;
-    const carry = total / (1 + run), curve = carry * result.curve;
+    const carry = total / (1 + run), curve = carry * (result.curve + tiltCurve());
     // 風の影響は飛行の後半ほど大きく出る（制御点には含めず、落下点だけをずらす）。
     const drift = windDrift(total);
     motion.phase = 'fly';
@@ -606,7 +623,7 @@ function finish() {
   if (dist(state.ball, cup()) < .35 && lieAt(state.ball) === 'green') { state.strokes += 1; return holeOut(); }
   const before = ui.message.textContent;
   address();
-  if (penalty && state.fromBuried !== state.buried) { state.buried = state.fromBuried; ui.club.value = suggestClub(); update(); }
+  if (penalty) { state.buried = state.fromBuried; ui.club.value = suggestClub(); update(); }
   if (!penalty) note = `停止：${lieName()}です。`;
   ui.message.textContent = `${before} 飛距離 ${ui.shot.textContent}。${note} ピンまで ${yards(dist(state.ball, cup()))} yd。`;
 }

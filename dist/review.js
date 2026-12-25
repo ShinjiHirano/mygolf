@@ -3,7 +3,7 @@ const context = canvas.getContext('2d');
 const ui = {
   title: document.querySelector('#reviewTitle'), holeMeta: document.querySelector('#holeMeta'), generationMeta: document.querySelector('#generationMeta'),
   hole: document.querySelector('#reviewHole'), points: document.querySelector('#pointList'), prompt: document.querySelector('#promptInput'), copyRequest: document.querySelector('#copyEditRequest'), status: document.querySelector('#rebuildStatus'),
-  free: document.querySelector('#freeMode'), walk: document.querySelector('#walkMode'), tee: document.querySelector('#goTee'), green: document.querySelector('#goGreen'), greenReader: document.querySelector('#greenReader'), overview: document.querySelector('#overview'), showPoints: document.querySelector('#showPoints'), showGreenGuide: document.querySelector('#showGreenGuide'), showGreenMesh: document.querySelector('#showGreenMesh'), rerollCup: document.querySelector('#rerollCup'), help: document.querySelector('#viewHelp'),
+  free: document.querySelector('#freeMode'), walk: document.querySelector('#walkMode'), tee: document.querySelector('#goTee'), green: document.querySelector('#goGreen'), greenReader: document.querySelector('#greenReader'), overview: document.querySelector('#overview'), showPoints: document.querySelector('#showPoints'), showGreenGuide: document.querySelector('#showGreenGuide'), showGreenMesh: document.querySelector('#showGreenMesh'), rerollCup: document.querySelector('#rerollCup'), slopeInput: document.querySelector('#slopeInput'), slopeRegister: document.querySelector('#slopeRegister'), slopeClear: document.querySelector('#slopeClear'), slopeList: document.querySelector('#slopeList'), slopeStatus: document.querySelector('#slopeStatus'), help: document.querySelector('#viewHelp'),
 };
 
 const reviewId = new URLSearchParams(location.search).get('review');
@@ -62,7 +62,8 @@ function restoreGenerationDirectives() {
   } catch { /* 初回または壊れた保存値は無視する。 */ }
   review.sourceBrief.holes.forEach(hole => {
     const initial = review.title === 'セブンミリオンCC（個人用・諸元テスト）' && hole.number === 1 ? HOLE_01_GENERATION_PROMPT : null;
-    const saved = hole.layout?.virtualSpaceGeneration ?? stored[hole.number];
+    const own = hole.layout?.virtualSpaceGeneration, kept = stored[hole.number];
+    const saved = kept && (!own || String(kept.updatedAt ?? '') > String(own.updatedAt ?? '')) ? kept : own;
     const directive = initial && (!saved || Number(saved.version ?? 0) < initial.version) ? initial : saved;
     if (!directive) return;
     hole.layout ??= { nodes: defaultNodes(hole) };
@@ -257,17 +258,38 @@ function greenTerrainDelta(x, y) {
   const edgeBlend = radial <= 1 ? 1 : Math.max(0, (1.32 - radial) / .32);
   return (slope + mound) * edgeBlend;
 }
+// 生成指示の slopes で作る左右の傾斜。
+// { area: 'rough', side: 'left' | 'right' | 'both', percent, fromYd, toYd }  percent が正なら外側へ上る土手
+// { area: 'fairway', side: 'left' | 'right', percent, fromYd, toYd }         side の側が高い
+// fromYd と toYd はティーからのルート上の距離。省くと全区間。
+function slopeDelta(nearest) {
+  const slopes = hole().layout?.virtualSpaceGeneration?.slopes;
+  if (!slopes?.length) return 0;
+  const along = nearest.progress * routeLength() / .9144, lateral = nearest.lateral, width = nearest.width;
+  const frame = greenFrame(), point = nearest.point;
+  // グリーンとその周りには傾斜を付けず、手前でなめらかに戻す。
+  const fromGreen = frame ? Math.hypot(point.x - frame.center.x, point.y - frame.center.y) - Math.max(frame.radiusX, frame.radiusY) * 1.32 : Infinity;
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  return slopes.reduce((sum, slope) => {
+    const fade = clamp((along - (slope.fromYd ?? -20)) / 10, 0, 1) * clamp(((slope.toYd ?? Infinity) - along) / 10, 0, 1) * clamp(fromGreen / 10, 0, 1);
+    const grade = clamp(Number(slope.percent) || 0, -20, 20) / 100;
+    if (slope.area === 'fairway') return sum + clamp(lateral, -width / 2, width / 2) * grade * (slope.side === 'left' ? -1 : 1) * fade;
+    if (slope.area !== 'rough' || (slope.side === 'left' && lateral > 0) || (slope.side === 'right' && lateral < 0)) return sum;
+    return sum + clamp(Math.abs(lateral) - width / 2, 0, width / 2) * grade * fade;
+  }, 0);
+}
 function terrainHeight(x, y) {
   const nearest = closestRoute({ x, y });
   // 断面図で指定されたポイント高を主地形として扱う。通常はルート上の
   // 補間高だけを返し、任意の波状ノイズで上り下りを勝手に反転させない。
-  if (!generationConfig.hills) return nearest.point.z + greenTerrainDelta(x, y);
+  const ground = nearest.point.z + slopeDelta(nearest) + greenTerrainDelta(x, y);
+  if (!generationConfig.hills) return ground;
   // 「丘」「起伏」が明示された場合も、ルート中心線（distance=0）は不変。
   // フェアウェイ外側へ向かうほどだけ追加起伏を強くする。
   const random = generationConfig.seed / 0xFFFFFFFF;
   const falloff = Math.min(1, nearest.distance / 28);
   const undulation = Math.sin(x * .034 + random * 18) * 4 + Math.cos(y * .027 - random * 11) * 2.6 + Math.sin((x + y) * .012) * 1.4;
-  return nearest.point.z + undulation * falloff + greenTerrainDelta(x, y);
+  return ground + undulation * falloff;
 }
 function greenFrame() {
   const route = nodes(), previous = route.at(-2), greenNode = route.at(-1), shape = hole().layout?.green ?? {};
@@ -1065,6 +1087,49 @@ function renderReviewInfo() {
   ui.hole.value = String(holeIndex); ui.holeMeta.textContent = `HOLE ${String(hole().number).padStart(2, '0')} ・ Par ${hole().par}`; ui.generationMeta.textContent = '編集レビュー';
   ui.points.replaceChildren(); nodes().forEach(node => { const token = document.createElement('code'); token.textContent = node.id; ui.points.append(token); });
 }
+/* ---- 傾斜データ ---- */
+// 傾斜は、生成指示への回答（このデータ）を登録して作る。形の意味は slopeDelta を参照。
+const SLOPE_REQUEST = [
+  '【傾斜の指定がある場合の回答形式】',
+  '対象ホールの傾斜すべてを、次の JSON で返してください（レビュー画面の「傾斜データの登録」に貼り付けます）。',
+  '{"slopes":[{"area":"rough","side":"both","percent":10},{"area":"fairway","side":"right","percent":6,"fromYd":200,"toYd":330}]}',
+  'area: rough / fairway。side: rough は坂を付ける側 left / right / both、fairway は高い側 left / right（ティーからグリーンを向いて）。',
+  'percent: 傾き（-20〜20、0 は不可）。rough は正なら外側へ上り、負なら下る。fairway は正の値。fromYd / toYd: ティーからの距離（省略で全区間）。',
+];
+function parseSlopes(text) {
+  let data;
+  try { data = JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, '')); } catch { throw new Error('JSON として読めません。'); }
+  const list = Array.isArray(data) ? data : data?.slopes;
+  if (!Array.isArray(list) || !list.length || list.length > 30) throw new Error('slopes に 1〜30 件の傾斜を指定してください。');
+  return list.map((item, index) => {
+    const fail = (reason) => { throw new Error(`${index + 1} 件目: ${reason}`); };
+    const { area, side, percent, fromYd, toYd } = item ?? {};
+    if (!['rough', 'fairway'].includes(area)) fail('area は rough か fairway です。');
+    if (!(area === 'rough' ? ['left', 'right', 'both'] : ['left', 'right']).includes(side)) fail('side を確認してください。');
+    if (!Number.isFinite(percent) || !percent || Math.abs(percent) > 20 || (area === 'fairway' && percent < 0)) fail('percent を確認してください。');
+    if ([fromYd, toYd].some((v) => v !== undefined && !Number.isFinite(v)) || (toYd ?? Infinity) <= (fromYd ?? 0)) fail('fromYd と toYd を確認してください。');
+    return { area, side, percent, ...(fromYd === undefined ? {} : { fromYd }), ...(toYd === undefined ? {} : { toYd }) };
+  });
+}
+function describeSlopes() {
+  const sides = { left: '左', right: '右', both: '左右' };
+  const lines = (hole().layout?.virtualSpaceGeneration?.slopes ?? []).map((s) => {
+    const range = s.fromYd === undefined && s.toYd === undefined ? '全区間' : `${s.fromYd ?? 0}〜${s.toYd ?? '終点'}yd`;
+    return s.area === 'rough' ? `${sides[s.side]}ラフ：外側へ${s.percent > 0 ? '上る' : '下る'} ${Math.abs(s.percent)}%（${range}）` : `フェアウェイ：${sides[s.side]}が高い ${s.percent}%（${range}）`;
+  });
+  ui.slopeList.textContent = lines.join('\n') || 'このホールに傾斜データはありません。';
+}
+function setSlopes(slopes) {
+  const target = hole();
+  target.layout ??= { nodes: defaultNodes(target) };
+  target.layout.virtualSpaceGeneration = { prompt: '', ...target.layout.virtualSpaceGeneration, slopes, updatedAt: new Date().toISOString() };
+  saveGenerationDirectives(); describeSlopes(); requestDraw();
+}
+function registerSlopes() {
+  try { setSlopes(parseSlopes(ui.slopeInput.value)); ui.slopeStatus.textContent = '登録しました。このホールの傾斜を置き換えています。'; }
+  catch (error) { ui.slopeStatus.textContent = error.message; }
+}
+
 async function copyEditRequest() {
   const request = ui.prompt.value.trim();
   if (!request) { ui.status.textContent = 'まず、修正したい内容を書いてください。'; return; }
@@ -1081,6 +1146,8 @@ async function copyEditRequest() {
     request,
     '',
     '※必要なら、この依頼と一緒に現在の画面のスクリーンショットを添付します。',
+    '',
+    ...SLOPE_REQUEST,
   ].join('\n');
   try {
     await navigator.clipboard.writeText(text);
@@ -1124,7 +1191,7 @@ function placeReaderBallAtScreen(clientX, clientY) {
 }
 if (play) {
   play.scene = {
-    review, camera, project, terrainHeight, surfaceAt, generatedTrees, cupPosition, nodes, hole, requestDraw, canvas,
+    review, camera, project, terrainHeight, surfaceAt, slopeHeight: (x, y) => slopeDelta(closestRoute({ x, y })), generatedTrees, cupPosition, nodes, hole, requestDraw, canvas,
     setHole(index) { holeIndex = index; rebuildConfig(); },
     greenCenter() { return greenFrame()?.center; },
     holeCount: review.sourceBrief.holes.length,
@@ -1152,8 +1219,10 @@ canvas.addEventListener('wheel', event => { event.preventDefault(); camera.fov =
 window.addEventListener('keydown', event => { if (event.target.matches('textarea, select')) return; keys.add(event.key.toLowerCase()); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) event.preventDefault(); });
 window.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
 ui.free.addEventListener('click', () => setMode('free')); ui.walk.addEventListener('click', () => setMode('walk')); ui.tee.addEventListener('click', moveToTee); ui.green.addEventListener('click', moveToGreen); ui.greenReader.addEventListener('click', moveToGreenReader); ui.overview.addEventListener('click', moveToOverview); ui.showPoints.addEventListener('change', requestDraw); ui.showGreenGuide.addEventListener('change', requestDraw); ui.showGreenMesh.addEventListener('change', requestDraw); ui.rerollCup.addEventListener('click', rerollCup); ui.copyRequest.addEventListener('click', copyEditRequest);
-ui.hole.addEventListener('change', () => { holeIndex = Number(ui.hole.value); rebuildConfig(); renderReviewInfo(); moveToOverview(); });
+ui.slopeRegister.addEventListener('click', registerSlopes);
+ui.slopeClear.addEventListener('click', () => { setSlopes([]); ui.slopeStatus.textContent = 'このホールの傾斜データを削除しました。'; });
+ui.hole.addEventListener('change', () => { holeIndex = Number(ui.hole.value); rebuildConfig(); renderReviewInfo(); describeSlopes(); ui.slopeStatus.textContent = ''; moveToOverview(); });
 window.addEventListener('resize', requestDraw);
 
-rebuildConfig(); renderReviewInfo(); moveToInitialReviewView(); requestAnimationFrame(updateMovement); requestDraw();
+rebuildConfig(); renderReviewInfo(); describeSlopes(); moveToInitialReviewView(); requestAnimationFrame(updateMovement); requestDraw();
 }
