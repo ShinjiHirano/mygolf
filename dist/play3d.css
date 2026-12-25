@@ -18,6 +18,7 @@ nav { display: flex; gap: .8rem; } nav a { color: #d8f7b0; }
 #scoutPlan { flex: 1 0 100%; font-size: .9rem; font-weight: 800; color: #ffe47b; }
 #scoutInfo { flex: 1 1 18rem; font-size: .85rem; }
 button:disabled { opacity: .5; cursor: default; }
+button[aria-pressed="true"] { background: #2f7d55; border-color: #e7ff9b; }
 .aim { display: inline-flex; align-items: center; gap: .35rem; } .aim output { min-width: 3.5rem; text-align: center; }
 .meter { position: relative; flex: 1 1 16rem; height: 1.1rem; border: 1px solid #7fb77b; border-radius: 999px; background: #0c312a; }
 .meter .zone { position: absolute; inset: .1rem 43% .1rem 43%; border: 1px solid #e7ff9b; border-radius: 999px; background: #c3f36f33; }

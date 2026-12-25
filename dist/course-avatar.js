@@ -16,16 +16,18 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
   const PUTT_ADDRESS = .2, PUTT_RANGE = .2;
   const DOWN_MS = 760, FOLLOW_MS = 800;
   const models = new Map();
+  let choke = 0; // 短く握る長さ（cm）。手からヘッドまでが短くなり、その分ボールに近く立つ。
 
   function modelFor(club) {
-    if (!models.has(club)) {
+    const short = club === 'putter' ? 0 : choke, key = `${club}:${short}`;
+    if (!models.has(key)) {
       const [length, ballX, bend, reach, loft] = SPECS[club] ?? SPECS.iron7;
-      const model = createSwingModel({ club: length, ballX, bend, reach, wood: loft === undefined, loft, putter: club === 'putter', cc: HEAD_CC[club] });
+      const model = createSwingModel({ club: length - short / look.height, ballX, bend, reach, wood: loft === undefined, loft, putter: club === 'putter', cc: HEAD_CC[club] });
       const { grip, club: shaft } = model.KEYS[0];
       model.puttKeys = [30, 0, -30].map((turn, i) => ({ t: i * PUTT_ADDRESS, name: 'パット', turn, grip, club: shaft }));
-      models.set(club, model);
+      models.set(key, model);
     }
-    return models.get(club);
+    return models.get(key);
   }
 
   const backswingT = (top) => {
@@ -80,7 +82,8 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
   // 毎フレーム呼ぶ。姿勢が変わった時に true を返す。
   function update(now, swing, club, busy) {
     const next = poseFor(now, swing, club, busy);
-    const changed = !shown || next.club !== shown.club || Math.abs(next.t - shown.t) > 1e-4;
+    next.choke = next.club === 'putter' ? 0 : choke;
+    const changed = !shown || next.choke !== shown.choke || next.club !== shown.club || Math.abs(next.t - shown.t) > 1e-4;
     shown = next;
     return changed;
   }
@@ -105,7 +108,7 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
     const sink = size * .022 * HEAD_SCALE; // ボールがヘッドに隠れないよう、少し手前に立つ
     const project = (q) => ({ x: foot.x + (q[2] - model.BALL[2]) * size, y: foot.y - (q[1] - model.BALL[1]) * size + sink, depth: -q[0] });
     ctx.save();
-    drawGolfer(ctx, p, project, { unitSize: size, look, headScale: HEAD_SCALE });
+    drawGolfer(ctx, p, project, { unitSize: size, look, headScale: HEAD_SCALE, choke: shown.choke });
     ctx.restore();
   }
 
@@ -116,9 +119,9 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
     const model = modelFor(shown.club), p = model.pose(shown.t, .3, shown.keys);
     const project = (q) => place([q[0] - model.BALL[0], q[1] - model.BALL[1], q[2] - model.BALL[2]]);
     ctx.save();
-    drawGolfer(ctx, p, project, { unitSize, look, headScale: HEAD_SCALE });
+    drawGolfer(ctx, p, project, { unitSize, look, headScale: HEAD_SCALE, choke: shown.choke });
     ctx.restore();
   }
 
-  return { update, hit, reset, draw, draw3d, height: look.height / 100, get anchor() { return anchor; } };
+  return { update, hit, reset, draw, draw3d, height: look.height / 100, set choke(cm) { choke = cm; }, get anchor() { return anchor; } };
 }

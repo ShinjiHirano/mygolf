@@ -945,6 +945,7 @@ function drawScene() {
   tiles.sort((a, b) => b.depth - a.depth).forEach(tile => { context.fillStyle = colorFor(tile.surface, tile.depth, tile.x, tile.y); context.beginPath(); tile.points.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill(); });
   if (!play) drawGreenReaderSurface();
   drawSmoothCourseSurfaces();
+  play?.ground?.(context); // 地面に重ねる情報。木や旗より先に描く。
   if (!play) { drawReaderContours(); drawGreenGuide(); }
   // 起伏読取では、簡易描画で奥の木がグリーン手前へ重なるのを避けるため景観を隠す。
   if (camera.mode !== 'green-read') {

@@ -29,26 +29,31 @@
       <div class="controls" id="scoutBar" hidden>
         <output id="scoutPlan"></output>
         <label>クラブ <select id="scoutClub"></select></label>
+        <label>握り <select id="scoutGrip"></select></label>
         <output id="scoutInfo"></output>
         <button id="scoutAim" type="button">ここを狙う</button>
         <button id="scoutHigh" type="button">上から見る</button>
+        <button id="scoutGreen" type="button" aria-pressed="true">グリーン情報</button>
         <button id="scoutBack" type="button">ボールへ戻る</button>
       </div>
       <div class="controls" id="shotControls">
         <label>クラブ <select id="club"></select></label>
+        <label>握り <select id="grip"></select></label>
         <span class="aim"><button id="aimLeft" type="button" aria-label="狙いを左へ">◀</button><output id="aimValue"></output><button id="aimRight" type="button" aria-label="狙いを右へ">▶</button><button id="aimPin" type="button">ピンへ向ける</button></span>
         <div class="meter" aria-hidden="true"><span class="zone"></span><span class="center"></span><span id="marker"></span></div>
         <button id="hit" type="button">スイング<small>Space</small></button>
         <button id="scout" type="button">下見</button>
+        <button id="greenInfo" type="button" aria-pressed="true">グリーン情報</button>
         <button id="next" type="button" hidden>次のホールへ</button>
         <button id="restart" type="button">このホールを打ち直す</button>
       </div>
-      <p class="help">Space を長押しで振り上げ、離して切り返し、マーカーが中央に来たらもう一度押します。画面の左右ドラッグで大まかに、← → で 0.5°ずつ（Shift で 5°）向きを調整します。↑ ↓ でクラブ、Esc で構え直し。「下見」では、ホールを高い所から見渡したり、クリックした場所へ移って見回したりできます。下見中の ← → は打つ方向の調整、↑ ↓ は視線の上下です。</p>
+      <p class="help">Space を長押しで振り上げ、離して切り返し、マーカーが中央に来たらもう一度押します。画面の左右ドラッグで大まかに、← → で 0.5°ずつ（Shift で 5°）向きを調整します。↑ ↓ でクラブ、C で握り（短く握るほど飛距離が落ち、風に流されにくく、芯に当てやすくなります）、Esc で構え直し。「下見」では、ホールを高い所から見渡したり、クリックした場所へ移って見回したりできます。下見中の ← → は打つ方向の調整、↑ ↓ は視線の上下です。「グリーン情報」（G）では、グリーンの高低と下りの向きを示し、グリーン上ではパットの上り下りと曲がりを表示します。</p>
     </main>
     <script src="./swing-model.js"></script>
     <script src="./avatar.js"></script>
     <script src="./course-avatar.js"></script>
     <script src="./play3d-setup.js"></script>
+    <script src="./play3d-green.js"></script>
     <script type="module" src="./review.js"></script>
     <script type="module" src="./play3d.js"></script>
   </body>

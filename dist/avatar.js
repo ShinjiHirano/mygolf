@@ -69,7 +69,8 @@ function hull(points) {
 // project は世界座標を { x, y, depth } に変える。depth は大きいほど視点に近い。
 // unitSize は身長 1 あたりの画面上の長さ。
 // headScale は、小さく描く画面でヘッドの形が分かるように拡大する倍率。
-function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, headScale = 1 }) {
+// choke はクラブを短く握る長さ（cm）。手より上に出るシャフトがその分長くなる。
+function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, headScale = 1, choke = 0 }) {
   const parts = [];
   const add = (...v) => v.reduce((a, b) => a.map((n, i) => n + b[i]));
   const mul = (a, s) => a.map((n) => n * s);
@@ -246,7 +247,7 @@ function drawGolfer(ctx, p, project, { unitSize, ball, look = DEFAULT_AVATAR, he
     limb(cuff, elbow, .027 * girth, .024 * girth, look.skin);
     limb(elbow, p.grip, .023 * girth, .015 * girth, look.skin);
   }
-  const gripEnd = p.grip.map((v, i) => v - p.clubDir[i] * GRIP_END_CM / look.height);
+  const gripEnd = p.grip.map((v, i) => v - p.clubDir[i] * (GRIP_END_CM + choke) / look.height);
   limb(gripEnd, p.grip, .007, .006, '#2b2f33');
   // ウッドのシャフトは、ヘッドのヒール側の首（ホーゼル）につながる。
   const width = DRIVER_WIDTH_CM * woodSize(p.wood?.cc) * headScale / look.height;
