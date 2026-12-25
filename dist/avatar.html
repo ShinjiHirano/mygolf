@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Fairway Atelier — アバター作成</title>
+    <title>Fairway Atelier — アバター選択</title>
     <style>
       body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #0b3a2e; color: #eef8e8; }
       main { max-width: 900px; margin: 0 auto; display: flex; flex-wrap: wrap; gap: 20px; }
@@ -12,39 +12,37 @@
       canvas { flex: 1 1 360px; max-width: 520px; width: 100%; height: auto; align-self: flex-start; border-radius: 10px; }
       form { flex: 1 1 260px; display: grid; gap: 10px; align-content: start; }
       label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-      select, input, button { font: inherit; }
-      select, input[type="range"] { width: 170px; }
-      button { padding: 8px; }
+      input, button, select { font: inherit; }
+      button { padding: 8px; cursor: pointer; }
+      nav { display: flex; gap: 1rem; }
+      #list { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+      #list label { justify-content: flex-start; border: 1px solid #83b87a66; border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+      #list label:has(:checked) { border-color: #c3f36f; background: #1d6547; }
+      #list small { display: block; color: #cde9c7; }
     </style>
   </head>
   <body>
     <main>
       <header>
-        <h1>アバター作成</h1>
-        <a href="./range.html">練習場へ</a>
+        <h1>アバター選択</h1>
+        <nav><a href="./play3d.html">仮想空間プレイへ</a><a href="./range.html">練習場へ</a><a href="./index.html">コース画面へ</a></nav>
       </header>
       <canvas id="preview" width="520" height="620" aria-label="アバターのプレビュー"></canvas>
       <form id="form">
-        <label>性別 <select name="gender"></select></label>
-        <label>体型 <select name="build"></select></label>
-        <label>年齢 <select name="age"></select></label>
-        <label><span>身長 <output id="heightValue"></output>cm</span> <input name="height" type="range" min="145" max="195" /></label>
-        <label>髪型 <select name="hair"></select></label>
-        <label>ボトムス <select name="bottom"></select></label>
-        <label>帽子 <select name="cap"></select></label>
+        <fieldset id="list" aria-label="アバター"></fieldset>
         <label>シャツの色 <input name="shirt" type="color" /></label>
         <label>ボトムスの色 <input name="pants" type="color" /></label>
         <label>帽子の色 <input name="capColor" type="color" /></label>
-        <label>肌の色 <input name="skin" type="color" /></label>
         <label>視点 <select id="camera"><option value="front">正面</option><option value="rear">後ろ</option></select></label>
         <label>スイングを動かす <input id="move" type="checkbox" checked /></label>
-        <button type="submit">このアバターを保存</button>
-        <button type="button" id="defaults">初期設定に戻す</button>
-        <p id="status" aria-live="polite">見た目を変えても、飛距離などの性能は変わりません。</p>
+        <button type="submit">このアバターでプレイする</button>
+        <button type="button" id="defaults">色を元に戻す</button>
+        <p id="status" aria-live="polite">ヘッドスピードと熟練度は仮想空間プレイに反映します。色は性能に影響しません。</p>
       </form>
     </main>
     <script src="./swing-model.js"></script>
     <script src="./avatar.js"></script>
+    <script src="./player-skill.js"></script>
     <script src="./avatar-editor.js"></script>
   </body>
 </html>

@@ -9,25 +9,42 @@ function build() {
   model = createSwingModel({ club: driverClub(look) });
   strike = model.timing(model.KEYS, 350, 700);
 }
+const settings = loadAvatarSettings();
 let look = loadAvatar();
 
-for (const [key, list] of Object.entries(AVATAR_CHOICES)) form.elements[key].append(...list.map(([value, label]) => new Option(label, value)));
+const AGES = { young: '若年', middle: '中年', senior: 'シニア' };
+for (const avatar of AVATARS) {
+  const level = loadSkillLevel(avatar.id);
+  const label = document.createElement('label'), radio = document.createElement('input'), text = document.createElement('span'), detail = document.createElement('small');
+  Object.assign(radio, { type: 'radio', name: 'id', value: avatar.id });
+  text.textContent = `${avatar.name}（${avatar.gender === 'female' ? '女性' : '男性'}・${AGES[avatar.age]}・${avatar.height}cm）`;
+  detail.textContent = `Lv.${level}（${skillName(level)}）・ヘッドスピード ${headSpeed(avatar.hs, level).toFixed(1)}m/s（Lv.1 ${avatar.hs[0]} → Lv.10 ${avatar.hs[1]}）`;
+  text.append(detail); label.append(radio, text); document.querySelector('#list').append(label);
+}
 function fill() {
-  for (const [key, value] of Object.entries(look)) form.elements[key].value = value;
-  document.querySelector('#heightValue').textContent = look.height;
+  form.elements.id.value = look.id;
+  for (const key of AVATAR_COLOR_KEYS) form.elements[key].value = look[key];
 }
 
-form.addEventListener('input', () => {
-  look = cleanAvatar(Object.fromEntries(new FormData(form)));
-  document.querySelector('#heightValue').textContent = look.height;
+// 色はアバターごとに覚える。「このアバターでプレイする」を押すまで保存しない。
+form.addEventListener('input', (event) => {
+  if (event.target.name === 'id') {
+    look = avatarLook(event.target.value, settings.colors[event.target.value]);
+    fill();
+  } else if (AVATAR_COLOR_KEYS.includes(event.target.name)) {
+    settings.colors[look.id] = Object.fromEntries(AVATAR_COLOR_KEYS.map((key) => [key, form.elements[key].value]));
+    look = avatarLook(look.id, settings.colors[look.id]);
+  } else return;
   status.textContent = '未保存の変更があります。';
 });
 form.addEventListener('submit', (event) => {
   event.preventDefault();
-  status.textContent = saveAvatar(look) ? '保存しました。練習場でこのアバターを使います。' : 'このブラウザーでは保存できませんでした。';
+  settings.id = look.id;
+  status.textContent = saveAvatarSettings(settings) ? `保存しました。${look.name}でプレイします。` : 'このブラウザーでは保存できませんでした。';
 });
 document.querySelector('#defaults').addEventListener('click', () => {
-  look = { ...DEFAULT_AVATAR }; fill(); status.textContent = '初期設定に戻しました。保存すると反映されます。';
+  delete settings.colors[look.id];
+  look = avatarLook(look.id); fill(); status.textContent = '色を元に戻しました。保存すると反映されます。';
 });
 
 // アドレスで静止 → テイクバック → ダウンスイング → フィニッシュで静止、を繰り返す。
@@ -49,9 +66,9 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
-// ?view=rear&gender=female&t=0 のように指定すると、その内容で静止表示する（保存はしない）。
+// ?view=rear&id=aoi&t=0 のように指定すると、その内容で静止表示する（保存はしない）。
 const query = Object.fromEntries(new URLSearchParams(location.search));
-if (Object.keys(query).length) look = cleanAvatar({ ...look, ...query });
+if (query.id) look = avatarLook(query.id, settings.colors[query.id]);
 if (query.view) camera.value = query.view;
 fill();
 if (query.t !== undefined) {

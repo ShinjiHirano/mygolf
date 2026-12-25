@@ -1,30 +1,41 @@
-// アバターの見た目。動き（swing-model.js）と性能には影響しない。
+// アバター。自由には作れず、用意した中から選ぶ。変えられるのはウェアと帽子の色だけ。
+// hs はヘッドスピード（m/s）[熟練度 Lv.1, Lv.10]。性別や年齢から計算せず、アバターごとに持つ。
+// 性能に使うのは hs だけで、身長などは見た目にだけ使う。swing-model.js の動きは共通。
 const AVATAR_KEY = 'fairway.avatar';
-const AVATAR_CHOICES = {
-  gender: [['male', '男性'], ['female', '女性']],
-  build: [['slim', '細め'], ['regular', '標準'], ['solid', 'がっしり']],
-  age: [['young', '若年'], ['middle', '中年'], ['senior', 'シニア']],
-  hair: [['short', 'ショート'], ['bob', 'ボブ'], ['ponytail', 'ポニーテール']],
-  bottom: [['pants', 'ロングパンツ'], ['shorts', 'ハーフパンツ'], ['skirt', 'スカート']],
-  cap: [['cap', 'キャップ'], ['none', 'なし']],
-};
-const AVATAR_COLORS = { shirt: '#f4f4f0', pants: '#2e3440', capColor: '#1f4e8c', skin: '#e8b48c' };
-const DEFAULT_AVATAR = { gender: 'male', build: 'regular', age: 'young', hair: 'short', bottom: 'pants', cap: 'cap', height: 170, ...AVATAR_COLORS };
+const preset = (id, name, gender, age, height, hs, style) => ({
+  id, name, gender, age, height, hs, build: 'regular', hair: 'short', bottom: 'pants', cap: 'cap', skin: '#e8b48c', ...style,
+});
+const AVATARS = [
+  preset('haruto', 'ハルト', 'male', 'young', 175, [40, 45], { shirt: '#f4f4f0', pants: '#2e3440', capColor: '#1f4e8c' }),
+  preset('gou', 'ゴウ', 'male', 'middle', 182, [42, 45], { build: 'solid', skin: '#c98e66', shirt: '#b8322a', pants: '#23262b', capColor: '#23262b' }),
+  preset('gen', 'ゲン', 'male', 'senior', 168, [35, 40], { build: 'slim', skin: '#d9a27c', shirt: '#4f7d4a', pants: '#8a7b5c', capColor: '#e8e2cf' }),
+  preset('aoi', 'アオイ', 'female', 'young', 163, [30, 40], { build: 'slim', hair: 'ponytail', bottom: 'skirt', shirt: '#6fc3df', pants: '#f4f4f0', capColor: '#f4f4f0' }),
+  preset('misaki', 'ミサキ', 'female', 'middle', 158, [30, 37], { hair: 'bob', bottom: 'shorts', shirt: '#f0a6b8', pants: '#2e3440', capColor: '#c94f6d' }),
+  preset('fumi', 'フミ', 'female', 'senior', 155, [27, 33], { hair: 'bob', shirt: '#b7a4d6', pants: '#4a4a55', capColor: '#6d5a99' }),
+];
+const AVATAR_COLOR_KEYS = ['shirt', 'pants', 'capColor'];
+const DEFAULT_AVATAR = AVATARS[0];
 
-// 保存内容が壊れていても、使える値だけを採用する。
-function cleanAvatar(data) {
-  const look = { ...DEFAULT_AVATAR };
-  for (const [key, list] of Object.entries(AVATAR_CHOICES)) if (list.some(([v]) => v === data?.[key])) look[key] = data[key];
-  for (const key of Object.keys(AVATAR_COLORS)) if (/^#[0-9a-f]{6}$/i.test(data?.[key])) look[key] = data[key];
-  const height = Number(data?.height);
-  if (height >= 145 && height <= 195) look.height = height;
+const findAvatar = (id) => AVATARS.find((avatar) => avatar.id === id) ?? DEFAULT_AVATAR;
+// 保存内容は { id: 選んだアバター, colors: { アバターの id: 色 } }。壊れていても、使える値だけを採用する。
+function loadAvatarSettings() {
+  try {
+    const data = JSON.parse(localStorage.getItem(AVATAR_KEY));
+    return { id: findAvatar(data?.id).id, colors: { ...data?.colors } };
+  } catch { return { id: DEFAULT_AVATAR.id, colors: {} }; }
+}
+// 指定のアバターに、選んだ色を重ねる。
+function avatarLook(id, colors) {
+  const look = { ...findAvatar(id) };
+  for (const key of AVATAR_COLOR_KEYS) if (/^#[0-9a-f]{6}$/i.test(colors?.[key])) look[key] = colors[key];
   return look;
 }
 function loadAvatar() {
-  try { return cleanAvatar(JSON.parse(localStorage.getItem(AVATAR_KEY))); } catch { return { ...DEFAULT_AVATAR }; }
+  const { id, colors } = loadAvatarSettings();
+  return avatarLook(id, colors[id]);
 }
-function saveAvatar(look) {
-  try { localStorage.setItem(AVATAR_KEY, JSON.stringify(cleanAvatar(look))); return true; } catch { return false; }
+function saveAvatarSettings(settings) {
+  try { localStorage.setItem(AVATAR_KEY, JSON.stringify(settings)); return true; } catch { return false; }
 }
 // 身長は全体の大きさで表す。170cm が基準。
 const avatarScale = (look) => look.height / 170;
