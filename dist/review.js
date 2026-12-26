@@ -1,6 +1,7 @@
 const canvas = document.querySelector('#virtualViewport');
 const context = canvas.getContext('2d');
 const ui = {
+  holePrompt: document.querySelector('#holePrompt'),
   title: document.querySelector('#reviewTitle'), holeMeta: document.querySelector('#holeMeta'), generationMeta: document.querySelector('#generationMeta'),
   hole: document.querySelector('#reviewHole'), points: document.querySelector('#pointList'), prompt: document.querySelector('#promptInput'), copyRequest: document.querySelector('#copyEditRequest'), status: document.querySelector('#rebuildStatus'),
   free: document.querySelector('#freeMode'), walk: document.querySelector('#walkMode'), tee: document.querySelector('#goTee'), green: document.querySelector('#goGreen'), greenReader: document.querySelector('#greenReader'), overview: document.querySelector('#overview'), showPoints: document.querySelector('#showPoints'), showGreenGuide: document.querySelector('#showGreenGuide'), showGreenMesh: document.querySelector('#showGreenMesh'), rerollCup: document.querySelector('#rerollCup'), slopeInput: document.querySelector('#slopeInput'), slopeRegister: document.querySelector('#slopeRegister'), slopeClear: document.querySelector('#slopeClear'), slopeList: document.querySelector('#slopeList'), slopeStatus: document.querySelector('#slopeStatus'), help: document.querySelector('#viewHelp'),
@@ -1096,6 +1097,7 @@ const DATA_REQUEST = [
   '【回答形式】',
   '対象ホールで変更する項目だけを、次の形の JSON で返してください（レビュー画面の「コースデータの登録」に貼り付けます）。',
   '書いた項目は丸ごと置き換わります（残すものも含めて書く）。書かない項目は変わりません。',
+  '"prompt" は必ず含めてください。このホールを最初から作り直せる統合版の文章で、「統合版プロンプト」に今回の修正を反映し、数値と基準ポイントも書きます。',
   '{"widths":{"ポイントID":25},"green":{"radiusYd":15},"features":{"rough":[{"side":"both","width":10}],"ob":[{"side":"both","distance":30}],"treeRows":[{"side":"both","distance":35,"spacing":11,"height":6,"radius":4}],"approach":{"length":18,"width":10}},"bunkers":[{"anchor":{"pointId":"M1","distance":0,"lateral":12},"rx":15,"ry":3.5,"angle":0}],"waters":[],"slopes":[{"area":"rough","side":"both","percent":10}]}',
   'widths: ポイントでのフェアウェイ幅（m、12〜80）。ポイント間はなめらかに変化する。目印ポイント（M…）には指定できない。',
   'features: side は left / right / both。区間を限る場合は fromYd / toYd、または from / to（{"pointId":"M1","distance":0}）。',
@@ -1135,6 +1137,7 @@ function describeSlopes() {
     return s.area === 'rough' ? `${sides[s.side]}ラフ：外側へ${s.percent > 0 ? '上る' : '下る'} ${Math.abs(s.percent)}%（${range}）・グリーン脇は${s.aroundGreen ? `縁の ${s.greenGap ?? 1}m 外から` : '平ら'}` : `フェアウェイ：${sides[s.side]}が高い ${s.percent}%（${range}）`;
   });
   ui.slopeList.textContent = lines.join('\n') || 'このホールに傾斜データはありません。';
+  ui.holePrompt.value = hole().layout?.virtualSpaceGeneration?.prompt ?? '';
 }
 function setSlopes(slopes) {
   const target = hole();
@@ -1147,12 +1150,13 @@ function parseCourseData(text) {
   let data;
   try { data = JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, '')); } catch { throw new Error('JSON として読めません。'); }
   if (Array.isArray(data)) data = { slopes: data };
-  const keys = ['widths', 'green', 'features', 'bunkers', 'waters', 'slopes'];
+  const keys = ['prompt', 'widths', 'green', 'features', 'bunkers', 'waters', 'slopes'];
   if (!data || typeof data !== 'object' || !Object.keys(data).length || Object.keys(data).some((key) => !keys.includes(key))) throw new Error(`指定できる項目は ${keys.join(', ')} です。`);
   const route = nodes(), ids = [...route, ...(route.markers ?? [])].map((point) => point.id);
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const within = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
   const end = (value) => value === undefined || (ids.includes(value?.pointId) && within(value.distance ?? 0, -800, 800));
+  if (data.prompt !== undefined) check(typeof data.prompt === 'string' && data.prompt.length <= 12000, 'prompt は 12000 文字までの文章です。');
   if (data.widths !== undefined) {
     for (const [id, width] of Object.entries(data.widths)) check(route.some((node) => node.id === id) && within(width, 12, 80), `widths の ${id} を確認してください（経路ポイントに 12〜80m）。`);
   }
@@ -1193,8 +1197,9 @@ function applyCourseData(data) {
     const radius = data.green.radiusYd * .9144;
     layout.green = { offsetX: 0, offsetY: 0, angle: 0, ...layout.green, radiusX: radius, radiusY: radius };
   }
-  if (data.green || data.slopes) {
+  if (data.green || data.slopes || data.prompt !== undefined) {
     const directive = { prompt: '', ...layout.virtualSpaceGeneration, updatedAt: new Date().toISOString() };
+    if (data.prompt !== undefined) directive.prompt = data.prompt;
     if (data.slopes) directive.slopes = data.slopes;
     if (data.green) directive.green = { ...directive.green, shape: { type: 'circle', radiusYd: data.green.radiusYd } };
     layout.virtualSpaceGeneration = directive;
@@ -1228,6 +1233,7 @@ async function copyEditRequest() {
     '※必要なら、この依頼と一緒に現在の画面のスクリーンショットを添付します。',
     '',
     `今のデータ: ${currentData()}`,
+    `統合版プロンプト:\n${hole().layout?.virtualSpaceGeneration?.prompt || '（まだありません）'}`,
     '',
     ...DATA_REQUEST,
   ].join('\n');
