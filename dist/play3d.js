@@ -515,7 +515,7 @@ function scatter(result, isPutt) {
 // 樹冠か幹に当たるか。
 const hitsTree = (p, z, trees) => trees.some((tree) => {
   const base = ground(tree), d = dist(p, tree);
-  return (d < .5 && z < base + tree.height * .5) || (d < tree.radius * .8 && z > base + tree.height * .45 && z < base + tree.height);
+  return (d < .5 && z < base + tree.height * .5) || (d < tree.radius * .8 && z > base + (tree.crownFrom ?? tree.height * .45) && z < base + tree.height);
 });
 
 // 打つ瞬間の条件から、飛び方と転がり方の元になる値を作る。実打と予測の両方で使う。

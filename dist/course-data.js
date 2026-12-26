@@ -6,7 +6,8 @@
     if (!Array.isArray(list) || list.length > 30) throw new Error('slopes は 30 件までの配列で指定してください。');
     return list.map((item, index) => {
       const fail = (reason) => { throw new Error(`${index + 1} 件目: ${reason}`); };
-      const { area, side, percent, fromYd, toYd, from, to, aroundGreen, greenGap } = item ?? {};
+      const { area, side, percent, fromYd, toYd, from, to, aroundGreen, greenGap, gap } = item ?? {};
+      if (gap !== undefined && !(area === 'rough' && Number.isFinite(gap) && gap >= 0 && gap <= 60)) fail('gap は rough で 0〜60 です。');
       if (!['rough', 'fairway'].includes(area)) fail('area は rough か fairway です。');
       if (!(area === 'rough' ? ['left', 'right', 'both'] : ['left', 'right']).includes(side)) fail('side を確認してください。');
       if (!Number.isFinite(percent) || !percent || Math.abs(percent) > SLOPE_LIMIT[area] || (area === 'fairway' && percent < 0)) fail('percent を確認してください。');
@@ -14,7 +15,7 @@
       for (const end of [from, to]) {
         if (end !== undefined && (!ids.includes(end?.pointId) || !Number.isFinite(end.distance ?? 0))) fail(`from / to の pointId は、このホールのポイント（${ids.join(', ')}）から指定してください。`);
       }
-      return { area, side, percent, ...(fromYd === undefined ? {} : { fromYd }), ...(toYd === undefined ? {} : { toYd }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(aroundGreen === true && area === 'rough' ? { aroundGreen, ...(Number.isFinite(greenGap) && greenGap >= 0 && greenGap <= 30 ? { greenGap } : {}) } : {}) };
+      return { area, side, percent, ...(gap === undefined ? {} : { gap }), ...(fromYd === undefined ? {} : { fromYd }), ...(toYd === undefined ? {} : { toYd }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(aroundGreen === true && area === 'rough' ? { aroundGreen, ...(Number.isFinite(greenGap) && greenGap >= 0 && greenGap <= 30 ? { greenGap } : {}) } : {}) };
     });
   }
   // 貼り付けた内容をすべて確かめてから、書かれた項目だけを置き換える。
@@ -22,7 +23,7 @@
     let data;
     try { data = JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, '')); } catch { throw new Error('JSON として読めません。'); }
     if (Array.isArray(data)) data = { slopes: data };
-    const keys = ['prompt', 'widths', 'green', 'features', 'bunkers', 'waters', 'slopes'];
+    const keys = ['prompt', 'widths', 'green', 'features', 'bunkers', 'waters', 'trees', 'slopes'];
     if (!data || typeof data !== 'object' || !Object.keys(data).length || Object.keys(data).some((key) => !keys.includes(key))) throw new Error(`指定できる項目は ${keys.join(', ')} です。`);
     const ids = [...route, ...markers].map((point) => point.id);
     const check = (ok, message) => { if (!ok) throw new Error(message); };
@@ -71,6 +72,13 @@
         const placed = anchor ? (anchor.pointId === undefined ? within(anchor.progress, 0, 1) : ids.includes(anchor.pointId) && within(anchor.distance ?? 0, -800, 800)) && within(anchor.lateral ?? 0, -150, 150)
           : within(item?.position?.x, -750, 750) && within(item.position.y, -750, 750);
         check(placed && [undefined, 'rect', 'ellipse'].includes(item.shape) && within(item.rx, .5, 100) && within(item.ry, .5, 100) && within(item.angle ?? 0, -360, 360), `${key} の ${index + 1} 件目を確認してください（pointId は ${ids.join(', ')}）。`);
+      });
+    }
+    if (data.trees !== undefined) {
+      check(Array.isArray(data.trees) && data.trees.length <= 200, 'trees は 200 本までの配列です。');
+      data.trees.forEach((item, index) => {
+        const anchor = item?.anchor;
+        check(anchor && ids.includes(anchor.pointId) && within(anchor.distance ?? 0, -800, 800) && within(anchor.lateral ?? 0, -150, 150) && within(item.height, 2, 40) && within(item.radius, .5, 15) && (item.crownFrom === undefined || within(item.crownFrom, 0, item.height - 1)), `trees の ${index + 1} 本目を確認してください（pointId は ${ids.join(', ')}）。`);
       });
     }
     if (data.slopes !== undefined) data.slopes = parseSlopes(data.slopes, ids);

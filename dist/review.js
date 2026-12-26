@@ -334,7 +334,7 @@ function slopeDelta(nearest) {
     // 始まりが縁より外なのでグリーンは平らなまま。手前 30m で、ふだんの位置からなめらかに寄せる。
     const around = frame && slope.aroundGreen && slope.area === 'rough';
     const nearGreen = around ? 1 : clamp(fromGreen / 10, 0, 1);
-    let start = width / 2;
+    let start = width / 2 + (slope.area === 'rough' ? slope.gap ?? 0 : 0);
     if (around) {
       const radius = Math.max(frame.radiusX, frame.radiusY), before = (1 - nearest.progress) * routeLength();
       start += (Math.min(start, radius + (slope.greenGap ?? 1)) - start) * clamp(1 - (before - radius) / 30, 0, 1);
@@ -535,7 +535,7 @@ function colorFor(surface, depth, x, y) {
 }
 function generatedTrees() {
   const objects = virtualObjects(), result = [];
-  objects.trees.forEach(tree => { const point = anchorPosition(tree.anchor); result.push({ ...point, height: tree.height ?? 14, radius: tree.canopyRadius ?? 5.5 }); });
+  objects.trees.forEach(tree => { const point = anchorPosition(tree.anchor); result.push({ ...point, height: tree.height ?? 14, radius: tree.canopyRadius ?? 5.5, crownFrom: tree.canopyBase }); });
   objects.groves.forEach(grove => { const center = anchorPosition(grove.anchor); for (let index = 0; index < 9; index += 1) { const angle = index * 2.4; result.push({ x: center.x + Math.cos(angle) * (4 + index % 3 * 4), y: center.y + Math.sin(angle) * (4 + index % 3 * 4), height: grove.height ?? 14, radius: 4.5 + index % 2 }); } });
   const total = routeLength();
   (courseFeatures().treeRows ?? []).forEach(row => {
@@ -579,8 +579,11 @@ function drawTree(tree) {
   context.save();
   if (cutAt) { context.beginPath(); context.rect(0, 0, canvas.width, cutAt.y); context.clip(); }
   context.strokeStyle = '#583d24'; context.lineWidth = Math.max(1, base.scale * .7); context.beginPath(); context.moveTo(base.x, base.y); context.lineTo(top.x, top.y); context.stroke();
-  const radius = Math.max(2, tree.radius * top.scale); const crown = context.createRadialGradient(top.x - radius * .25, top.y - radius * .3, 1, top.x, top.y, radius);
-  crown.addColorStop(0, '#77b65d'); crown.addColorStop(1, '#174a30'); context.fillStyle = crown; context.beginPath(); context.arc(top.x, top.y, radius, 0, Math.PI * 2); context.fill();
+  // 葉の始まる高さ（crownFrom）がある木は、そこから梢までを葉で描く。ない木は梢の丸だけ。
+  const low = tree.crownFrom === undefined ? null : project({ x: tree.x, y: tree.y, z: ground + tree.crownFrom });
+  const radius = Math.max(2, tree.radius * top.scale), middle = low ? (top.y + low.y) / 2 : top.y, half = low ? Math.max(2, (low.y - top.y) / 2) : radius;
+  const crown = context.createRadialGradient(top.x - radius * .25, middle - half * .3, 1, top.x, middle, Math.max(radius, half));
+  crown.addColorStop(0, '#77b65d'); crown.addColorStop(1, '#174a30'); context.fillStyle = crown; context.beginPath(); context.ellipse(top.x, middle, radius, half, 0, 0, Math.PI * 2); context.fill();
   context.restore();
 }
 function drawObStake(x, y) {
@@ -1436,6 +1439,8 @@ const DATA_REQUEST = [
   'features.ob の side "all" は、from〜to の区間がコース幅いっぱいの OB（崖。distance は不要）。"edge":{"pointId":"M1","distance":0} を加えると、その位置（台地の端）に崖の縁を描く。',
   'features: side は left / right / both。区間を限る場合は fromYd / toYd、または from / to（{"pointId":"M1","distance":0}）。',
   'bunkers / waters: 中心は anchor（distance は経路に沿って m、正はグリーン側。lateral は中心線から m、正は右）。rx は進行方向の半分の長さ、ry は半分の幅（m）。angle は度で、正は左回り。楕円ではなく四角にするには "shape":"rect" を加える。',
+  'trees: 1本ずつ置く木。[{"anchor":{"pointId":"M1","distance":0,"lateral":0},"height":20,"radius":5}]（anchor はバンカーと同じ。height は高さ、radius は枝の半径 m）。"crownFrom" は葉の始まる高さ m（省略時は梢だけが葉）。葉のある高さには球が当たる。',
+  'slopes の rough は "gap" で、フェアウェイの端から何 m 外で坂が始まるかを指定できる（0〜60、省略時 0）。',
   'slopes: area は rough / fairway。side は rough が坂を付ける側 left / right / both、fairway が高い側 left / right。percent は傾き（%。rough は -60〜60 で正は外側へ上る。fairway は 20 まで。30 度は約 58%）。区間は features と同じ指定。グリーン脇のラフにも坂を付ける場合は "aroundGreen": true（指定がなければグリーンの周りは平ら）。坂が始まるグリーンの縁からの距離は "greenGap"（m、0〜30、省略時 1）。',
 ];
 function currentData() {
@@ -1450,6 +1455,7 @@ function currentData() {
       ...(layout.virtualSpaceGeneration?.green?.baseSlope?.direction === 'receiver' ? { receiver: true } : {}),
     },
     features: layout.features ?? {}, bunkers: layout.objects?.bunkers ?? [], waters: layout.objects?.waters ?? [],
+    trees: (layout.objects?.trees ?? []).map(({ anchor, height, canopyRadius, canopyBase }) => ({ anchor, height, radius: canopyRadius, ...(canopyBase === undefined ? {} : { crownFrom: canopyBase }) })),
     slopes: layout.virtualSpaceGeneration?.slopes ?? [],
   });
 }
@@ -1479,6 +1485,8 @@ function applyCourseData(data) {
   layout.nodes.forEach((node) => { node.width = data.widths?.[node.id] ?? node.width; });
   if (data.features) layout.features = data.features;
   for (const key of ['bunkers', 'waters']) if (data[key]) layout.objects = { ...layout.objects, [key]: data[key] };
+  // 1本ずつ置く木。保存形式では樹冠の半径を canopyRadius と呼ぶ。
+  if (data.trees) layout.objects = { ...layout.objects, trees: data.trees.map(({ anchor, height, radius, crownFrom }) => ({ anchor, height, canopyRadius: radius, ...(crownFrom === undefined ? {} : { canopyBase: crownFrom }) })) };
   if (data.green) {
     const { twin, oval, tier } = data.green, radius = twin ? twin.radius : oval ? oval.width / 2 : data.green.radiusYd * .9144;
     const { twin: previousTwin, tier: previousTier, ...shape } = layout.green ?? {};

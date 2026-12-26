@@ -364,7 +364,7 @@ function buildHoleFromBrief(briefHole, random, style) {
   const bunkerObjects = objects?.bunkers ?? (objects?.bunker ? [objects.bunker] : []);
   const placedTrees = (objects?.trees ?? []).map(tree => {
     const point = routeAnchorFrame(routeNodes, tree.anchor);
-    return { x: point.x, y: point.y, trunkRadius: 1.1, trunkHeight: tree.height * .22, canopyRadius: tree.canopyRadius, canopyBase: tree.height * .28, canopyTop: tree.height };
+    return { x: point.x, y: point.y, trunkRadius: 1.1, trunkHeight: tree.height * .22, canopyRadius: tree.canopyRadius, canopyBase: tree.canopyBase ?? tree.height * .28, canopyTop: tree.height };
   });
   const groveTrees = (objects?.groves ?? []).flatMap(grove => Array.from({ length: 9 }, (_, index) => {
     const angle = index * 2.4, radius = 4 + (index % 3) * 4;
