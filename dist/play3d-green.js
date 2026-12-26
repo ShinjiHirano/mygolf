@@ -12,7 +12,9 @@ function createGreenInfo(scene) {
     const key = scene.hole().number;
     if (cache.has(key)) return cache.get(key);
     const center = scene.greenCenter(), shape = scene.hole().layout?.green ?? {};
-    const rx = shape.radiusX ?? 16, ry = shape.radiusY ?? 11;
+    // 2円グリーンは経路の向きによらず全体が入る正方形を調べる。
+    const reach = shape.twin ? Math.max(shape.radiusX, shape.radiusY) : null;
+    const rx = reach ?? shape.radiusX ?? 16, ry = reach ?? shape.radiusY ?? 11;
     const cells = [], arrows = [], contours = [];
     let min = Infinity, max = -Infinity;
     for (let x = center.x - rx; x < center.x + rx; x += CELL) for (let y = center.y - ry; y < center.y + ry; y += CELL) {

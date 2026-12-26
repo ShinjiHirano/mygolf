@@ -112,8 +112,9 @@ function validateFeatures(features, fail) {
     if (!FEATURE_TYPES[type]) fail(`features.${type}`);
     if (type !== 'approach' && (!Array.isArray(value) || value.length > 40)) fail(`features.${type}`);
     (type === 'approach' ? [value] : value).forEach(item => {
-      if (!item || FEATURE_TYPES[type].fields.some(([key, , min, max]) => !isNumberIn(item[key], min, max))) fail(`features.${type} の値`);
-      if (type !== 'approach' && !FEATURE_SIDES[item.side]) fail(`features.${type}.side`);
+      const cliff = type === 'ob' && item?.side === 'all';
+      if (!item || !cliff && FEATURE_TYPES[type].fields.some(([key, , min, max]) => !isNumberIn(item[key], min, max))) fail(`features.${type} の値`);
+      if (type !== 'approach' && !FEATURE_SIDES[item.side] && !(type === 'ob' && ['back', 'all'].includes(item.side))) fail(`features.${type}.side`);
       if (type === 'treeRows' && !isNumberIn(item.radius, .5, 15)) fail('features.treeRows.radius');
       if (['from', 'to'].some(key => item[key] !== undefined && (typeof item[key]?.pointId !== 'string' || !isNumberIn(item[key].distance ?? 0, -800, 800)))) fail(`features.${type} の基準ポイント`);
       if (['fromYd', 'toYd'].some(key => item[key] !== undefined && !isNumberIn(item[key], 0, 800))) fail(`features.${type} の区間`);
@@ -581,7 +582,7 @@ function drawFeatureBands(context, project, nodes, features) {
 }
 function drawFeatureLines(context, project, nodes, layout, green) {
   const features = resolveFeatures(nodes, layout.features);
-  (features.ob ?? []).forEach(item => featureSides(item).forEach(side => {
+  (features.ob ?? []).forEach(item => (['back', 'all'].includes(item.side) ? [] : featureSides(item)).forEach(side => {
     tracePath(context, featureLine(nodes, item, side, item.distance, project));
     context.strokeStyle = '#ff8a80'; context.lineWidth = 2; context.setLineDash([6, 4]); context.stroke(); context.setLineDash([]);
   }));

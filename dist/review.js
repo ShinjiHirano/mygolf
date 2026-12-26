@@ -183,6 +183,12 @@ function featuresAt(list, alongYd, side) {
 function roughWidthAt(alongYd, side) { return Math.max(0, ...featuresAt(courseFeatures().rough, alongYd, side).map(item => item.width)); }
 // OB境界のルート中心からの距離。指定がなければ Infinity。
 function obDistanceAt(alongYd, side) { return Math.min(Infinity, ...featuresAt(courseFeatures().ob, alongYd, side).map(item => item.distance)); }
+// グリーン奥のOB境界。グリーン中心から奥への距離（m）。指定がなければ Infinity。
+function obBehindGreen() { return Math.min(Infinity, ...(courseFeatures().ob ?? []).filter(item => item.side === 'back').map(item => item.distance)); }
+// side "all" の OB は、区間全体がコース幅いっぱいの崖（球は入った所で止まる）。
+function cliffs() { return (courseFeatures().ob ?? []).filter(item => item.side === 'all'); }
+function isCliffAt(alongYd) { return cliffs().some(item => alongYd >= (item.fromYd ?? Infinity) && alongYd <= (item.toYd ?? -Infinity)); }
+function isCliff(x, y) { return isCliffAt(closestRoute({ x, y }).progress * routeLength() / .9144); }
 function firstCutAt(start, end, ratio) { return (start.firstCut ?? 0) + ((end.firstCut ?? 0) - (start.firstCut ?? 0)) * ratio; }
 function greenApproachGeometry() {
   const spec = courseFeatures().approach;
@@ -223,6 +229,14 @@ function rebuildConfig() {
   // 文章の単語からコース要素は作らない。変わるのは空の見え方だけ。
   generationConfig = { seed, warm: /夕|夕焼け|暖|sunset|gold/.test(lower), mist: /霧|mist|fog/.test(lower) };
 }
+// layout.green.twin { radius, spread, rise } は、左右に並ぶ2つの円をつないだグリーン（m）。
+// spread は円の中心の間隔、rise は右の円が左の円より高い量。
+function greenLevel(frame, point) {
+  const dx = point.x - frame.center.x, dy = point.y - frame.center.y;
+  const along = dx * frame.direction.x + dy * frame.direction.y, lateral = dx * frame.right.x + dy * frame.right.y;
+  if (!frame.twin) return Math.hypot(along / frame.radiusX, lateral / frame.radiusY);
+  return Math.min(...[-.5, .5].map(side => Math.hypot(along, lateral - side * frame.twin.spread))) / frame.twin.radius;
+}
 function greenTerrainDelta(x, y) {
   const greenSpec = hole().layout?.virtualSpaceGeneration?.green;
   if (!greenSpec) return 0;
@@ -230,7 +244,8 @@ function greenTerrainDelta(x, y) {
   if (!previous || !greenNode || !shape) return 0;
   const center = { x: greenNode.x + (shape.offsetX ?? 0), y: greenNode.y + (shape.offsetY ?? 0) };
   const dx = x - center.x, dy = y - center.y, radiusX = shape.radiusX ?? 16, radiusY = shape.radiusY ?? 11;
-  const radial = Math.hypot(dx / radiusX, dy / radiusY);
+  const frame = greenFrame(), twin = frame.twin;
+  const radial = twin ? greenLevel(frame, { x, y }) : Math.hypot(dx / radiusX, dy / radiusY);
   if (radial > 1.32) return 0;
   const routeDx = center.x - previous.x, routeDy = center.y - previous.y, length = Math.hypot(routeDx, routeDy) || 1;
   const alongApproach = dx * routeDx / length + dy * routeDy / length;
@@ -244,7 +259,10 @@ function greenTerrainDelta(x, y) {
     ? moundHeight * (1 + Math.cos(Math.PI * moundDistance / moundRadius)) / 2
     : 0;
   const edgeBlend = radial <= 1 ? 1 : Math.max(0, (1.32 - radial) / .32);
-  return (slope + mound) * edgeBlend;
+  // 右の円への段差は、2つの円の中心の間でなめらかに上る。
+  const across = twin ? Math.max(0, Math.min(1, (dx * frame.right.x + dy * frame.right.y) / twin.spread + .5)) : 0;
+  const rise = twin ? twin.rise * (1 - Math.cos(Math.PI * across)) / 2 : 0;
+  return (slope + mound + rise) * edgeBlend;
 }
 // 生成指示の slopes で作る左右の傾斜。
 // { area: 'rough', side: 'left' | 'right' | 'both', percent, fromYd, toYd }  percent が正なら外側へ上る土手
@@ -295,7 +313,9 @@ function greenFrame() {
   if (!previous || !greenNode) return null;
   const center = { x: greenNode.x + (shape.offsetX ?? 0), y: greenNode.y + (shape.offsetY ?? 0) };
   const dx = center.x - previous.x, dy = center.y - previous.y, length = Math.hypot(dx, dy) || 1;
-  return { center, direction: { x: dx / length, y: dy / length }, right: { x: dy / length, y: -dx / length }, radiusX: shape.radiusX ?? 16, radiusY: shape.radiusY ?? 11 };
+  return { center, direction: { x: dx / length, y: dy / length }, right: { x: dy / length, y: -dx / length },
+    // radiusX は進行方向、radiusY は左右の半分の長さ。
+    twin: shape.twin, radiusX: shape.twin?.radius ?? shape.radiusX ?? 16, radiusY: shape.twin ? shape.twin.spread / 2 + shape.twin.radius : shape.radiusY ?? 11 };
 }
 function cupCandidates() {
   const frame = greenFrame(); if (!frame) return [];
@@ -304,6 +324,8 @@ function cupCandidates() {
   positions.forEach((alongFactor, row) => positions.forEach((lateralFactor, column) => {
     // 中央の盛り上がり頂点は、カップ候補から外す。
     if (mound && alongFactor === 0 && lateralFactor === 0) return;
+    // 2円グリーンは、中央の段差の斜面にはカップを切らない。
+    if (frame.twin && lateralFactor === 0) return;
     const x = frame.center.x + frame.direction.x * frame.radiusX * alongFactor + frame.right.x * frame.radiusY * lateralFactor;
     const y = frame.center.y + frame.direction.y * frame.radiusX * alongFactor + frame.right.y * frame.radiusY * lateralFactor;
     candidates.push({ id: `${row}-${column}`, x, y, alongFactor, lateralFactor });
@@ -331,11 +353,7 @@ function greenGridPositionName(frame, point) {
 function greenWorldPoint(frame, along, lateral) {
   return { x: frame.center.x + frame.direction.x * along + frame.right.x * lateral, y: frame.center.y + frame.direction.y * along + frame.right.y * lateral };
 }
-function isInsideGreen(frame, point) {
-  const along = (point.x - frame.center.x) * frame.direction.x + (point.y - frame.center.y) * frame.direction.y;
-  const lateral = (point.x - frame.center.x) * frame.right.x + (point.y - frame.center.y) * frame.right.y;
-  return (along / frame.radiusX) ** 2 + (lateral / frame.radiusY) ** 2 <= 1;
-}
+function isInsideGreen(frame, point) { return greenLevel(frame, point) <= 1; }
 function readerBallPosition(frame = greenFrame()) {
   if (!frame) return null;
   if (!greenReaderBall || !isInsideGreen(frame, greenReaderBall)) greenReaderBall = greenWorldPoint(frame, -frame.radiusX * .68, 0);
@@ -368,8 +386,9 @@ function rerollCup() {
 function surfaceAt(x, y) {
   const currentObjects = virtualObjects();
   for (const water of currentObjects.waters) {
-    const center = objectPosition(water); const dx = x - center.x, dy = y - center.y;
-    if ((dx * dx) / ((water.rx ?? 15) ** 2) + (dy * dy) / ((water.ry ?? 15) ** 2) <= 1) return 'water';
+    const center = objectPosition(water), dx = x - center.x, dy = y - center.y, rotation = water.rotation ?? 0;
+    const along = dx * Math.cos(rotation) + dy * Math.sin(rotation), across = -dx * Math.sin(rotation) + dy * Math.cos(rotation);
+    if ((along * along) / ((water.rx ?? 15) ** 2) + (across * across) / ((water.ry ?? 15) ** 2) <= 1) return 'water';
   }
   for (const bunker of currentObjects.bunkers) {
     const center = objectPosition(bunker), dx = x - center.x, dy = y - center.y, rotation = bunker.rotation ?? 0;
@@ -378,9 +397,17 @@ function surfaceAt(x, y) {
   }
   const route = nodes(), greenNode = route.at(-1), greenShape = hole().layout?.green ?? {};
   const greenX = greenNode.x + (greenShape.offsetX ?? 0), greenY = greenNode.y + (greenShape.offsetY ?? 0);
-  const greenDistance = Math.hypot((x - greenX) / (greenShape.radiusX ?? 16), (y - greenY) / (greenShape.radiusY ?? 11));
+  const greenDistance = greenShape.twin ? greenLevel(greenFrame(), { x, y })
+    : Math.hypot((x - greenX) / (greenShape.radiusX ?? 16), (y - greenY) / (greenShape.radiusY ?? 11));
   if (greenDistance <= 1) return 'green';
   if (greenDistance <= 1.32) return 'fringe';
+  const back = obBehindGreen();
+  if (back < Infinity && closestRoute({ x, y }).progress >= 1 - 1e-6) {
+    const frame = greenFrame();
+    const beyond = (x - frame.center.x) * frame.direction.x + (y - frame.center.y) * frame.direction.y;
+    // 奥のOBまでの間は、フェアウェイではなくラフにする。
+    if (beyond > 0) return beyond > back ? 'ob' : 'rough';
+  }
   const approach = greenApproachGeometry();
   if (approach) {
     const dx = x - approach.center.x, dy = y - approach.center.y;
@@ -397,9 +424,10 @@ function surfaceAt(x, y) {
   const alongYd = nearest.progress * routeLength() / .9144, side = lateral < 0 ? 'left' : 'right';
   const fairwayHalf = (routeLeg ?? nearest).width / 2;
   const firstCut = routeLeg ? firstCutAt(routeLeg.start, routeLeg.end, routeLeg.ratio) : 0;
+  if (isCliffAt(alongYd)) return 'ob';
   if (Math.abs(lateral) <= fairwayHalf) return 'fairway';
   if (Math.abs(lateral) <= fairwayHalf + firstCut) return 'firstcut';
-  // ティーより手前とグリーンより奥にはOBを作らない。
+  // 左右のOBは、ティーより手前とグリーンより奥には作らない。
   if ((routeLeg || (nearest.progress > 0 && nearest.progress < 1)) && Math.abs(lateral) > obDistanceAt(alongYd, side)) return 'ob';
   // 指定のない地面は、指定されたラフと同じ扱いにする。
   return 'rough';
@@ -465,39 +493,61 @@ function drawTree(tree) {
   const base = project({ x: tree.x, y: tree.y, z: terrainHeight(tree.x, tree.y) });
   const top = project({ x: tree.x, y: tree.y, z: terrainHeight(tree.x, tree.y) + tree.height });
   if (!base || !top || base.depth > 650) return;
+  // 手前の地面より上に出ている部分だけを描く。台地から谷の木を見ると、梢だけが見える。
+  const ground = terrainHeight(tree.x, tree.y), visible = lowestVisible(tree);
+  if (visible >= ground + tree.height) return;
+  const cutAt = visible > ground ? project({ x: tree.x, y: tree.y, z: visible }) : null;
+  context.save();
+  if (cutAt) { context.beginPath(); context.rect(0, 0, canvas.width, cutAt.y); context.clip(); }
   context.strokeStyle = '#583d24'; context.lineWidth = Math.max(1, base.scale * .7); context.beginPath(); context.moveTo(base.x, base.y); context.lineTo(top.x, top.y); context.stroke();
   const radius = Math.max(2, tree.radius * top.scale); const crown = context.createRadialGradient(top.x - radius * .25, top.y - radius * .3, 1, top.x, top.y, radius);
   crown.addColorStop(0, '#77b65d'); crown.addColorStop(1, '#174a30'); context.fillStyle = crown; context.beginPath(); context.arc(top.x, top.y, radius, 0, Math.PI * 2); context.fill();
+  context.restore();
+}
+function drawObStake(x, y) {
+  const base = project({ x, y, z: terrainHeight(x, y) + .05 }), top = project({ x, y, z: terrainHeight(x, y) + 1.35 });
+  if (!base || !top || isTerrainOccluded({ x, y }, terrainHeight(x, y) + 1.35)) return;
+  context.strokeStyle = '#f4f1d8'; context.lineWidth = Math.max(1, top.scale * .25); context.beginPath(); context.moveTo(base.x, base.y); context.lineTo(top.x, top.y); context.stroke();
+  context.strokeStyle = '#ce4d46'; context.lineWidth = Math.max(1, top.scale * .3); context.beginPath(); context.moveTo(top.x, top.y); context.lineTo((top.x + base.x) / 2, (top.y + base.y) / 2); context.stroke();
 }
 function drawObStakes() {
   const total = routeLength();
   (courseFeatures().ob ?? []).forEach(line => {
+    if (line.side === 'all') {
+      for (const yd of [line.fromYd, line.toYd]) {
+        const point = routeAtDistance(yd * .9144), right = { x: point.direction.y, y: -point.direction.x };
+        for (let lateral = -40; lateral <= 40; lateral += 5) drawObStake(point.x + right.x * lateral, point.y + right.y * lateral);
+      }
+      return;
+    }
+    if (line.side === 'back') {
+      const frame = greenFrame();
+      for (let lateral = -40; lateral <= 40; lateral += 5) { const p = greenWorldPoint(frame, line.distance, lateral); drawObStake(p.x, p.y); }
+      return;
+    }
     const from = Math.max(0, (line.fromYd ?? 0) * .9144), to = Math.min(total, (line.toYd ?? Infinity) * .9144);
     for (let along = from + 10; along < to; along += 20) {
       const point = routeAtDistance(along), right = { x: point.direction.y, y: -point.direction.x };
       for (const side of line.side === 'both' ? [-1, 1] : [line.side === 'left' ? -1 : 1]) {
-        const x = point.x + right.x * line.distance * side, y = point.y + right.y * line.distance * side;
-        const base = project({ x, y, z: terrainHeight(x, y) + .05 }), top = project({ x, y, z: terrainHeight(x, y) + 1.35 });
-        if (!base || !top) continue;
-        context.strokeStyle = '#f4f1d8'; context.lineWidth = Math.max(1, top.scale * .25); context.beginPath(); context.moveTo(base.x, base.y); context.lineTo(top.x, top.y); context.stroke();
-        context.strokeStyle = '#ce4d46'; context.lineWidth = Math.max(1, top.scale * .3); context.beginPath(); context.moveTo(top.x, top.y); context.lineTo((top.x + base.x) / 2, (top.y + base.y) / 2); context.stroke();
+        drawObStake(point.x + right.x * line.distance * side, point.y + right.y * line.distance * side);
       }
     }
   });
 }
-function isTerrainOccluded(point, targetHeight) {
-  if (!['walk', 'green-read'].includes(camera.mode)) return false;
+// その地点で、手前の地面に隠れずに見える最も低い高さ。
+function lowestVisible(point) {
   const dx = point.x - camera.x, dy = point.y - camera.y, distance = Math.hypot(dx, dy);
-  if (distance < 8) return false;
-  // 目線からタグまでの直線上で、途中の地表が視線より高ければ遮蔽する。
+  if (distance < 8) return -Infinity;
   const samples = Math.min(90, Math.max(3, Math.ceil(distance / 3)));
+  let lowest = -Infinity;
   for (let index = 1; index < samples; index += 1) {
-    const progress = index / samples, x = camera.x + dx * progress, y = camera.y + dy * progress;
-    const sightHeight = camera.z + (targetHeight - camera.z) * progress;
-    if (terrainHeight(x, y) + .25 > sightHeight) return true;
+    const progress = index / samples, ground = terrainHeight(camera.x + dx * progress, camera.y + dy * progress) + .25;
+    lowest = Math.max(lowest, camera.z + (ground - camera.z) / progress);
   }
-  return false;
+  return lowest;
 }
+// 目線からその高さまでの直線上で、途中の地表が視線より高ければ遮蔽する。
+function isTerrainOccluded(point, targetHeight) { return lowestVisible(point) > targetHeight; }
 function pointPlateTexture(id) {
   if (plateTextureCache.has(id)) return plateTextureCache.get(id);
   const texture = document.createElement('canvas'); texture.width = 480; texture.height = 120;
@@ -568,13 +618,15 @@ function drawRoute() {
     // 番号3桁だけを示す、芝上の控えめなタグプレート。
     const center = { x: node.x, y: node.y }, corners = [[-.7, -.18], [.7, -.18], [.7, .18], [-.7, .18]].map(([side, along]) => {
       const x = center.x + lateral.x * side + forward.x * along, y = center.y + lateral.y * side + forward.y * along;
-      return project({ x, y, z: terrainHeight(x, y) + .12 });
+      // 板は水平に置く。崖の縁で奥の辺が下がると、文字が上下逆になる。
+      return project({ x, y, z: terrainHeight(center.x, center.y) + .12 });
     });
     if (corners.some(point => !point)) return;
     const plateColor = node.kind === 'tee' ? '#eadb83' : node.kind === 'marker' ? '#ffb35c' : '#bcdd69';
     context.fillStyle = plateColor; context.strokeStyle = '#244a30'; context.lineWidth = 1.2; context.beginPath(); corners.forEach((point, pointIndex) => pointIndex ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill(); context.stroke();
     // ID は空中へ浮かせず、画像テクスチャとしてプレートへ直接貼り付ける。
-    const plateLabel = node.kind === 'marker' ? node.id : node.id.match(/\d+$/)?.[0] ?? node.id;
+    // 表示はレイアウト編集画面の呼び名（TEE・P1…、目印は M1…）にそろえる。
+    const plateLabel = node.kind === 'marker' ? node.id : node.kind === 'tee' ? 'TEE' : `P${source.findIndex(item => item.id === node.id)}`;
     drawTextureOnPlate(pointPlateTexture(plateLabel), corners);
   });
 }
@@ -636,8 +688,7 @@ function drawNearGround() {
       if (screen.some(point => !point)) continue;
       const center = corners.reduce((total, point) => ({ x: total.x + point.x / 4, y: total.y + point.y / 4 }), { x: 0, y: 0 });
       const depth = screen.reduce((total, point) => total + point.depth / 4, 0);
-      context.fillStyle = colorFor(surfaceAt(center.x, center.y), depth, center.x, center.y);
-      context.beginPath(); screen.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill();
+      queueGround(corners, colorFor(surfaceAt(center.x, center.y), depth, center.x, center.y));
     }
   }
 }
@@ -652,11 +703,37 @@ function clipNear(points) {
   });
   return out;
 }
-function drawGroundPolygon(points, fillStyle) {
-  const world = points.map(point => ({ x: point.x, y: point.y, z: terrainHeight(point.x, point.y) + .16 }));
-  const screen = (play ? clipNear(world) : world).map(project);
-  if (screen.some(point => !point) || screen.length < 3) return;
-  context.fillStyle = fillStyle; context.beginPath(); screen.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill();
+// 地面の面は一度集めてから、遠い距離帯から順に塗る。手前の地面が奥を隠すので、打ち下ろしや崖がそのとおりに見える。
+let groundQueue = [];
+function queueGround(world, fillStyle) { groundQueue.push({ world, fillStyle }); }
+function drawGroundPolygon(points, fillStyle) { queueGround(points.map(point => ({ x: point.x, y: point.y, z: terrainHeight(point.x, point.y) + .16 })), fillStyle); }
+function paintGround() {
+  const ahead = point => (point.x - camera.x) * Math.sin(camera.yaw) + (point.y - camera.y) * Math.cos(camera.yaw);
+  const items = groundQueue.map(item => { const distances = item.world.map(ahead); return { ...item, distances, min: Math.min(...distances), max: Math.max(...distances) }; });
+  groundQueue = [];
+  // 距離帯は、近いほど細かくする。
+  const edges = [-Infinity, 4];
+  while (edges.at(-1) < 900) edges.push(edges.at(-1) * 1.25 + 1);
+  edges.push(Infinity);
+  // 面のうち、視線方向の距離が limit の手前側（sign=1）か奥側（sign=-1）の部分を残す。
+  const cut = (points, limit, sign) => points.flatMap((a, index) => {
+    const b = points[(index + 1) % points.length], da = (limit - ahead(a)) * sign, db = (limit - ahead(b)) * sign, kept = da >= 0 ? [a] : [];
+    if ((da >= 0) !== (db >= 0)) { const m = da / (da - db); kept.push({ x: a.x + (b.x - a.x) * m, y: a.y + (b.y - a.y) * m, z: a.z + (b.z - a.z) * m }); }
+    return kept;
+  });
+  for (let band = edges.length - 2; band >= 0; band -= 1) {
+    // 帯の境目にすき間が出ないよう、奥へ少し重ねる。
+    const near = edges[band], far = edges[band + 1] * 1.01;
+    for (const item of items) {
+      if (item.max < near || item.min > far) continue;
+      let points = item.world;
+      if (item.min < near) points = cut(points, near, -1);
+      if (item.max > far) points = cut(points, far, 1);
+      const screen = clipNear(points).map(project);
+      if (screen.length < 3 || screen.some(point => !point)) continue;
+      context.fillStyle = item.fillStyle; context.beginPath(); screen.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill();
+    }
+  }
 }
 function drawProjectedGroundLine(points, color, width = 1, dash = [], heightAt = point => terrainHeight(point.x, point.y) + .24) {
   context.save(); context.strokeStyle = color; context.lineWidth = width; context.setLineDash(dash); context.beginPath();
@@ -685,20 +762,27 @@ function drawGreenPlanInset(frame, cup) {
   const centerX = x + panelWidth / 2, centerY = y + 100, radius = 53;
   context.save(); context.fillStyle = '#062b20e8'; context.fillRect(x, y, panelWidth, panelHeight);
   context.fillStyle = '#eaffd6'; context.font = `${Math.max(11, canvas.width / 112)}px system-ui`; context.textAlign = 'center'; context.fillText('グリーン平面図（奥→入口）', centerX, y + 17);
-  context.fillStyle = '#76b85b'; context.beginPath(); context.arc(centerX, centerY, radius, 0, Math.PI * 2); context.fill(); context.strokeStyle = '#dfffc4'; context.lineWidth = 1.2; context.stroke();
-  context.strokeStyle = '#f5a65b'; [14, 29, 43].forEach(value => { context.beginPath(); context.arc(centerX, centerY, value, 0, Math.PI * 2); context.stroke(); });
+  context.fillStyle = '#76b85b'; context.strokeStyle = '#dfffc4'; context.lineWidth = 1.2;
+  if (frame.twin) {
+    const scale = radius / frame.radiusY;
+    [-.5, .5].forEach(side => { context.beginPath(); context.arc(centerX + side * frame.twin.spread * scale, centerY, frame.twin.radius * scale, 0, Math.PI * 2); context.fill(); context.stroke(); });
+  } else {
+    context.beginPath(); context.arc(centerX, centerY, radius, 0, Math.PI * 2); context.fill(); context.stroke();
+    context.strokeStyle = '#f5a65b'; [14, 29, 43].forEach(value => { context.beginPath(); context.arc(centerX, centerY, value, 0, Math.PI * 2); context.stroke(); });
+  }
   drawScreenArrow({ x: centerX, y: centerY - 36 }, { x: centerX, y: centerY + 36 }, '#83d9ff', 2.6);
   drawScreenArrow({ x: centerX + 20, y: centerY - 28 }, { x: centerX + 20, y: centerY + 28 }, '#f4d46d', 1.8);
   context.fillStyle = '#83d9ff'; context.fillText('奥・高', centerX, centerY - radius - 7); context.fillText('入口・低', centerX, centerY + radius + 15);
   const cupAlong = (cup.x - frame.center.x) * frame.direction.x + (cup.y - frame.center.y) * frame.direction.y;
   const cupLateral = (cup.x - frame.center.x) * frame.right.x + (cup.y - frame.center.y) * frame.right.y;
-  const cupX = centerX + cupLateral / frame.radiusY * radius, cupY = centerY - cupAlong / frame.radiusX * radius;
+  const alongSpan = frame.twin ? frame.radiusY : frame.radiusX;
+  const cupX = centerX + cupLateral / frame.radiusY * radius, cupY = centerY - cupAlong / alongSpan * radius;
   context.fillStyle = '#ff7fcb'; context.beginPath(); context.arc(cupX, cupY, 5, 0, Math.PI * 2); context.fill(); context.fillStyle = '#ffffff'; context.fillText('CUP', cupX, cupY + 4);
   if (camera.mode === 'green-read') {
     const ball = readerBallPosition(frame);
     const ballAlong = (ball.x - frame.center.x) * frame.direction.x + (ball.y - frame.center.y) * frame.direction.y;
     const ballLateral = (ball.x - frame.center.x) * frame.right.x + (ball.y - frame.center.y) * frame.right.y;
-    const ballX = centerX + ballLateral / frame.radiusY * radius, ballY = centerY - ballAlong / frame.radiusX * radius;
+    const ballX = centerX + ballLateral / frame.radiusY * radius, ballY = centerY - ballAlong / alongSpan * radius;
     context.fillStyle = '#ffffff'; context.strokeStyle = '#153729'; context.lineWidth = 1.5; context.beginPath(); context.arc(ballX, ballY, 5, 0, Math.PI * 2); context.fill(); context.stroke();
     context.fillStyle = '#ffffff'; context.fillText('BALL', ballX, ballY + 15);
   }
@@ -782,21 +866,21 @@ function drawGreenReaderSurface() {
   const spacing = .7, tiles = [];
   for (let along = -frame.radiusX; along < frame.radiusX; along += spacing) for (let lateral = -frame.radiusY; lateral < frame.radiusY; lateral += spacing) {
     const localCorners = [[along, lateral], [along + spacing, lateral], [along + spacing, lateral + spacing], [along, lateral + spacing]];
-    if (!localCorners.every(([a, l]) => (a / frame.radiusX) ** 2 + (l / frame.radiusY) ** 2 <= 1.01)) continue;
+    if (!localCorners.every(([a, l]) => greenLevel(frame, greenWorldPoint(frame, a, l)) <= 1.005)) continue;
     const points = localCorners.map(([a, l]) => {
       const x = frame.center.x + frame.direction.x * a + frame.right.x * l;
       const y = frame.center.y + frame.direction.y * a + frame.right.y * l;
-      return project({ x, y, z: terrainHeight(x, y) + .18 });
+      return { x, y, z: terrainHeight(x, y) + .18 };
     });
-    if (points.some(point => !point)) continue;
-    const depth = points.reduce((sum, point) => sum + point.depth, 0) / points.length;
+    const screen = points.map(project);
+    if (screen.some(point => !point)) continue;
+    const depth = screen.reduce((sum, point) => sum + point.depth, 0) / screen.length;
     tiles.push({ points, depth, along, lateral });
   }
   tiles.sort((a, b) => b.depth - a.depth).forEach(tile => {
     const x = frame.center.x + frame.direction.x * (tile.along + spacing / 2) + frame.right.x * (tile.lateral + spacing / 2);
     const y = frame.center.y + frame.direction.y * (tile.along + spacing / 2) + frame.right.y * (tile.lateral + spacing / 2);
-    context.fillStyle = greenReaderSurfaceColor(terrainHeight(x, y), heightBounds, x, y);
-    context.beginPath(); tile.points.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill();
+    queueGround(tile.points, greenReaderSurfaceColor(terrainHeight(x, y), heightBounds, x, y));
   });
 }
 function greenReaderHeightBounds(frame) {
@@ -887,6 +971,14 @@ function drawGreenApproachSurface() {
     pointAt(approach.fringeRadius, approach.approachHalf), pointAt(approach.fairwayEnd, approach.approachHalf),
   ], '#619f51');
 }
+// 2つの円の外周をつないだ輪郭。右の円の外側の弧、左の円の外側の弧の順にたどる。
+function twinOutline(frame) {
+  const { radius, spread } = frame.twin, join = Math.acos(spread / 2 / radius);
+  return [1, -1].flatMap(side => Array.from({ length: 25 }, (_, index) => {
+    const angle = -(Math.PI - join) + index / 24 * 2 * (Math.PI - join);
+    return greenWorldPoint(frame, side * Math.sin(angle) * radius, side * (spread / 2 + Math.cos(angle) * radius));
+  }));
+}
 function drawSmoothCourseSurfaces() {
   // フェアウェイの外側に、ファーストカットと指定されたラフを帯で描く。
   const opening = nodes(), courseLength = routeLength() / .9144;
@@ -932,6 +1024,31 @@ function drawSmoothCourseSurfaces() {
     drawGroundPolygon([strips[index].left, strips[index + 1].left, strips[index + 1].right, strips[index].right], color);
   }
   drawGreenApproachSurface();
+  // 崖は芝の上に重ねて描く。近景でも欠けないよう、短く区切る。
+  cliffs().forEach(item => {
+    const from = item.fromYd * .9144, to = Math.min(routeLength(), item.toYd * .9144), count = Math.max(1, Math.ceil((to - from) / 5));
+    const edge = (index) => {
+      const point = routeAtDistance(from + (to - from) * index / count);
+      return [-60, 60].map(lateral => ({ x: point.x + point.direction.y * lateral, y: point.y - point.direction.x * lateral }));
+    };
+    for (let index = 0; index < count; index += 1) {
+      const [a, b] = edge(index), [c, d] = edge(index + 1);
+      drawGroundPolygon([a, b, d, c], index % 2 ? '#75604a' : '#6a5641');
+    }
+  });
+  // 崖の縁（edge）。台地の端に岩の帯を置き、その先の影で地面の途切れを示す。
+  cliffs().filter(item => item.edge).forEach(item => {
+    const at = pointAlong(nodes(), item.edge.pointId) + (item.edge.distance ?? 0);
+    const band = (lateral, offset) => {
+      const along = at + offset + Math.sin(lateral * 1.7) * .25 + Math.sin(lateral * .53) * .35, point = routeAtDistance(Math.max(0, Math.min(routeLength(), along)));
+      return { x: point.x + point.direction.y * lateral, y: point.y - point.direction.x * lateral };
+    };
+    for (let lateral = -60; lateral < 60; lateral += 2) {
+      const strip = (from, to, color) => drawGroundPolygon([band(lateral, from), band(lateral + 2, from), band(lateral + 2, to), band(lateral, to)], color);
+      strip(-2.2, -.7, lateral % 4 ? '#a08b6c' : '#8c775b');
+      strip(-.7, .1, '#2b2118');
+    }
+  });
   const objects = virtualObjects();
   const ellipse = (center, rx, ry, color, rotation = 0) => drawGroundPolygon(Array.from({ length: 28 }, (_, index) => {
     const angle = index / 28 * Math.PI * 2;
@@ -942,7 +1059,8 @@ function drawSmoothCourseSurfaces() {
   objects.bunkers.forEach(bunker => ellipse(objectPosition(bunker), bunker.rx ?? 11, bunker.ry ?? 6, '#d5b66f', bunker.rotation ?? 0));
   const end = nodes().at(-1), shape = hole().layout?.green ?? {};
   // 読取画面では上の細分化した実地形を使うため、平坦な楕円で覆わない。
-  if (camera.mode !== 'green-read') ellipse({ x: end.x + (shape.offsetX ?? 0), y: end.y + (shape.offsetY ?? 0) }, shape.radiusX ?? 16, shape.radiusY ?? 11, '#91ce60');
+  if (camera.mode !== 'green-read' && shape.twin) drawGroundPolygon(twinOutline(greenFrame()), '#91ce60');
+  else if (camera.mode !== 'green-read') ellipse({ x: end.x + (shape.offsetX ?? 0), y: end.y + (shape.offsetY ?? 0) }, shape.radiusX ?? 16, shape.radiusY ?? 11, '#91ce60');
 }
 function drawHorizonGuide() {
   if (!isGroundLevelView()) return;
@@ -960,24 +1078,27 @@ function drawScene() {
   drawNearGround();
   const bounds = worldBounds(), step = 10, tiles = [];
   for (let y = Math.floor(bounds.minY / step) * step; y < bounds.maxY; y += step) for (let x = Math.floor(bounds.minX / step) * step; x < bounds.maxX; x += step) {
-    const points = [{ x, y }, { x: x + step, y }, { x: x + step, y: y + step }, { x, y: y + step }].map(point => project({ ...point, z: terrainHeight(point.x, point.y) }));
+    const world = [{ x, y }, { x: x + step, y }, { x: x + step, y: y + step }, { x, y: y + step }].map(point => ({ ...point, z: terrainHeight(point.x, point.y) }));
+    const points = world.map(project);
     // 目の前のタイルは透視投影で無限に引き伸ばされるため、歩行時には
     // 上で描いた近景芝へ譲る。これで足元が水色に抜けるのを防ぐ。
     if (points.some(point => !point) || (isGroundLevelView() && points.some(point => point.depth < 12))) continue;
     const depth = points.reduce((sum, point) => sum + point.depth, 0) / points.length;
     if (depth < 2 || depth > 700) continue;
-    tiles.push({ points, depth, surface: surfaceAt(x + step / 2, y + step / 2), x: x + step / 2, y: y + step / 2 });
+    tiles.push({ world, depth, surface: surfaceAt(x + step / 2, y + step / 2), x: x + step / 2, y: y + step / 2 });
   }
-  tiles.sort((a, b) => b.depth - a.depth).forEach(tile => { context.fillStyle = colorFor(tile.surface, tile.depth, tile.x, tile.y); context.beginPath(); tile.points.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill(); });
+  tiles.sort((a, b) => b.depth - a.depth).forEach(tile => queueGround(tile.world, colorFor(tile.surface, tile.depth, tile.x, tile.y)));
   if (!play) drawGreenReaderSurface();
   drawSmoothCourseSurfaces();
+  paintGround();
   play?.ground?.(context); // 地面に重ねる情報。木や旗より先に描く。
-  if (!play) { drawReaderContours(); drawGreenGuide(); }
+  if (!play) drawReaderContours();
   // 起伏読取では、簡易描画で奥の木がグリーン手前へ重なるのを避けるため景観を隠す。
   if (camera.mode !== 'green-read') {
     generatedTrees().map(tree => ({ tree, point: project({ x: tree.x, y: tree.y, z: terrainHeight(tree.x, tree.y) }) })).filter(item => item.point).sort((a, b) => b.point.depth - a.point.depth).forEach(item => drawTree(item.tree));
     drawObStakes();
   }
+  if (!play) drawGreenGuide(); // 平面図が木に隠れないよう、後で描く。
   if (play) {
     drawGolfMarkers();
     drawCupHole();
@@ -1004,7 +1125,7 @@ function moveToInitialReviewView() {
   });
 }
 function leaveGreenReaderForNavigation() { if (camera.mode === 'green-read') setMode('free'); }
-function moveToOverview() { leaveGreenReaderForNavigation(); const bounds = worldBounds(); placeCamera({ x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY - 75, z: 85, yaw: 0, pitch: .55, fov: 58 }); }
+function moveToOverview() { leaveGreenReaderForNavigation(); const bounds = worldBounds(); placeCamera({ x: (bounds.minX + bounds.maxX) / 2, y: bounds.minY - 75, z: 85, yaw: 0, pitch: -.55, fov: 58 }); }
 function moveToTee() {
   const route = nodes(), tee = route[0], next = route[1] ?? tee;
   setMode('walk');
@@ -1052,6 +1173,14 @@ function setMode(mode) {
   }
   requestDraw();
 }
+// 歩いては入れない崖の範囲。縁（edge）があれば縁の 1m 手前から、なければ区間の始まりから、区間の終わりまで。
+function inCliffGap(x, y) {
+  const along = closestRoute({ x, y }).progress * routeLength();
+  return cliffs().some(item => {
+    const from = item.edge ? pointAlong(nodes(), item.edge.pointId) + (item.edge.distance ?? 0) - 1 : (item.fromYd ?? Infinity) * .9144;
+    return along > from && along < (item.toYd ?? -Infinity) * .9144;
+  });
+}
 function updateMovement(now) {
   const seconds = Math.min(.05, (now - lastFrame) / 1000); lastFrame = now;
   if (pitchCalibration) {
@@ -1068,8 +1197,11 @@ function updateMovement(now) {
   if (forward || side || (vertical && camera.mode === 'free')) {
     // レビューでは実際の歩行速度よりも確認のテンポを優先する。
     const speed = (camera.mode === 'walk' ? 22 : camera.mode === 'green-read' ? 8 : 42) * (keys.has('shift') ? 1.8 : 1) * seconds;
+    const before = { x: camera.x, y: camera.y };
     camera.x += Math.sin(camera.yaw) * forward * speed + Math.cos(camera.yaw) * side * speed;
     camera.y += Math.cos(camera.yaw) * forward * speed - Math.sin(camera.yaw) * side * speed;
+    // 歩行は崖の手前で止まる。すでに中にいる場合（自由視点から切り替えたとき）は、歩いて出られる。
+    if (camera.mode === 'walk' && !inCliffGap(before.x, before.y) && inCliffGap(camera.x, camera.y)) Object.assign(camera, before);
     if (camera.mode === 'green-read' && greenReaderArea) {
       const dx = camera.x - greenReaderArea.center.x, dy = camera.y - greenReaderArea.center.y;
       const radial = Math.hypot(dx / greenReaderArea.radiusX, dy / greenReaderArea.radiusY);
@@ -1100,6 +1232,9 @@ const DATA_REQUEST = [
   '"prompt" は必ず含めてください。このホールを最初から作り直せる統合版の文章で、「統合版プロンプト」に今回の修正を反映し、数値と基準ポイントも書きます。',
   '{"widths":{"ポイントID":25},"green":{"radiusYd":15},"features":{"rough":[{"side":"both","width":10}],"ob":[{"side":"both","distance":30}],"treeRows":[{"side":"both","distance":35,"spacing":11,"height":6,"radius":4}],"approach":{"length":18,"width":10}},"bunkers":[{"anchor":{"pointId":"M1","distance":0,"lateral":12},"rx":15,"ry":3.5,"angle":0}],"waters":[],"slopes":[{"area":"rough","side":"both","percent":10}]}',
   'widths: ポイントでのフェアウェイ幅（m、12〜80）。ポイント間はなめらかに変化する。目印ポイント（M…）には指定できない。',
+  'green: 円は {"radiusYd":15}。左右に並ぶ2つの円をつないだ形は {"twin":{"radius":10,"spread":10,"rise":0.5}}（m。spread は中心の間隔で 4〜直径-2。幅は spread+2×radius。rise は右の円が高い量で、spread の 7% まで。負なら左が高い）。受けグリーンは "receiver": true を加える。',
+  'features.ob の side "back" は、グリーン中心から奥へ distance m の位置に引く OB 境界（区間の指定は使わない）。',
+  'features.ob の side "all" は、from〜to の区間がコース幅いっぱいの OB（崖。distance は不要）。"edge":{"pointId":"M1","distance":0} を加えると、その位置（台地の端）に崖の縁を描く。',
   'features: side は left / right / both。区間を限る場合は fromYd / toYd、または from / to（{"pointId":"M1","distance":0}）。',
   'bunkers / waters: 中心は anchor（distance は経路に沿って m、正はグリーン側。lateral は中心線から m、正は右）。rx は進行方向の半分の長さ、ry は半分の幅（m）。angle は度で、正は左回り。',
   'slopes: area は rough / fairway。side は rough が坂を付ける側 left / right / both、fairway が高い側 left / right。percent は傾き（%。rough は -60〜60 で正は外側へ上る。fairway は 20 まで。30 度は約 58%）。区間は features と同じ指定。グリーン脇のラフにも坂を付ける場合は "aroundGreen": true（指定がなければグリーンの周りは平ら）。坂が始まるグリーンの縁からの距離は "greenGap"（m、0〜30、省略時 1）。',
@@ -1108,7 +1243,10 @@ function currentData() {
   const layout = hole().layout ?? {}, route = nodes();
   return JSON.stringify({
     widths: Object.fromEntries(route.map((node) => [node.id, node.width])),
-    green: { radiusYd: Math.round((layout.green?.radiusX ?? 16) / .9144 * 10) / 10 },
+    green: {
+      ...(layout.green?.twin ? { twin: layout.green.twin } : { radiusYd: Math.round((layout.green?.radiusX ?? 16) / .9144 * 10) / 10 }),
+      ...(layout.virtualSpaceGeneration?.green?.baseSlope?.direction === 'receiver' ? { receiver: true } : {}),
+    },
     features: layout.features ?? {}, bunkers: layout.objects?.bunkers ?? [], waters: layout.objects?.waters ?? [],
     slopes: layout.virtualSpaceGeneration?.slopes ?? [],
   });
@@ -1160,14 +1298,21 @@ function parseCourseData(text) {
   if (data.widths !== undefined) {
     for (const [id, width] of Object.entries(data.widths)) check(route.some((node) => node.id === id) && within(width, 12, 80), `widths の ${id} を確認してください（経路ポイントに 12〜80m）。`);
   }
-  if (data.green !== undefined) check(within(data.green?.radiusYd, 4, 60), 'green.radiusYd は 4〜60 です。');
+  if (data.green !== undefined) {
+    const twin = data.green?.twin;
+    if (twin) check(within(twin.radius, 4, 30) && within(twin.spread, 4, twin.radius * 2 - 2) && within(twin.rise, -twin.spread * .07, twin.spread * .07), 'green.twin は radius 4〜30、spread 4〜直径-2、rise は spread の 7% までです。');
+    else check(within(data.green?.radiusYd, 4, 60), 'green.radiusYd は 4〜60 です。');
+  }
   if (data.features !== undefined) {
     const fields = { rough: { width: [1, 60] }, ob: { distance: [5, 150] }, treeRows: { distance: [5, 150], spacing: [3, 60], height: [2, 30], radius: [.5, 15] }, approach: { length: [1, 80], width: [2, 40] } };
     for (const [type, value] of Object.entries(data.features ?? {})) {
       check(fields[type] && (type === 'approach' || (Array.isArray(value) && value.length <= 40)), `features.${type} を確認してください。`);
       for (const item of type === 'approach' ? [value] : value) {
-        check(item && Object.entries(fields[type]).every(([key, [min, max]]) => within(item[key], min, max)), `features.${type} の値を確認してください。`);
-        check(type === 'approach' || ['left', 'right', 'both'].includes(item.side), `features.${type} の side を確認してください。`);
+        const cliff = type === 'ob' && item?.side === 'all';
+        if (cliff) check((item.from || item.fromYd !== undefined) && (item.to || item.toYd !== undefined), 'side "all" の OB は、区間の始まりと終わりを指定してください。');
+        check(item && Object.entries(cliff ? {} : fields[type]).every(([key, [min, max]]) => within(item[key], min, max)), `features.${type} の値を確認してください。`);
+        check(type === 'approach' || ['left', 'right', 'both'].includes(item.side) || (type === 'ob' && ['back', 'all'].includes(item.side)), `features.${type} の side を確認してください。`);
+        check(end(item.edge), `features.${type} の edge を確認してください。`);
         check(end(item.from) && end(item.to) && [item.fromYd, item.toYd].every((v) => v === undefined || within(v, 0, 800)), `features.${type} の区間を確認してください。`);
       }
     }
@@ -1194,14 +1339,19 @@ function applyCourseData(data) {
   if (data.features) layout.features = data.features;
   for (const key of ['bunkers', 'waters']) if (data[key]) layout.objects = { ...layout.objects, [key]: data[key] };
   if (data.green) {
-    const radius = data.green.radiusYd * .9144;
-    layout.green = { offsetX: 0, offsetY: 0, angle: 0, ...layout.green, radiusX: radius, radiusY: radius };
+    const twin = data.green.twin, radius = twin ? twin.radius : data.green.radiusYd * .9144;
+    const { twin: previousTwin, ...shape } = layout.green ?? {};
+    layout.green = { offsetX: 0, offsetY: 0, angle: 0, ...shape, radiusX: twin ? twin.spread / 2 + radius : radius, radiusY: radius, ...(twin ? { twin: { radius: twin.radius, spread: twin.spread, rise: twin.rise } } : {}) };
   }
   if (data.green || data.slopes || data.prompt !== undefined) {
     const directive = { prompt: '', ...layout.virtualSpaceGeneration, updatedAt: new Date().toISOString() };
     if (data.prompt !== undefined) directive.prompt = data.prompt;
     if (data.slopes) directive.slopes = data.slopes;
-    if (data.green) directive.green = { ...directive.green, shape: { type: 'circle', radiusYd: data.green.radiusYd } };
+    if (data.green) {
+      directive.green = { ...directive.green, shape: data.green.twin ? { type: 'twin' } : { type: 'circle', radiusYd: data.green.radiusYd } };
+      if (data.green.receiver === true) directive.green.baseSlope = { direction: 'receiver', strength: 'weak' };
+      if (data.green.receiver === false) delete directive.green.baseSlope;
+    }
     layout.virtualSpaceGeneration = directive;
   }
   saveGenerationDirectives(); rebuildConfig(); describeSlopes(); requestDraw();
@@ -1279,7 +1429,7 @@ function placeReaderBallAtScreen(clientX, clientY) {
 }
 if (play) {
   play.scene = {
-    review, camera, project, terrainHeight, surfaceAt, slopeHeight: (x, y) => slopeDelta(closestRoute({ x, y })), generatedTrees, cupPosition, nodes, hole, requestDraw, canvas,
+    review, camera, project, terrainHeight, surfaceAt, isCliff, slopeHeight: (x, y) => slopeDelta(closestRoute({ x, y })), generatedTrees, cupPosition, nodes, hole, requestDraw, canvas,
     setHole(index) { holeIndex = index; rebuildConfig(); },
     greenCenter() { return greenFrame()?.center; },
     holeCount: review.sourceBrief.holes.length,

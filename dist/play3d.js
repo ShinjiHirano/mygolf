@@ -581,7 +581,7 @@ function flightStep(motion, ball, dt) {
 // 転がりを dt 秒進める。done は 'stop'（止まった・池）か 'cup'。
 function rollStep(motion, p, dt) {
   const surface = lieAt(p);
-  if (surface === 'water') return { ball: p, done: 'stop' };
+  if (surface === 'water' || (surface === 'ob' && scene.isCliff(p.x, p.y))) return { ball: p, done: 'stop' };
   const slope = { x: (ground({ x: p.x + .3, y: p.y }) - ground({ x: p.x - .3, y: p.y })) / .6, y: (ground({ x: p.x, y: p.y + .3 }) - ground({ x: p.x, y: p.y - .3 })) / .6 };
   const friction = DECELERATION[surface] ?? 4;
   motion.velocity.x -= slope.x * 7 * dt; motion.velocity.y -= slope.y * 7 * dt;
