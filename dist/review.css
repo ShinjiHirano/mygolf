@@ -36,3 +36,4 @@ code { color: #e9ff9b; font-family: ui-monospace, SFMono-Regular, Menlo, monospa
 .review-note { padding: .6rem; border: 1px solid #d2a95566; border-radius: .65rem; background: #63492a33; color: #ffe0a4; }
 @media (max-width: 900px) { .review-layout { grid-template-columns: 1fr; } .viewport-panel { position: relative; top: auto; min-height: 26rem; } #virtualViewport { min-height: 26rem; } }
 @media (max-width: 520px) { .review-shell { padding-inline: .65rem; } .review-header { align-items: start; flex-direction: column; } .review-meta { justify-content: flex-start; } .viewport-hud { justify-content: flex-start; } .view-help { font-size: .62rem; } }
+.review-section[hidden] { display: none; }

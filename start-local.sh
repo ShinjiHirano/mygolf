@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# Fairway Atelier をローカルで確認するための静的サーバーです。
+# Fairway Atelier をローカルで確認するためのサーバーです。
+# server/.venv があれば FastAPI（server/app.py）、なければ静的配信だけを行います。
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,5 +39,11 @@ else
   fi
 fi
 
-echo "Fairway Atelier を http://127.0.0.1:$port で起動します。終了するには Ctrl+C を押してください。"
+venv_python="$script_dir/server/.venv/bin/python"
+if [[ -x "$venv_python" ]]; then
+  echo "Fairway Atelier を http://localhost:$port で起動します（依頼の受け渡しあり）。終了するには Ctrl+C を押してください。"
+  exec "$venv_python" -m uvicorn app:app --app-dir "$script_dir/server" --host 127.0.0.1 --port "$port"
+fi
+
+echo "Fairway Atelier を http://localhost:$port で起動します（配信のみ。依頼の受け渡しは README の「ローカルサーバー」を参照）。終了するには Ctrl+C を押してください。"
 exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$dist_dir"

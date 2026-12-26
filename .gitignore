@@ -20,3 +20,7 @@ Thumbs.db
 .vscode/
 .idea/
 private/
+
+# ローカルサーバー
+server/.venv/
+__pycache__/

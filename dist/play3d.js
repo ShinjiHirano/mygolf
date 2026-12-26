@@ -619,15 +619,15 @@ function predict() {
   return { land, stop: ball, hitTree: Boolean(motion.hitTree) };
 }
 
-function holeOut() {
+function holeOut({ tapIn = false } = {}) {
   const pin = cup(), hole = scene.hole();
   state.ball = { x: pin.x, y: pin.y }; state.motion = null; state.done = true; state.holed = true;
   state.scores[state.holeIndex] = { strokes: state.strokes, par: hole.par };
   const diff = state.strokes - hole.par;
   const name = state.strokes === 1 ? 'ホールインワン' : ({ '-3': 'アルバトロス', '-2': 'イーグル', '-1': 'バーディー', 0: 'パー', 1: 'ボギー', 2: 'ダブルボギー' })[diff] ?? `+${diff}`;
-  ui.message.textContent = `カップイン！ ${state.strokes} 打（${name}）`;
+  ui.message.textContent = `${tapIn ? '惜しい！タップインしました。' : 'カップイン！'} ${state.strokes} 打（${name}）`;
   ui.next.hidden = state.holeIndex >= scene.holeCount - 1;
-  showFinish(diff <= 0, name);
+  showFinish(diff <= 0, name, tapIn);
   update();
 }
 
@@ -648,7 +648,7 @@ function finish() {
     note = `${LIE_NAMES[surface]}です。1打罰で、打った場所から打ち直します。`;
   }
   // 短いパットは入ったことにする（OK）。
-  if (dist(state.ball, cup()) < .35 && lieAt(state.ball) === 'green') { state.strokes += 1; return holeOut(); }
+  if (dist(state.ball, cup()) < .35 && lieAt(state.ball) === 'green') { state.strokes += 1; return holeOut({ tapIn: true }); }
   const before = ui.message.textContent;
   address();
   if (penalty) { state.buried = state.fromBuried; ui.club.value = suggestClub(); update(); }
@@ -662,13 +662,14 @@ const finishCanvas = $('#finish'), finishContext = finishCanvas.getContext('2d')
 const CONFETTI_MS = 4500, CONFETTI_COLORS = ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#ff8fd2', '#ffffff'];
 let celebration = null;
 
-function showFinish(parOrBetter, name) {
-  const pieces = parOrBetter ? Array.from({ length: 180 }, () => ({
+function showFinish(parOrBetter, name, tapIn) {
+  // タップインは惜しかった一打なので、紙吹雪は出さない。
+  const pieces = parOrBetter && !tapIn ? Array.from({ length: 180 }, () => ({
     x: Math.random(), y: -Math.random() * .9, fall: .22 + Math.random() * .3, sway: .01 + Math.random() * .03,
     spin: 3 + Math.random() * 9, phase: Math.random() * 7, size: .007 + Math.random() * .009,
     color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
   })) : [];
-  celebration = { started: performance.now(), text: parOrBetter ? 'おめでとう！' : 'カップイン！', sub: parOrBetter ? `${name}です` : '', pieces, still: false };
+  celebration = { started: performance.now(), text: tapIn ? '惜しい！' : parOrBetter ? 'おめでとう！' : 'カップイン！', sub: tapIn ? 'タップインしました。' : parOrBetter ? `${name}です` : '', pieces, still: false };
   finishCanvas.hidden = false;
   $('#finishActions').hidden = false;
 }

@@ -5,6 +5,7 @@ const ui = {
   title: document.querySelector('#reviewTitle'), holeMeta: document.querySelector('#holeMeta'), generationMeta: document.querySelector('#generationMeta'),
   hole: document.querySelector('#reviewHole'), points: document.querySelector('#pointList'), prompt: document.querySelector('#promptInput'), copyRequest: document.querySelector('#copyEditRequest'), status: document.querySelector('#rebuildStatus'),
   free: document.querySelector('#freeMode'), walk: document.querySelector('#walkMode'), tee: document.querySelector('#goTee'), green: document.querySelector('#goGreen'), greenReader: document.querySelector('#greenReader'), overview: document.querySelector('#overview'), showPoints: document.querySelector('#showPoints'), showGreenGuide: document.querySelector('#showGreenGuide'), showGreenMesh: document.querySelector('#showGreenMesh'), rerollCup: document.querySelector('#rerollCup'), slopeInput: document.querySelector('#slopeInput'), slopeRegister: document.querySelector('#slopeRegister'), slopeClear: document.querySelector('#slopeClear'), slopeList: document.querySelector('#slopeList'), slopeStatus: document.querySelector('#slopeStatus'), help: document.querySelector('#viewHelp'),
+  sendRequest: document.querySelector('#sendEditRequest'), proposalSection: document.querySelector('#proposalSection'), proposalStatus: document.querySelector('#proposalStatus'), proposalApply: document.querySelector('#proposalApply'),
 };
 
 const reviewId = new URLSearchParams(location.search).get('review');
@@ -189,6 +190,8 @@ function obBehindGreen() { return Math.min(Infinity, ...(courseFeatures().ob ?? 
 function cliffs() { return (courseFeatures().ob ?? []).filter(item => item.side === 'all'); }
 function isCliffAt(alongYd) { return cliffs().some(item => alongYd >= (item.fromYd ?? Infinity) && alongYd <= (item.toYd ?? -Infinity)); }
 function isCliff(x, y) { return isCliffAt(closestRoute({ x, y }).progress * routeLength() / .9144); }
+// features.noFairway は、フェアウェイのない区間（ティーから先のラフなど）。
+function noFairwayAt(alongYd) { return (courseFeatures().noFairway ?? []).some(item => alongYd >= (item.fromYd ?? -Infinity) && alongYd <= (item.toYd ?? Infinity)); }
 function firstCutAt(start, end, ratio) { return (start.firstCut ?? 0) + ((end.firstCut ?? 0) - (start.firstCut ?? 0)) * ratio; }
 function greenApproachGeometry() {
   const spec = courseFeatures().approach;
@@ -317,7 +320,7 @@ function resolvedSlopes() {
   return resolveFeatures(route, { slopes }).slopes;
 }
 // 傾きの上限（%）。ラフは 30 度の土手まで。フェアウェイは、これより急だと球が止まらなくなる。
-const SLOPE_LIMIT = { rough: 60, fairway: 20 };
+const SLOPE_LIMIT = { rough: 60, fairway: 20 }; // 登録時の上限は course-data.js と合わせる
 function slopeDelta(nearest) {
   const slopes = resolvedSlopes();
   if (!slopes.length) return 0;
@@ -479,8 +482,10 @@ function surfaceAt(x, y) {
   const fairwayHalf = (routeLeg ?? nearest).width / 2;
   const firstCut = routeLeg ? firstCutAt(routeLeg.start, routeLeg.end, routeLeg.ratio) : 0;
   if (isCliffAt(alongYd)) return 'ob';
-  if (Math.abs(lateral) <= fairwayHalf) return 'fairway';
-  if (Math.abs(lateral) <= fairwayHalf + firstCut) return 'firstcut';
+  if (!noFairwayAt(alongYd)) {
+    if (Math.abs(lateral) <= fairwayHalf) return 'fairway';
+    if (Math.abs(lateral) <= fairwayHalf + firstCut) return 'firstcut';
+  }
   // 左右のOBは、ティーより手前とグリーンより奥には作らない。
   if ((routeLeg || (nearest.progress > 0 && nearest.progress < 1)) && Math.abs(lateral) > obDistanceAt(alongYd, side)) return 'ob';
   // 指定のない地面は、指定されたラフと同じ扱いにする。
@@ -1097,6 +1102,22 @@ function greenPatches(frame) {
   }
   return patches;
 }
+// side "back" のラフは、グリーンの奥の縁から width m まで。横幅はグリーン地点の左右のラフに合わせる。
+function drawBackRough() {
+  const width = Math.max(0, ...(courseFeatures().rough ?? []).filter(item => item.side === 'back').map(item => item.width));
+  const frame = greenFrame();
+  if (!width || !frame) return;
+  const end = nodes().at(-1), total = routeLength() / .9144;
+  const half = side => (end.width ?? 30) / 2 + (end.firstCut ?? 0) + roughWidthAt(total, side);
+  const right = { x: frame.direction.y, y: -frame.direction.x };
+  const at = (beyond, lateral) => ({ x: frame.center.x + frame.direction.x * beyond + right.x * lateral, y: frame.center.y + frame.direction.y * beyond + right.y * lateral });
+  const far = frame.radiusX + width, rows = Math.ceil(far / 4), columns = 10, left = half('left'), span = left + half('right');
+  for (let row = 0; row < rows; row += 1) for (let column = 0; column < columns; column += 1) {
+    const a = far * row / rows, b = far * (row + 1) / rows, c = -left + span * column / columns, d = -left + span * (column + 1) / columns;
+    drawGroundPolygon([at(a, c), at(b, c), at(b, d), at(a, d)], row % 2 ? '#3d8547' : '#367b42');
+  }
+}
+
 function drawSmoothCourseSurfaces() {
   // フェアウェイの外側に、ファーストカットと指定されたラフを帯で描く。
   const opening = nodes(), courseLength = routeLength() / .9144;
@@ -1121,6 +1142,7 @@ function drawSmoothCourseSurfaces() {
     }
     coveredYd += length / .9144;
   }
+  drawBackRough();
   const total = routeLength(), samples = Math.max(44, Math.ceil(total / 7)), greenApproach = greenApproachGeometry();
   const strips = [];
   for (let index = 0; index <= samples; index += 1) {
@@ -1146,12 +1168,13 @@ function drawSmoothCourseSurfaces() {
       const from = across(strips[index], ratio), to = across(strips[index + 1], ratio);
       return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
     };
-    const slices = ringSpec ? 5 : 1;
+    const slices = ringSpec || courseFeatures().noFairway ? 5 : 1;
     for (let slice = 0; slice < slices; slice += 1) for (let part = 0; part < 10; part += 1) {
       const t = slice / slices, u = (slice + 1) / slices;
       const middle = between((part + .5) / 10, (t + u) / 2), ring = ringSpec && surroundAt(middle.x, middle.y);
       if (ring && ring.beyond >= ringSpec.gap) continue;
-      drawGroundPolygon([between(part / 10, t), between(part / 10, u), between((part + 1) / 10, u), between((part + 1) / 10, t)], color);
+      const bare = noFairwayAt(closestRoute(middle).progress * routeLength() / .9144);
+      drawGroundPolygon([between(part / 10, t), between(part / 10, u), between((part + 1) / 10, u), between((part + 1) / 10, t)], bare ? (index % 2 ? '#3d8547' : '#367b42') : color);
     }
   }
   drawGreenApproachSurface();
@@ -1406,7 +1429,9 @@ const DATA_REQUEST = [
   'widths: ポイントでのフェアウェイ幅（m、12〜80）。ポイント間はなめらかに変化する。目印ポイント（M…）には指定できない。',
   'green: 円は {"radiusYd":15}。左右に並ぶ2つの円をつないだ形は {"twin":{"radius":10,"spread":10,"rise":0.5}}（m。spread は中心の間隔で 4〜直径-2。幅は spread+2×radius。rise は右の円が高い量で、spread の 7% まで。負なら左が高い）。受けグリーンは "receiver": true を加える。',
   'green: 楕円は {"oval":{"width":10,"length":20}}（m。length は進行方向）。2段グリーンは "tier":{"rise":0.35,"length":4,"offset":0} を加える（rise は奥の段が高い量 m、-0.8〜0.8。length は段の斜面の長さ 2〜10。offset は段の境の位置で、中心から奥へ m）。twin には使えない。',
+  'features.noFairway: フェアウェイのない区間（ラフになる）。[{"to":{"pointId":"M1","distance":0}}] ならティーから M1 まで。区間は from / to または fromYd / toYd。',
   'features.greenSurround: グリーンの周りのカート道とその外側。{"fromClock":8,"toClock":3,"gap":4,"pathWidth":2,"percent":30,"ob":true,"trees":{"spacing":5,"height":7,"radius":3}}。時刻は 12 が奥、3 が右、6 が手前で、fromClock から時計回りに toClock まで。gap はグリーンの縁から道まで m、percent は道の外の上り傾斜、ob はその外を OB にする。',
+  'features.rough の side "back" は、グリーンの奥の縁から width m までのラフ（区間の指定は使わない）。',
   'features.ob の side "back" は、グリーン中心から奥へ distance m の位置に引く OB 境界（区間の指定は使わない）。',
   'features.ob の side "all" は、from〜to の区間がコース幅いっぱいの OB（崖。distance は不要）。"edge":{"pointId":"M1","distance":0} を加えると、その位置（台地の端）に崖の縁を描く。',
   'features: side は left / right / both。区間を限る場合は fromYd / toYd、または from / to（{"pointId":"M1","distance":0}）。',
@@ -1428,22 +1453,6 @@ function currentData() {
     slopes: layout.virtualSpaceGeneration?.slopes ?? [],
   });
 }
-function parseSlopes(list) {
-  if (!Array.isArray(list) || list.length > 30) throw new Error('slopes は 30 件までの配列で指定してください。');
-  return list.map((item, index) => {
-    const fail = (reason) => { throw new Error(`${index + 1} 件目: ${reason}`); };
-    const { area, side, percent, fromYd, toYd, from, to, aroundGreen, greenGap } = item ?? {};
-    const ids = [...nodes(), ...(nodes().markers ?? [])].map((point) => point.id);
-    if (!['rough', 'fairway'].includes(area)) fail('area は rough か fairway です。');
-    if (!(area === 'rough' ? ['left', 'right', 'both'] : ['left', 'right']).includes(side)) fail('side を確認してください。');
-    if (!Number.isFinite(percent) || !percent || Math.abs(percent) > SLOPE_LIMIT[area] || (area === 'fairway' && percent < 0)) fail('percent を確認してください。');
-    if ([fromYd, toYd].some((v) => v !== undefined && !Number.isFinite(v)) || (toYd ?? Infinity) <= (fromYd ?? 0)) fail('fromYd と toYd を確認してください。');
-    for (const end of [from, to]) {
-      if (end !== undefined && (!ids.includes(end?.pointId) || !Number.isFinite(end.distance ?? 0))) fail(`from / to の pointId は、このホールのポイント（${ids.join(', ')}）から指定してください。`);
-    }
-    return { area, side, percent, ...(fromYd === undefined ? {} : { fromYd }), ...(toYd === undefined ? {} : { toYd }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(aroundGreen === true && area === 'rough' ? { aroundGreen, ...(Number.isFinite(greenGap) && greenGap >= 0 && greenGap <= 30 ? { greenGap } : {}) } : {}) };
-  });
-}
 function describeSlopes() {
   const sides = { left: '左', right: '右', both: '左右' };
   const lines = (hole().layout?.virtualSpaceGeneration?.slopes ?? []).map((s) => {
@@ -1460,61 +1469,8 @@ function setSlopes(slopes) {
   target.layout.virtualSpaceGeneration = { prompt: '', ...target.layout.virtualSpaceGeneration, slopes, updatedAt: new Date().toISOString() };
   saveGenerationDirectives(); describeSlopes(); requestDraw();
 }
-// 貼り付けた内容をすべて確かめてから、書かれた項目だけを置き換える。
-function parseCourseData(text) {
-  let data;
-  try { data = JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, '')); } catch { throw new Error('JSON として読めません。'); }
-  if (Array.isArray(data)) data = { slopes: data };
-  const keys = ['prompt', 'widths', 'green', 'features', 'bunkers', 'waters', 'slopes'];
-  if (!data || typeof data !== 'object' || !Object.keys(data).length || Object.keys(data).some((key) => !keys.includes(key))) throw new Error(`指定できる項目は ${keys.join(', ')} です。`);
-  const route = nodes(), ids = [...route, ...(route.markers ?? [])].map((point) => point.id);
-  const check = (ok, message) => { if (!ok) throw new Error(message); };
-  const within = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
-  const end = (value) => value === undefined || (ids.includes(value?.pointId) && within(value.distance ?? 0, -800, 800));
-  if (data.prompt !== undefined) check(typeof data.prompt === 'string' && data.prompt.length <= 12000, 'prompt は 12000 文字までの文章です。');
-  if (data.widths !== undefined) {
-    for (const [id, width] of Object.entries(data.widths)) check(route.some((node) => node.id === id) && within(width, 12, 80), `widths の ${id} を確認してください（経路ポイントに 12〜80m）。`);
-  }
-  if (data.green !== undefined) {
-    const twin = data.green?.twin;
-    if (twin) check(within(twin.radius, 4, 30) && within(twin.spread, 4, twin.radius * 2 - 2) && within(twin.rise, -twin.spread * .07, twin.spread * .07), 'green.twin は radius 4〜30、spread 4〜直径-2、rise は spread の 7% までです。');
-    else if (data.green?.oval) check(within(data.green.oval.width, 6, 50) && within(data.green.oval.length, 6, 60), 'green.oval は width 6〜50、length 6〜60 です。');
-    else check(within(data.green?.radiusYd, 4, 60), 'green.radiusYd は 4〜60 です。');
-    const tier = data.green?.tier;
-    if (tier) check(!twin && within(tier.rise, -.8, .8) && within(tier.length, 2, 10) && within(tier.offset ?? 0, -20, 20), 'green.tier は rise -0.8〜0.8、length 2〜10、offset -20〜20 で、twin には使えません。');
-  }
-  if (data.features !== undefined) {
-    const fields = { rough: { width: [1, 60] }, ob: { distance: [5, 150] }, treeRows: { distance: [5, 150], spacing: [3, 60], height: [2, 30], radius: [.5, 15] }, approach: { length: [1, 80], width: [2, 40] } };
-    for (const [type, value] of Object.entries(data.features ?? {})) {
-      if (type === 'greenSurround') {
-        check(value && within(value.fromClock, 0, 12) && within(value.toClock, 0, 12) && within(value.gap, 0, 20) && within(value.pathWidth, .5, 6) && within(value.percent, 0, 60), 'features.greenSurround の値を確認してください。');
-        check(!value.trees || within(value.trees.spacing, 3, 30) && within(value.trees.height, 2, 30) && within(value.trees.radius, .5, 15), 'features.greenSurround.trees の値を確認してください。');
-        continue;
-      }
-      check(fields[type] && (type === 'approach' || (Array.isArray(value) && value.length <= 40)), `features.${type} を確認してください。`);
-      for (const item of type === 'approach' ? [value] : value) {
-        const cliff = type === 'ob' && item?.side === 'all';
-        if (cliff) check((item.from || item.fromYd !== undefined) && (item.to || item.toYd !== undefined), 'side "all" の OB は、区間の始まりと終わりを指定してください。');
-        check(item && Object.entries(cliff ? {} : fields[type]).every(([key, [min, max]]) => within(item[key], min, max)), `features.${type} の値を確認してください。`);
-        check(type === 'approach' || ['left', 'right', 'both'].includes(item.side) || (type === 'ob' && ['back', 'all'].includes(item.side)), `features.${type} の side を確認してください。`);
-        check(end(item.edge), `features.${type} の edge を確認してください。`);
-        check(end(item.from) && end(item.to) && [item.fromYd, item.toYd].every((v) => v === undefined || within(v, 0, 800)), `features.${type} の区間を確認してください。`);
-      }
-    }
-  }
-  for (const key of ['bunkers', 'waters']) {
-    if (data[key] === undefined) continue;
-    check(Array.isArray(data[key]) && data[key].length <= 40, `${key} は 40 件までの配列です。`);
-    data[key].forEach((item, index) => {
-      const anchor = item?.anchor;
-      const placed = anchor ? (anchor.pointId === undefined ? within(anchor.progress, 0, 1) : ids.includes(anchor.pointId) && within(anchor.distance ?? 0, -800, 800)) && within(anchor.lateral ?? 0, -150, 150)
-        : within(item?.position?.x, -750, 750) && within(item.position.y, -750, 750);
-      check(placed && [undefined, 'rect', 'ellipse'].includes(item.shape) && within(item.rx, .5, 100) && within(item.ry, .5, 100) && within(item.angle ?? 0, -360, 360), `${key} の ${index + 1} 件目を確認してください（pointId は ${ids.join(', ')}）。`);
-    });
-  }
-  if (data.slopes !== undefined) data.slopes = parseSlopes(data.slopes);
-  return data;
-}
+// 検査は course-data.js にある（ローカルサーバーも同じ検査を使う）。
+function parseCourseData(text) { return window.courseData.parse(text, { route: nodes(), markers: nodes().markers ?? [] }); }
 function applyCourseData(data) {
   const target = hole();
   target.layout ??= { nodes: defaultNodes(target) };
@@ -1549,20 +1505,45 @@ function registerCourseData() {
   try {
     applyCourseData(parseCourseData(ui.slopeInput.value));
     ui.slopeStatus.textContent = 'この画面に反映しました。コース画面の下書きには届いていません。';
-  } catch (error) { ui.slopeStatus.textContent = error.message; }
+    waitForCourseScreen();
+  } catch (error) { ui.slopeStatus.textContent = error.message; reportApply('failed', error.message); }
+}
+// コース画面の返事を待つ。返事がなければ、届いていないことをはっきり伝える。
+let replyTimer = null;
+function waitForCourseScreen() {
+  clearTimeout(replyTimer);
+  replyTimer = setTimeout(() => courseScreenReplied(false, '返事がありません。コース画面を Ctrl+Shift+R で再読み込みし、「仮想空間をレビュー」を開き直してください。'), 1500);
+}
+function courseScreenReplied(ok, reason) {
+  clearTimeout(replyTimer);
+  const message = ok ? 'この画面とコース画面の下書きに反映しました。残すには、コース画面で「変更をコースへ反映」を押してください。' : `コース画面の下書きには届いていません。${reason}`;
+  ui.slopeStatus.textContent = message;
+  reportApply(ok ? 'applied' : 'failed', ok ? '' : reason);
 }
 
 async function copyEditRequest() {
+  const text = editRequestText();
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const fallback = document.createElement('textarea'); fallback.value = text; fallback.style.position = 'fixed'; fallback.style.opacity = '0'; document.body.append(fallback); fallback.select(); document.execCommand('copy'); fallback.remove();
+  }
+  ui.status.textContent = '修正依頼をコピーしました。このチャットへ貼り付け、必要なら画面のスクリーンショットも添付してください。';
+}
+function editRequestText() {
   const request = ui.prompt.value.trim();
-  if (!request) { ui.status.textContent = 'まず、修正したい内容を書いてください。'; return; }
+  if (!request) { ui.status.textContent = 'まず、修正したい内容を書いてください。'; return ''; }
   const yaw = ((camera.yaw * 180 / Math.PI % 360) + 360) % 360;
   const pitch = camera.pitch * 180 / Math.PI;
-  const text = [
+  return [
     '【仮想空間レビューの修正依頼】',
     `コース: ${review.title}`,
     `対象: HOLE ${String(hole().number).padStart(2, '0')} / Par ${hole().par}`,
     `表示視点: ${camera.mode === 'walk' ? '歩行（プレイヤー目線）' : '自由視点'} / 位置 x:${camera.x.toFixed(1)}, y:${camera.y.toFixed(1)}, z:${camera.z.toFixed(1)} / 向き:${yaw.toFixed(0)}° / 仰角:${pitch.toFixed(0)}°`,
     `参照可能なポイントID: ${[...nodes(), ...(nodes().markers ?? [])].map(node => node.id).join(', ')}`,
+    // 画面の P1・P2… は ID の番号ではなく、ティーから数えた順番。
+    `画面の表示名: ${nodes().slice(1, -1).map((node, index) => `P${index + 1}=${node.id}`).join(', ') || '（中間ポイントなし）'}`,
     '',
     '修正希望:',
     request,
@@ -1574,12 +1555,61 @@ async function copyEditRequest() {
     '',
     ...DATA_REQUEST,
   ].join('\n');
+}
+
+/* ---- ローカルサーバー経由の依頼と提案（サーバーがある時だけ表示する） ---- */
+let proposal = null;
+async function api(path, method = 'GET', body) {
+  const response = await fetch(`/api/${path}`, { method, cache: 'no-store', ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail ?? `サーバーのエラー (${response.status})`);
+  return response.json();
+}
+async function sendEditRequest() {
+  const text = editRequestText();
+  if (!text) return;
+  const route = nodes();
   try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const fallback = document.createElement('textarea'); fallback.value = text; fallback.style.position = 'fixed'; fallback.style.opacity = '0'; document.body.append(fallback); fallback.select(); document.execCommand('copy'); fallback.remove();
-  }
-  ui.status.textContent = '修正依頼をコピーしました。このチャットへ貼り付け、必要なら画面のスクリーンショットも添付してください。';
+    await api('requests', 'POST', { courseTitle: review.title, holeNumber: hole().number, route: route.map(({ id }) => ({ id })), markers: (route.markers ?? []).map(({ id }) => ({ id })), text });
+    ui.status.textContent = `依頼を送りました。チャットで「HOLE ${String(hole().number).padStart(2, '0')} の依頼を処理して」と伝えてください。`;
+    await refreshProposal();
+  } catch (error) { ui.status.textContent = `依頼を送れませんでした: ${error.message}`; }
+}
+const PROPOSAL_STATES = { pending: '依頼を送りました。提案を待っています。', answered: '提案が届いています。', applied: 'この提案は反映済みです。', failed: 'この提案は反映できませんでした。' };
+function showProposal() {
+  ui.proposalStatus.textContent = proposal ? `${PROPOSAL_STATES[proposal.state]}${proposal.message ? ` ${proposal.message}` : ''}` : 'このホールの依頼はまだありません。';
+  ui.proposalApply.hidden = !proposal?.result;
+  ui.proposalApply.textContent = proposal?.state === 'answered' ? '提案を反映' : 'もう一度反映';
+}
+async function refreshProposal() {
+  const query = new URLSearchParams({ course: review.title, hole: hole().number });
+  const number = hole().number;
+  try {
+    const { request } = await api(`requests/latest?${query}`);
+    if (number !== hole().number) return;
+    proposal = request; showProposal();
+  } catch { ui.proposalStatus.textContent = 'サーバーに接続できません。'; ui.proposalApply.hidden = true; }
+}
+// 反映するのは、表示中のホールの提案だけ。
+let applyingId = null;
+function applyProposal() {
+  if (!proposal?.result || proposal.holeNumber !== hole().number) return;
+  applyingId = proposal.id;
+  ui.slopeInput.value = JSON.stringify(proposal.result);
+  registerCourseData();
+}
+function reportApply(state, message) {
+  const id = applyingId;
+  if (!id) return;
+  api(`requests/${id}/status`, 'POST', { state, message }).then(refreshProposal).catch(() => {});
+}
+async function startProposalSync() {
+  try { if (!(await api('health')).ok) return; } catch { return; }
+  ui.sendRequest.hidden = false; ui.proposalSection.hidden = false;
+  ui.sendRequest.addEventListener('click', sendEditRequest);
+  ui.proposalApply.addEventListener('click', applyProposal);
+  ui.hole.addEventListener('change', () => { proposal = null; showProposal(); refreshProposal(); });
+  refreshProposal();
+  setInterval(() => { if (!document.hidden) refreshProposal(); }, 3000);
 }
 
 function calibratePitch() { if (camera.mode === 'walk' && Math.abs(camera.pitch) > .001) pitchCalibration = { from: camera.pitch, startedAt: performance.now(), duration: 700 }; }
@@ -1644,9 +1674,12 @@ canvas.addEventListener('wheel', event => { event.preventDefault(); camera.fov =
 window.addEventListener('keydown', event => { if (event.target.matches('textarea, select')) return; keys.add(event.key.toLowerCase()); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) event.preventDefault(); });
 window.addEventListener('keyup', event => keys.delete(event.key.toLowerCase()));
 ui.free.addEventListener('click', () => setMode('free')); ui.walk.addEventListener('click', () => setMode('walk')); ui.tee.addEventListener('click', moveToTee); ui.green.addEventListener('click', moveToGreen); ui.greenReader.addEventListener('click', moveToGreenReader); ui.overview.addEventListener('click', moveToOverview); ui.showPoints.addEventListener('change', requestDraw); ui.showGreenGuide.addEventListener('change', requestDraw); ui.showGreenMesh.addEventListener('change', requestDraw); ui.rerollCup.addEventListener('click', rerollCup); ui.copyRequest.addEventListener('click', copyEditRequest);
-ui.slopeRegister.addEventListener('click', registerCourseData);
+ui.slopeRegister.addEventListener('click', () => { applyingId = null; registerCourseData(); });
+startProposalSync();
 window.addEventListener('message', (event) => {
-  if (event.origin === location.origin && event.data?.type === 'fairway-atelier:virtual-layout-applied') ui.slopeStatus.textContent = 'この画面とコース画面の下書きに反映しました。残すには、コース画面で「変更をコースへ反映」を押してください。';
+  if (event.origin !== location.origin) return;
+  if (event.data?.type === 'fairway-atelier:virtual-layout-applied') courseScreenReplied(true);
+  if (event.data?.type === 'fairway-atelier:virtual-layout-rejected') courseScreenReplied(false, String(event.data.reason ?? ''));
 });
 ui.slopeClear.addEventListener('click', () => { setSlopes([]); ui.slopeStatus.textContent = 'このホールの傾斜データを削除しました。'; });
 ui.hole.addEventListener('change', () => { holeIndex = Number(ui.hole.value); rebuildConfig(); renderReviewInfo(); describeSlopes(); ui.slopeStatus.textContent = ''; moveToOverview(); });

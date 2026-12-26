@@ -109,6 +109,11 @@ function referencedPointIds(layout) {
 function validateFeatures(features, fail) {
   if (!features || typeof features !== 'object' || Array.isArray(features)) fail('features');
   Object.entries(features).forEach(([type, value]) => {
+    if (type === 'noFairway') {
+      const end = point => point === undefined || (typeof point?.pointId === 'string' && isNumberIn(point.distance ?? 0, -800, 800));
+      if (!Array.isArray(value) || value.length > 10 || !value.every(item => item && end(item.from) && end(item.to) && [item.fromYd, item.toYd].every(yd => yd === undefined || isNumberIn(yd, 0, 800)))) fail('features.noFairway の区間');
+      return;
+    }
     if (type === 'greenSurround') {
       if (!value || !isNumberIn(value.fromClock, 0, 12) || !isNumberIn(value.toClock, 0, 12) || !isNumberIn(value.gap, 0, 20) || !isNumberIn(value.pathWidth, .5, 6) || !isNumberIn(value.percent, 0, 60)) fail('features.greenSurround の値');
       if (value.trees && (!isNumberIn(value.trees.spacing, 3, 30) || !isNumberIn(value.trees.height, 2, 30) || !isNumberIn(value.trees.radius, .5, 15))) fail('features.greenSurround.trees の値');
@@ -119,7 +124,7 @@ function validateFeatures(features, fail) {
     (type === 'approach' ? [value] : value).forEach(item => {
       const cliff = type === 'ob' && item?.side === 'all';
       if (!item || !cliff && FEATURE_TYPES[type].fields.some(([key, , min, max]) => !isNumberIn(item[key], min, max))) fail(`features.${type} の値`);
-      if (type !== 'approach' && !FEATURE_SIDES[item.side] && !(type === 'ob' && ['back', 'all'].includes(item.side))) fail(`features.${type}.side`);
+      if (type !== 'approach' && !FEATURE_SIDES[item.side] && !(type === 'ob' && ['back', 'all'].includes(item.side)) && !(type === 'rough' && item.side === 'back')) fail(`features.${type}.side`);
       if (type === 'treeRows' && !isNumberIn(item.radius, .5, 15)) fail('features.treeRows.radius');
       if (['from', 'to'].some(key => item[key] !== undefined && (typeof item[key]?.pointId !== 'string' || !isNumberIn(item[key].distance ?? 0, -800, 800)))) fail(`features.${type} の基準ポイント`);
       if (['fromYd', 'toYd'].some(key => item[key] !== undefined && !isNumberIn(item[key], 0, 800))) fail(`features.${type} の区間`);
@@ -580,7 +585,7 @@ function tracePath(context, points) {
 }
 function drawFeatureBands(context, project, nodes, features) {
   const edge = nodes.reduce((sum, node) => sum + node.width / 2 + (node.firstCut ?? 0), 0) / nodes.length;
-  (features?.rough ?? []).forEach(item => featureSides(item).forEach(side => {
+  (features?.rough ?? []).forEach(item => (item.side === 'back' ? [] : featureSides(item)).forEach(side => {
     tracePath(context, [...featureLine(nodes, item, side, edge, project), ...featureLine(nodes, item, side, edge + item.width, project).reverse()]);
     context.closePath(); context.fillStyle = '#2f7440'; context.fill();
   }));
@@ -3497,7 +3502,10 @@ async function overwriteCourseFile(chooseAgain) {
     await writable.write(JSON.stringify(brief, null, 2));
     await writable.close();
     await databaseWrite('settings', { key, handle });
-    say(`「${handle.name}」へ上書き保存しました（${new Date().toLocaleTimeString('ja-JP')}）。`);
+    // ファイルとブラウザ内のコースがずれないように、反映も一緒に行う。
+    try { await applyLayoutDraft(); }
+    catch (error) { say(`「${handle.name}」へは保存しましたが、コースへ反映できませんでした: ${error.message}`); return; }
+    say(`「${handle.name}」へ上書き保存し、コースへ反映しました（${new Date().toLocaleTimeString('ja-JP')}）。`);
   } catch (error) {
     if (error.name === 'AbortError') return;
     say(error.name === 'NotFoundError' ? '保存先のファイルが見つかりません。「保存先を選び直す」を押してください。' : `保存できませんでした: ${error.message}`);
@@ -3566,21 +3574,29 @@ window.addEventListener('message', event => {
   if (features) hole.layout.features = features;
   if (objects) hole.layout.objects = objects;
   try { validateCourseBrief(next); }
-  catch (error) { ui.layoutPreviewSummary.textContent = `仮想空間の登録内容を取り込めませんでした: ${error.message}`; return; }
+  catch (error) {
+    ui.layoutPreviewSummary.textContent = `仮想空間の登録内容を取り込めませんでした: ${error.message}`;
+    event.source?.postMessage({ type: 'fairway-atelier:virtual-layout-rejected', reason: error.message }, location.origin);
+    return;
+  }
   layoutDraft = next;
   renderLayoutEditor();
   ui.layoutPreviewSummary.textContent = '仮想空間で登録した内容を下書きに取り込みました。「変更をコースへ反映」で保存します。';
   event.source?.postMessage({ type: 'fairway-atelier:virtual-layout-applied' }, location.origin);
 });
+async function applyLayoutDraft() {
+  const generated = buildCourseFromBrief(layoutDraft);
+  activateGeneratedCourse(generated, layoutDraft, state.activeCourseId);
+  await saveActiveCourseSnapshot();
+  setMessage(`「${state.courseTitle}」のレイアウト変更を反映しました。`);
+  updateUI(); drawCourse();
+}
 ui.applyLayoutChanges.addEventListener('click', async () => {
   if (!layoutDraft) return;
   try {
-    const generated = buildCourseFromBrief(layoutDraft);
-    activateGeneratedCourse(generated, layoutDraft, state.activeCourseId);
-    await saveActiveCourseSnapshot();
-    ui.layoutEditorDialog.close();
-    setMessage(`「${state.courseTitle}」のレイアウト変更を反映しました。JSONとして保存する場合は、もう一度レイアウト編集を開いてください。`);
-    updateUI(); drawCourse();
+    await applyLayoutDraft();
+    // 画面は閉じず、続けて編集やレビューができるようにする。
+    ui.layoutPreviewSummary.textContent = `コースへ反映しました（${new Date().toLocaleTimeString('ja-JP')}）。このまま編集を続けられます。`;
   } catch (error) { ui.layoutPreviewSummary.textContent = `変更を反映できませんでした: ${error.message}`; }
 });
 ui.courseFile.addEventListener('change', async () => {

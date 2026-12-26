@@ -39,8 +39,14 @@
             <p>ここに見た目や配置の希望を書き、コピーした内容をこのチャットへ貼り付けてください。ポイントIDは自由に参照できます。</p>
             <label for="promptInput">修正内容</label>
             <textarea id="promptInput" rows="5" placeholder="例: pt-h01-001 の右側、フェアウェイに少し張り出す位置へ浅いバンカーを置く"></textarea>
+            <button id="sendEditRequest" class="primary-button" type="button" hidden>依頼を送る</button>
             <button id="copyEditRequest" class="primary-button" type="button">修正依頼をコピー</button>
             <output id="rebuildStatus" class="rebuild-status">視点・対象ホール・ポイントIDを添えてコピーします。</output>
+          </section>
+          <section id="proposalSection" class="review-section prompt-section" hidden>
+            <h2>AI の提案</h2>
+            <output id="proposalStatus" class="rebuild-status"></output>
+            <button id="proposalApply" class="primary-button" type="button" hidden>提案を反映</button>
           </section>
           <section class="review-section prompt-section">
             <h2>コースデータの登録</h2>
@@ -61,6 +67,7 @@
         </aside>
       </section>
     </main>
+    <script src="../course-data.js"></script>
     <script type="module" src="../review.js"></script>
   </body>
 </html>
