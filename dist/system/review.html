@@ -43,16 +43,16 @@
             <output id="rebuildStatus" class="rebuild-status">視点・対象ホール・ポイントIDを添えてコピーします。</output>
           </section>
           <section class="review-section prompt-section">
-            <h2>傾斜データの登録</h2>
-            <p>修正内容に傾斜を書いて依頼し、返ってきた JSON を貼り付けます。登録した傾斜だけが、プレイの打球に影響します。</p>
-            <label for="slopeInput">傾斜データ（JSON）</label>
+            <h2>コースデータの登録</h2>
+            <p>依頼への回答の JSON を貼り付けます。フェアウェイ幅、グリーン、ラフ・OB・樹木、バンカー・池、傾斜を、すぐに反映します。</p>
+            <label for="slopeInput">コースデータ（JSON）</label>
             <textarea id="slopeInput" rows="4" placeholder='{"slopes":[{"area":"rough","side":"both","percent":10}]}'></textarea>
             <button id="slopeRegister" class="primary-button" type="button">このホールに登録</button>
             <button id="slopeClear" type="button">このホールの傾斜を削除</button>
             <output id="slopeStatus" class="rebuild-status"></output>
             <output id="slopeList" class="rebuild-status" style="white-space: pre-line"></output>
           </section>
-          <p class="review-note">修正依頼は自動でこの画面へ反映されません。傾斜は上の欄に登録するとすぐに反映します。その他の修正は、実装後にこの画面を再読み込みして確認します。</p>
+          <p class="review-note">修正依頼は自動でこの画面へ反映されません。回答の JSON を上の欄に登録するとすぐに反映します。JSON で表せない修正は、実装後に確認します。</p>
         </aside>
       </section>
     </main>

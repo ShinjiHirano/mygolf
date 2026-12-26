@@ -380,6 +380,33 @@ function toggleGreen() {
   scene.requestDraw();
 }
 
+/* ---- アバターの見せ方 ---- */
+// ラインや狙いの目安が隠れないようにする。「自動」は、グリーンとカラーで構えている間だけ半透明。
+const AVATAR_VIEWS = [['auto', '自動'], ['faded', '半透明'], ['hidden', '非表示']];
+const AVATAR_VIEW_KEY = 'fairway.avatarView';
+let avatarView = 0;
+try { avatarView = Math.max(0, AVATAR_VIEWS.findIndex(([id]) => id === localStorage.getItem(AVATAR_VIEW_KEY))); } catch { /* 保存できない環境では自動 */ }
+const layer = document.createElement('canvas');
+function labelAvatarView() { $('#avatarView').textContent = `アバター：${AVATAR_VIEWS[avatarView][1]}`; }
+function cycleAvatarView() {
+  avatarView = (avatarView + 1) % AVATAR_VIEWS.length;
+  try { localStorage.setItem(AVATAR_VIEW_KEY, AVATAR_VIEWS[avatarView][0]); } catch { /* 表示の切り替えは続ける */ }
+  labelAvatarView(); scene.requestDraw();
+}
+// 体の部品が透けて重ならないように、別の画面に描いてからまとめて薄くする。
+function drawGolferView(ctx, unitSize, place) {
+  const [view] = AVATAR_VIEWS[avatarView];
+  if (view === 'hidden') return;
+  const onGreen = !state.holed && ['green', 'fringe'].includes(lieAt(golfer.anchor ?? state.ball));
+  if (view === 'auto' && !onGreen) { golfer.draw3d(ctx, unitSize, place); return; }
+  const { width, height } = scene.canvas;
+  if (layer.width !== width || layer.height !== height) Object.assign(layer, { width, height });
+  const off = layer.getContext('2d');
+  off.clearRect(0, 0, width, height);
+  golfer.draw3d(off, unitSize, place);
+  ctx.save(); ctx.globalAlpha = .35; ctx.drawImage(layer, 0, 0); ctx.restore();
+}
+
 /* ---- 描画（review.js が景色を描いた後に呼ぶ） ---- */
 play.overlay = (ctx) => {
   const { canvas } = scene, ready = !state.motion && !state.done;
@@ -397,7 +424,7 @@ function drawAvatarAndBall(ctx) {
   const f = forwardOf(yaw), r = rightOf(yaw), base = ground(origin), h = golfer.height;
   const world = ([along, up, side]) => ({ x: origin.x + (f.x * along + r.x * side) * h, y: origin.y + (f.y * along + r.y * side) * h, z: base + up * h + .03 });
   const stance = scene.project(world([0, .5, -.3]));
-  if (stance) golfer.draw3d(ctx, stance.scale * h, (q) => {
+  if (stance) drawGolferView(ctx, stance.scale * h, (q) => {
     const point = scene.project(world(q));
     return point ? { x: point.x, y: point.y, depth: -point.depth } : { x: -9999, y: -9999, depth: 0 };
   });
@@ -734,6 +761,7 @@ window.addEventListener('keydown', (event) => {
   const step = event.shiftKey ? 5 : .5;
   const action = { ArrowLeft: () => nudge(-step), ArrowRight: () => nudge(step), ArrowUp: () => cycleClub(-1), ArrowDown: () => cycleClub(1), Escape: () => { resetSwing(); update(); }, Space: () => { if (!event.repeat) press(); } }[event.code];
   if (event.code === 'KeyG') { toggleGreen(); return; }
+  if (event.code === 'KeyV') { if (!event.repeat) cycleAvatarView(); return; }
   if (event.code === 'KeyC') { if (!putting()) setGrip((state.grip + 1) % GRIPS.length); return; }
   if (!action) return;
   event.preventDefault();
@@ -751,6 +779,8 @@ window.addEventListener('keyup', (event) => { if (event.code === 'Space') { even
 window.addEventListener('blur', () => { if (swing.phase === 'top' || swing.phase === 'putt-strength') resetSwing(); });
 window.addEventListener('resize', () => scene.requestDraw());
 document.querySelectorAll('#greenInfo, #scoutGreen').forEach((button) => button.addEventListener('click', () => { button.blur(); toggleGreen(); }));
+labelAvatarView();
+$('#avatarView').addEventListener('click', (event) => { event.currentTarget.blur(); cycleAvatarView(); });
 $('#aimLeft').addEventListener('click', (event) => nudge(event.shiftKey ? -5 : -.5));
 $('#aimRight').addEventListener('click', (event) => nudge(event.shiftKey ? 5 : .5));
 $('#aimPin').addEventListener('click', (event) => { event.currentTarget.blur(); aimAtPin(); });

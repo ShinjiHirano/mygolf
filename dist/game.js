@@ -3511,6 +3511,25 @@ window.addEventListener('message', event => {
     ui.layoutPreviewSummary.textContent = '仮想空間生成指示をレイアウトへ保存しました。JSON保存または変更をコースへ反映すると次回以降も利用できます。';
   }
 });
+// 仮想空間レビューで登録した幅・グリーン・要素を、編集中の下書きへ取り込む。
+window.addEventListener('message', event => {
+  const message = event.data;
+  if (event.origin !== location.origin || message?.type !== 'fairway-atelier:virtual-layout' || !layoutDraft || message.courseTitle !== layoutDraft.title || !message.layout) return;
+  const next = cloneCourseData(layoutDraft), hole = next.holes.find(item => item.number === message.holeNumber);
+  if (!hole) return;
+  editableRoute(hole);
+  const { widths, green, features, objects } = message.layout;
+  hole.layout.nodes.forEach(node => { node.width = widths?.[node.id] ?? node.width; });
+  if (green) hole.layout.green = green;
+  if (features) hole.layout.features = features;
+  if (objects) hole.layout.objects = objects;
+  try { validateCourseBrief(next); }
+  catch (error) { ui.layoutPreviewSummary.textContent = `仮想空間の登録内容を取り込めませんでした: ${error.message}`; return; }
+  layoutDraft = next;
+  renderLayoutEditor();
+  ui.layoutPreviewSummary.textContent = '仮想空間で登録した内容を下書きに取り込みました。「変更をコースへ反映」で保存します。';
+  event.source?.postMessage({ type: 'fairway-atelier:virtual-layout-applied' }, location.origin);
+});
 ui.applyLayoutChanges.addEventListener('click', async () => {
   if (!layoutDraft) return;
   try {
