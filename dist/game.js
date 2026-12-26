@@ -109,6 +109,11 @@ function referencedPointIds(layout) {
 function validateFeatures(features, fail) {
   if (!features || typeof features !== 'object' || Array.isArray(features)) fail('features');
   Object.entries(features).forEach(([type, value]) => {
+    if (type === 'greenSurround') {
+      if (!value || !isNumberIn(value.fromClock, 0, 12) || !isNumberIn(value.toClock, 0, 12) || !isNumberIn(value.gap, 0, 20) || !isNumberIn(value.pathWidth, .5, 6) || !isNumberIn(value.percent, 0, 60)) fail('features.greenSurround の値');
+      if (value.trees && (!isNumberIn(value.trees.spacing, 3, 30) || !isNumberIn(value.trees.height, 2, 30) || !isNumberIn(value.trees.radius, .5, 15))) fail('features.greenSurround.trees の値');
+      return;
+    }
     if (!FEATURE_TYPES[type]) fail(`features.${type}`);
     if (type !== 'approach' && (!Array.isArray(value) || value.length > 40)) fail(`features.${type}`);
     (type === 'approach' ? [value] : value).forEach(item => {
@@ -349,7 +354,7 @@ function buildHoleFromBrief(briefHole, random, style) {
   const finalSegment = routeNodes.length > 1 ? { x: greenNode.x - routeNodes[routeNodes.length - 2].x, y: greenNode.y - routeNodes[routeNodes.length - 2].y } : { x: 0, y: 1 };
   const greenRotation = Math.atan2(finalSegment.y, finalSegment.x) + (greenShape.angle ?? 0) * Math.PI / 180;
   const objects = layout?.objects;
-  const anchoredHazard = (object, fallback) => object ? (() => { const point = routeAnchorFrame(routeNodes, object.anchor); return { x: point.x, y: point.y, rx: object.rx, ry: object.ry, rotation: point.rotation + (object.angle ?? 0) * Math.PI / 180 }; })() : fallback;
+  const anchoredHazard = (object, fallback) => object ? (() => { const point = routeAnchorFrame(routeNodes, object.anchor); return { x: point.x, y: point.y, rx: object.rx, ry: object.ry, shape: object.shape, rotation: point.rotation + (object.angle ?? 0) * Math.PI / 180 }; })() : fallback;
   const waterObjects = objects?.waters ?? (objects?.water ? [objects.water] : []);
   const bunkerObjects = objects?.bunkers ?? (objects?.bunker ? [objects.bunker] : []);
   const placedTrees = (objects?.trees ?? []).map(tree => {
@@ -469,7 +474,7 @@ function drawLayoutPreview() {
   const placedWaters = briefHole.layout.objects.waters;
   const previewWaters = placedWaters.length ? placedWaters.map(water => {
     const frame = routeAnchorFrame(nodes, water.anchor);
-    return { x: frame.x, y: frame.y, rx: water.rx, ry: water.ry, rotation: frame.rotation + (water.angle ?? 0) * Math.PI / 180 };
+    return { x: frame.x, y: frame.y, rx: water.rx, ry: water.ry, shape: water.shape, rotation: frame.rotation + (water.angle ?? 0) * Math.PI / 180 };
   }) : generated.hazards.waters;
   const drawRibbon = (extra, color) => {
     const left = [], right = [];
@@ -496,12 +501,12 @@ function drawLayoutPreview() {
   previewWaters.forEach(water => {
     const p = project(water), rx = water.rx * scale, ry = water.ry * scale, rotation = -water.rotation;
     previewContext.save(); previewContext.globalAlpha = 1; previewContext.globalCompositeOperation = 'source-over';
-    previewContext.beginPath(); previewContext.ellipse(p.x, p.y, rx, ry, rotation, 0, Math.PI * 2);
+    previewContext.beginPath(); traceHazard(previewContext, p, rx, ry, rotation, water.shape);
     previewContext.fillStyle = '#238fbd'; previewContext.fill(); previewContext.strokeStyle = '#b6efff'; previewContext.lineWidth = 3; previewContext.stroke();
     previewContext.fillStyle = '#e5faff'; previewContext.font = '800 12px system-ui'; previewContext.textAlign = 'center'; previewContext.fillText('池', p.x, p.y + 4); previewContext.restore();
   });
   generated.hazards.bunkers.forEach(bunker => {
-    const p = project(bunker); previewContext.fillStyle = '#e6ca7c'; previewContext.beginPath(); previewContext.ellipse(p.x, p.y, bunker.rx * scale, bunker.ry * scale, -bunker.rotation, 0, Math.PI * 2); previewContext.fill();
+    const p = project(bunker); previewContext.fillStyle = '#e6ca7c'; previewContext.beginPath(); traceHazard(previewContext, p, bunker.rx * scale, bunker.ry * scale, -bunker.rotation, bunker.shape); previewContext.fill();
   });
   generated.trees.forEach(tree => { const p = project(tree); previewContext.fillStyle = '#17472e'; previewContext.beginPath(); previewContext.arc(p.x, p.y, 7, 0, Math.PI * 2); previewContext.fill(); });
   // グリーンはフェアウェイ端と独立しているため、常に明確な緑の楕円として描く。
@@ -1299,7 +1304,14 @@ function inHazard(point, hazard) {
   const cos = Math.cos(hazard.rotation), sin = Math.sin(hazard.rotation);
   const dx = point.x - hazard.x, dy = point.y - hazard.y;
   const x = dx * cos + dy * sin, y = -dx * sin + dy * cos;
+  if (hazard.shape === 'rect') return Math.abs(x) <= hazard.rx && Math.abs(y) <= hazard.ry;
   return x * x / (hazard.rx * hazard.rx) + y * y / (hazard.ry * hazard.ry) <= 1;
+}
+function traceHazard(context, p, rx, ry, rotation, shape) {
+  if (shape !== 'rect') return context.ellipse(p.x, p.y, rx, ry, rotation, 0, Math.PI * 2);
+  const cos = Math.cos(rotation), sin = Math.sin(rotation);
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, v], index) => context[index ? 'lineTo' : 'moveTo'](p.x + u * rx * cos - v * ry * sin, p.y + u * rx * sin + v * ry * cos));
+  context.closePath();
 }
 
 // 弾道の高さと木の高さ帯を照合する。低い球は葉の下を、高い球は樹冠の上を通れる。
@@ -3466,6 +3478,35 @@ ui.saveLayoutJson.addEventListener('click', () => {
   try { validateCourseBrief(layoutDraft); downloadCourseBrief(layoutDraft); }
   catch (error) { ui.layoutPreviewSummary.textContent = `保存できませんでした: ${error.message}`; }
 });
+// 選んだファイルへ直接書き込む（Chrome・Edge）。保存先はコース名ごとにブラウザへ覚えておく。
+async function overwriteCourseFile(chooseAgain) {
+  if (!layoutDraft) return;
+  const say = message => { ui.layoutPreviewSummary.textContent = message; };
+  try {
+    validateCourseBrief(layoutDraft);
+    const brief = cloneCourseData(layoutDraft), key = `save-file:${brief.title}`;
+    let handle = chooseAgain ? null : (await databaseRead('settings', key))?.handle;
+    if (!handle) [handle] = await window.showOpenFilePicker({ types: [{ description: 'コース諸元 JSON', accept: { 'application/json': ['.json'] } }] });
+    if (await handle.queryPermission({ mode: 'readwrite' }) !== 'granted' && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') { say('書き込みが許可されなかったので、保存していません。'); return; }
+    // 別のコースや別の種類のファイルを、うっかり上書きしない。
+    const current = await (await handle.getFile()).text();
+    let title = null;
+    try { title = JSON.parse(current).title; } catch { /* JSON でないファイルは下で確かめる */ }
+    if (current.trim() && title !== brief.title && !window.confirm(`「${handle.name}」は「${brief.title}」のファイルではないようです。上書きしますか？`)) { say('保存していません。'); return; }
+    const writable = await handle.createWritable();
+    await writable.write(JSON.stringify(brief, null, 2));
+    await writable.close();
+    await databaseWrite('settings', { key, handle });
+    say(`「${handle.name}」へ上書き保存しました（${new Date().toLocaleTimeString('ja-JP')}）。`);
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    say(error.name === 'NotFoundError' ? '保存先のファイルが見つかりません。「保存先を選び直す」を押してください。' : `保存できませんでした: ${error.message}`);
+  }
+}
+const overwriteButtons = [document.querySelector('#overwriteLayoutFile'), document.querySelector('#chooseLayoutFile')];
+if (window.showOpenFilePicker && overwriteButtons.every(Boolean)) {
+  overwriteButtons.forEach((button, index) => { button.hidden = false; button.addEventListener('click', () => overwriteCourseFile(index === 1)); });
+}
 function openVirtualSpace(page) {
   if (!layoutDraft) return;
   const reviewId = `review-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;

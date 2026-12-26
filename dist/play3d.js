@@ -20,8 +20,8 @@ const CLUBS = {
 };
 // ヘッドスピードに合わせて距離を伸び縮みさせる（パターを除く）。
 for (const [key, club] of Object.entries(CLUBS)) if (key !== 'putter') club[1] *= headSpeedFactor(speed);
-const LIE_NAMES = { tee: 'ティー', fairway: 'フェアウェイ', approach: '花道', firstcut: 'ファーストカット', rough: 'ラフ', bunker: 'バンカー', fringe: 'カラー', green: 'グリーン', water: '池', ob: 'OB' };
-const DECELERATION = { green: 1.1, fringe: 2.2, approach: 3.5, fairway: 4, tee: 4, firstcut: 6, rough: 9, ob: 9, bunker: 30, water: 30 };
+const LIE_NAMES = { tee: 'ティー', fairway: 'フェアウェイ', approach: '花道', firstcut: 'ファーストカット', rough: 'ラフ', bunker: 'バンカー', fringe: 'カラー', green: 'グリーン', water: '池', ob: 'OB', cartpath: 'カート道' };
+const DECELERATION = { green: 1.1, fringe: 2.2, approach: 3.5, fairway: 4, tee: 4, firstcut: 6, rough: 9, ob: 9, bunker: 30, water: 30, cartpath: 1.4 };
 const BACKSWING_MS = 780, PUTT_BACKSWING_MS = 1900, DOWNSWING_MS = 760, NO_IMPACT_MS = 980;
 const CUP_RADIUS = .12, CUP_SPEED = 1.7; // 画面で遊びやすいように、実物より少し入りやすくする
 
@@ -180,7 +180,7 @@ function loadHole(index) {
 }
 
 function update() {
-  ui.distance.textContent = `${yards(dist(state.ball, cup()))} yd`;
+  ui.distance.textContent = `${yards(dist(state.ball, cup()))} yd${scene.cupTier() ? `（${scene.cupTier()}）` : ''}`;
   ui.lie.textContent = lieName();
   ui.strokes.textContent = state.strokes;
   const wind = windView();
@@ -839,7 +839,7 @@ function tick(now) {
     if (motion.waiting > 0) motion.waiting = Math.max(0, motion.waiting - dt * 1000);
     else if (motion.phase === 'fly') fly(motion, dt);
     else roll(motion, dt);
-    ui.distance.textContent = `${yards(dist(state.ball, cup()))} yd`;
+    ui.distance.textContent = `${yards(dist(state.ball, cup()))} yd${scene.cupTier() ? `（${scene.cupTier()}）` : ''}`;
     if (state.motion && !motion.waiting) ui.shot.textContent = shotDistance(motion);
   }
   const moved = golfer.update(now, swing, ui.club.value, busy());
