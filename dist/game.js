@@ -3487,7 +3487,7 @@ function openVirtualSpace(page) {
   }
 }
 ui.openVirtualReview.addEventListener('click', () => openVirtualSpace('review.html'));
-document.querySelector('#openVirtualPlay').addEventListener('click', () => openVirtualSpace('play3d.html'));
+document.querySelector('#openVirtualPlay').addEventListener('click', () => openVirtualSpace('../play/'));
 window.addEventListener('message', event => {
   if (event.origin !== location.origin) return;
   const message = event.data;

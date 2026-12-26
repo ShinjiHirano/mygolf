@@ -10,7 +10,7 @@ const reviewId = new URLSearchParams(location.search).get('review');
 const storageKey = reviewId ? `fairway-atelier-review:${reviewId}` : null;
 let review;
 try { review = storageKey ? JSON.parse(localStorage.getItem(storageKey) ?? 'null') : null; } catch { review = null; }
-// プレイ画面（play3d.html）はこの描画を借りる。視点と打球は play3d.js が動かす。
+// プレイ画面（play/）はこの描画を借りる。視点と打球は play3d.js が動かす。
 const play = window.playMode ?? null;
 if (play) review = play.review;
 
@@ -249,9 +249,16 @@ function greenTerrainDelta(x, y) {
 // { area: 'rough', side: 'left' | 'right' | 'both', percent, fromYd, toYd }  percent が正なら外側へ上る土手
 // { area: 'fairway', side: 'left' | 'right', percent, fromYd, toYd }         side の側が高い
 // fromYd と toYd はティーからのルート上の距離。省くと全区間。
+// 代わりに from / to（{ pointId, distance }）でポイントを基準にもできる。distance は m で、正はグリーン側。
+function resolvedSlopes() {
+  const route = nodes(), ids = new Set([...route, ...(route.markers ?? [])].map(item => item.id));
+  // 基準のポイントが削除された指定は、別の区間に化けないように使わない。
+  const slopes = (hole().layout?.virtualSpaceGeneration?.slopes ?? []).filter(item => [item.from, item.to].every(end => !end || ids.has(end.pointId)));
+  return resolveFeatures(route, { slopes }).slopes;
+}
 function slopeDelta(nearest) {
-  const slopes = hole().layout?.virtualSpaceGeneration?.slopes;
-  if (!slopes?.length) return 0;
+  const slopes = resolvedSlopes();
+  if (!slopes.length) return 0;
   const along = nearest.progress * routeLength() / .9144, lateral = nearest.lateral, width = nearest.width;
   const frame = greenFrame(), point = nearest.point;
   // グリーンとその周りには傾斜を付けず、手前でなめらかに戻す。
@@ -520,23 +527,42 @@ function drawRoute() {
   }
   context.stroke(); context.setLineDash([]);
   if (!ui.showPoints.checked) return;
-  source.forEach((node, index) => {
+  // 目印ポイントも、経路ポイントと同じプレートで色を変えて示す。
+  const total = routeLength(source) || 1;
+  const markers = (source.markers ?? []).map(marker => {
+    const progress = Math.max(0, Math.min(1, pointAlong(source, marker.id) / total));
+    return { ...routeAt(progress, source), id: marker.id, kind: 'marker', previous: routeAt(Math.max(0, progress - .01), source), next: routeAt(Math.min(1, progress + .01), source) };
+  });
+  const points = source.map((node, index) => ({ ...node, previous: source[Math.max(0, index - 1)], next: source[Math.min(source.length - 1, index + 1)] }));
+  [...points, ...markers].forEach(node => {
     if (node.kind === 'green') return;
     const tagHeight = terrainHeight(node.x, node.y) + .65;
     if (isTerrainOccluded(node, tagHeight)) return;
-    const previous = source[Math.max(0, index - 1)], next = source[Math.min(source.length - 1, index + 1)];
+    const { previous, next } = node;
     const dx = next.x - previous.x, dy = next.y - previous.y, length = Math.hypot(dx, dy) || 1;
     const forward = { x: dx / length, y: dy / length }, lateral = { x: forward.y, y: -forward.x };
+    // 目印は配置の基準にするので、遠くからも分かるように立て札を立てる。文字の大きさは距離で変えない。
+    if (node.kind === 'marker') {
+      const ground = terrainHeight(node.x, node.y);
+      const foot = project({ x: node.x, y: node.y, z: ground }), head = project({ x: node.x, y: node.y, z: ground + 2.5 });
+      if (foot && head) {
+        context.strokeStyle = '#ffb35c'; context.lineWidth = 2.5; context.beginPath(); context.moveTo(foot.x, foot.y); context.lineTo(head.x, head.y); context.stroke();
+        context.font = '800 18px system-ui'; context.textAlign = 'center'; context.textBaseline = 'middle';
+        const half = context.measureText(node.id).width / 2 + 7;
+        context.fillStyle = '#ffb35c'; context.fillRect(head.x - half, head.y - 24, half * 2, 24);
+        context.fillStyle = '#2b1a05'; context.fillText(node.id, head.x, head.y - 12);
+      }
+    }
     // 番号3桁だけを示す、芝上の控えめなタグプレート。
     const center = { x: node.x, y: node.y }, corners = [[-.7, -.18], [.7, -.18], [.7, .18], [-.7, .18]].map(([side, along]) => {
       const x = center.x + lateral.x * side + forward.x * along, y = center.y + lateral.y * side + forward.y * along;
       return project({ x, y, z: terrainHeight(x, y) + .12 });
     });
     if (corners.some(point => !point)) return;
-    const plateColor = node.kind === 'tee' ? '#eadb83' : node.kind === 'green' ? '#dff2d5' : '#bcdd69';
+    const plateColor = node.kind === 'tee' ? '#eadb83' : node.kind === 'marker' ? '#ffb35c' : '#bcdd69';
     context.fillStyle = plateColor; context.strokeStyle = '#244a30'; context.lineWidth = 1.2; context.beginPath(); corners.forEach((point, pointIndex) => pointIndex ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill(); context.stroke();
     // ID は空中へ浮かせず、画像テクスチャとしてプレートへ直接貼り付ける。
-    const plateLabel = node.id.match(/\d+$/)?.[0] ?? node.id;
+    const plateLabel = node.kind === 'marker' ? node.id : node.id.match(/\d+$/)?.[0] ?? node.id;
     drawTextureOnPlate(pointPlateTexture(plateLabel), corners);
   });
 }
@@ -1051,7 +1077,7 @@ function renderReviewInfo() {
   ui.title.textContent = `${review.title} — 仮想空間レビュー`;
   ui.hole.replaceChildren(); review.sourceBrief.holes.forEach((item, index) => { const option = document.createElement('option'); option.value = index; option.textContent = `HOLE ${String(item.number).padStart(2, '0')} ・ Par ${item.par}`; ui.hole.append(option); });
   ui.hole.value = String(holeIndex); ui.holeMeta.textContent = `HOLE ${String(hole().number).padStart(2, '0')} ・ Par ${hole().par}`; ui.generationMeta.textContent = '編集レビュー';
-  ui.points.replaceChildren(); nodes().forEach(node => { const token = document.createElement('code'); token.textContent = node.id; ui.points.append(token); });
+  ui.points.replaceChildren(); [...nodes(), ...(nodes().markers ?? [])].forEach(node => { const token = document.createElement('code'); token.textContent = node.id; ui.points.append(token); });
 }
 /* ---- 傾斜データ ---- */
 // 傾斜は、生成指示への回答（このデータ）を登録して作る。形の意味は slopeDelta を参照。
@@ -1061,6 +1087,7 @@ const SLOPE_REQUEST = [
   '{"slopes":[{"area":"rough","side":"both","percent":10},{"area":"fairway","side":"right","percent":6,"fromYd":200,"toYd":330}]}',
   'area: rough / fairway。side: rough は坂を付ける側 left / right / both、fairway は高い側 left / right（ティーからグリーンを向いて）。',
   'percent: 傾き（-20〜20、0 は不可）。rough は正なら外側へ上り、負なら下る。fairway は正の値。fromYd / toYd: ティーからの距離（省略で全区間）。',
+  'ポイントが基準の区間は、fromYd / toYd の代わりに "from":{"pointId":"M1"} / "to":{...} を使う（distance で m 単位の前後をずらせる）。',
 ];
 function parseSlopes(text) {
   let data;
@@ -1069,18 +1096,23 @@ function parseSlopes(text) {
   if (!Array.isArray(list) || !list.length || list.length > 30) throw new Error('slopes に 1〜30 件の傾斜を指定してください。');
   return list.map((item, index) => {
     const fail = (reason) => { throw new Error(`${index + 1} 件目: ${reason}`); };
-    const { area, side, percent, fromYd, toYd } = item ?? {};
+    const { area, side, percent, fromYd, toYd, from, to } = item ?? {};
+    const ids = [...nodes(), ...(nodes().markers ?? [])].map((point) => point.id);
     if (!['rough', 'fairway'].includes(area)) fail('area は rough か fairway です。');
     if (!(area === 'rough' ? ['left', 'right', 'both'] : ['left', 'right']).includes(side)) fail('side を確認してください。');
     if (!Number.isFinite(percent) || !percent || Math.abs(percent) > 20 || (area === 'fairway' && percent < 0)) fail('percent を確認してください。');
     if ([fromYd, toYd].some((v) => v !== undefined && !Number.isFinite(v)) || (toYd ?? Infinity) <= (fromYd ?? 0)) fail('fromYd と toYd を確認してください。');
-    return { area, side, percent, ...(fromYd === undefined ? {} : { fromYd }), ...(toYd === undefined ? {} : { toYd }) };
+    for (const end of [from, to]) {
+      if (end !== undefined && (!ids.includes(end?.pointId) || !Number.isFinite(end.distance ?? 0))) fail(`from / to の pointId は、このホールのポイント（${ids.join(', ')}）から指定してください。`);
+    }
+    return { area, side, percent, ...(fromYd === undefined ? {} : { fromYd }), ...(toYd === undefined ? {} : { toYd }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) };
   });
 }
 function describeSlopes() {
   const sides = { left: '左', right: '右', both: '左右' };
   const lines = (hole().layout?.virtualSpaceGeneration?.slopes ?? []).map((s) => {
-    const range = s.fromYd === undefined && s.toYd === undefined ? '全区間' : `${s.fromYd ?? 0}〜${s.toYd ?? '終点'}yd`;
+    const end = (point, yd, fallback) => point ? `${point.pointId}${point.distance ? `${point.distance > 0 ? '+' : ''}${point.distance}m` : ''}` : yd === undefined ? fallback : `${yd}yd`;
+    const range = [s.fromYd, s.toYd, s.from, s.to].every((v) => v === undefined) ? '全区間' : `${end(s.from, s.fromYd, 'ティー')}〜${end(s.to, s.toYd, '終点')}`;
     return s.area === 'rough' ? `${sides[s.side]}ラフ：外側へ${s.percent > 0 ? '上る' : '下る'} ${Math.abs(s.percent)}%（${range}）` : `フェアウェイ：${sides[s.side]}が高い ${s.percent}%（${range}）`;
   });
   ui.slopeList.textContent = lines.join('\n') || 'このホールに傾斜データはありません。';
@@ -1106,7 +1138,7 @@ async function copyEditRequest() {
     `コース: ${review.title}`,
     `対象: HOLE ${String(hole().number).padStart(2, '0')} / Par ${hole().par}`,
     `表示視点: ${camera.mode === 'walk' ? '歩行（プレイヤー目線）' : '自由視点'} / 位置 x:${camera.x.toFixed(1)}, y:${camera.y.toFixed(1)}, z:${camera.z.toFixed(1)} / 向き:${yaw.toFixed(0)}° / 仰角:${pitch.toFixed(0)}°`,
-    `参照可能なポイントID: ${nodes().map(node => node.id).join(', ')}`,
+    `参照可能なポイントID: ${[...nodes(), ...(nodes().markers ?? [])].map(node => node.id).join(', ')}`,
     '',
     '修正希望:',
     request,

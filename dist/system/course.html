@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#073a2f" />
+    <meta name="description" content="個人用の小さなゴルフゲーム試作" />
+    <title>Fairway Atelier</title>
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">PERSONAL GOLF PROTOTYPE</p>
+          <h1>Fairway Atelier</h1>
+          <p id="courseName" class="course-name">福岡・丘陵モデルコース</p>
+        </div>
+        <div class="topbar-actions">
+          <button id="scoreCard" class="hole-card" type="button" aria-haspopup="dialog" aria-label="スコアカードを開く" title="スコアカードを開く">
+            <span id="holeNumber">HOLE 01 / 03</span>
+            <strong id="holePar">Par 4</strong>
+            <span class="scorecard-cue" aria-hidden="true">▦</span>
+          </button>
+          <a class="minor-button header-settings" href="./">システムトップ</a>
+          <button id="openSettings" class="minor-button header-settings" type="button">設定</button>
+        </div>
+      </header>
+
+      <section class="statusbar" aria-label="プレイ状況">
+        <div><span>残り</span><strong id="distance">178 yd</strong></div>
+        <div><span>ライ</span><strong id="lie">ティー</strong></div>
+        <div><span>風</span><strong id="wind">↗ 3.2 m/s</strong></div>
+        <div><span>打数</span><strong id="strokes">0</strong></div>
+        <div class="status-next" aria-label="次の操作"><button id="nextPoint" class="minor-button" type="button" hidden>次へ</button><button id="nextHole" class="minor-button" type="button" hidden>次へ</button></div>
+      </section>
+
+      <section id="playScreen" class="mobile-screen play-screen" aria-label="キャディからのコメント">
+        <p class="caddie-row" role="status"><span class="caddie-label">キャディ</span><span id="message">フェアウェイ中央を狙ってみよう。</span></p>
+      </section>
+
+      <section class="course-stage" aria-label="ゴルフコース">
+        <canvas id="course" width="1200" height="700" aria-label="コースの俯瞰図"></canvas>
+        <div class="green-key" id="greenKey" hidden>
+          <span class="slope-sample">↘</span><span>青矢印の矢尻 = 下り</span><span>格子 = グリーン内の高低差</span>
+          <span class="grain-sample"></span><span id="readingSummary">芝目を読む</span>
+        </div>
+        <label class="course-view-height" for="viewHeight">
+          <span>目線</span>
+          <span class="height-scale"><span class="height-high" aria-hidden="true">高</span><input id="viewHeight" type="range" min="0" max="2" step="0.05" value="1" aria-label="視線の高さ" /><span class="height-low" aria-hidden="true">低</span></span>
+          <output id="viewHeightValue">標準</output>
+        </label>
+        <div class="course-shot-controls" aria-label="ショット準備">
+          <div class="course-top-controls">
+            <label class="course-club-control" for="club"><span>クラブ</span><select id="club"><option value="driver">Driver</option><option value="wood3">3 Wood</option><option value="wood5">5 Wood</option><option value="hybrid">Hybrid</option><option value="iron4">4 Iron</option><option value="iron5">5 Iron</option><option value="iron6">6 Iron</option><option value="iron7" selected>7 Iron</option><option value="iron8">8 Iron</option><option value="iron9">9 Iron</option><option value="pw">PW</option><option value="gw">GW</option><option value="sw">SW</option><option value="lw">LW</option><option value="putter">Putter</option></select></label>
+            <label class="course-shape-control" for="shotShape"><span>球筋</span><select id="shotShape"><option value="straight">ストレート</option><option value="draw">ドロー</option><option value="fade">フェード</option><option value="hook">フック</option><option value="slice">スライス</option></select></label>
+            <output id="clubDistance" class="club-distance">基準を計算中</output>
+            <span id="treeClearanceLabel" class="tree-label" hidden>前方の木</span><output id="treeClearance" class="club-distance tree-clearance" hidden></output>
+          </div>
+          <div class="course-side-controls">
+            <input id="power" type="hidden" value="80" />
+            <output id="powerValue" hidden>80%</output>
+            <label class="course-vertical-control" for="grip"><span>短く</span><output id="gripValue">標準</output><input id="grip" type="range" min="0" max="100" value="0" /></label>
+          </div>
+          <div class="course-aim-control">
+            <label for="aim">微調整 <output id="aimValue">0°</output><button id="openAimMap" type="button">方位を決める</button></label>
+            <div class="course-aim-adjust">
+              <input id="aim" type="range" min="-28" max="28" step="0.5" value="0" />
+              <span class="aim-nudge-buttons" aria-label="狙いの微調整">
+                <button id="aimLeft" type="button" aria-label="狙いを左へ0.5度">◀</button>
+                <button id="aimRight" type="button" aria-label="狙いを右へ0.5度">▶</button>
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="trajectoryPanel" class="trajectory-panel course-trajectory" aria-label="弾道断面">
+        <div><strong>弾道断面</strong><span id="trajectorySummary"></span></div>
+        <canvas id="trajectory" width="560" height="160" aria-label="狙い線に沿った弾道、ピン、木の高さの断面図"></canvas>
+        <p>旗はピン位置、黄色の点線は予測弾道です。横風・横回転による左右のずれは含みません。</p>
+      </section>
+
+      <section id="swingPanel" class="swing-panel" aria-label="ショットタイミング">
+        <div class="swing-track-wrap">
+          <div id="swingTrack" class="swing-track" aria-hidden="true">
+            <span class="swing-target-zone"></span><span class="swing-power-zone"></span><span class="swing-putt-reference"></span><span class="swing-center-line"></span><span id="swingMarker" class="swing-marker"></span>
+          </div>
+        </div>
+        <p id="swingFeedback" class="swing-feedback" role="status" hidden></p>
+        <button id="hit" class="hit-button swing-hit" type="button" title="長押しで振り上げ、離して切り返し、中央でもう一度押す（Space でも操作できます）">スイング<br /><small>Space</small></button>
+      </section>
+
+      <section id="settingsScreen" class="mobile-screen settings-screen" aria-label="ラウンド設定" hidden>
+        <header class="screen-heading"><div><p class="eyebrow">ROUND SETTINGS</p><h2>ラウンド設定</h2></div><button id="closeSettings" class="minor-button" type="button">コースへ戻る</button></header>
+        <div class="control-group reading-controls">
+          <label class="toggle"><input id="readGreen" type="checkbox" checked /> <span>グリーンを読む</span></label>
+          <label for="experience">経験 <output id="experienceValue">中級 50</output></label>
+          <input id="experience" type="range" min="0" max="100" value="50" />
+          <label for="headSpeed">ヘッド速度 <output id="headSpeedValue">35 m/s</output></label>
+          <input id="headSpeed" type="range" min="25" max="60" step="0.5" value="35" />
+          <button id="studio" class="studio-button" type="button">地形を調整</button>
+          <button id="importCourse" class="minor-button" type="button">コース諸元JSONを読み込む</button>
+          <button id="openLayoutEditor" class="minor-button" type="button" disabled>コースレイアウトを編集</button>
+          <p id="layoutEditorHint">コース諸元JSONを読み込むと、ホールごとの設計意図を画面上で調整できます。</p>
+          <section class="course-library" aria-labelledby="courseLibraryTitle">
+            <div><h3 id="courseLibraryTitle">マイコース</h3><output id="courseLibraryInfo">登録コースを読み込み中…</output></div>
+            <label for="savedCourses">コース</label>
+            <select id="savedCourses" aria-label="登録済みコース"></select>
+            <div class="course-library-actions">
+              <button id="loadSavedCourse" class="minor-button" type="button">選択して開始</button>
+              <button id="deleteSavedCourse" class="minor-button" type="button">登録から削除</button>
+            </div>
+          </section>
+          <section class="round-resume" aria-labelledby="roundResumeTitle">
+            <div><h3 id="roundResumeTitle">ラウンドの続き</h3><output id="roundResumeInfo">保存済みラウンドを確認中…</output></div>
+            <button id="resumeRound" class="minor-button" type="button" disabled>続きをプレイ</button>
+          </section>
+          <div class="round-settings">
+            <label for="roundMode">プレイ</label>
+            <select id="roundMode"><option value="official">公式ラウンド</option><option value="practice">練習ラウンド</option></select>
+            <label id="practiceHoleLabel" for="practiceHole" hidden>練習ホール</label>
+            <select id="practiceHole" hidden><option value="0">HOLE 01</option><option value="1" selected>HOLE 02</option><option value="2">HOLE 03</option></select>
+            <div id="practiceWindControls" class="practice-wind-settings" hidden>
+              <span>練習の風</span>
+              <label for="practiceWindDirection">方向</label>
+              <select id="practiceWindDirection"><option value="against">アゲインスト</option><option value="following">フォロー</option><option value="fromRight">右から</option><option value="fromLeft">左から</option></select>
+              <label for="practiceWindStrength">強さ</label>
+              <select id="practiceWindStrength"><option value="calm">風なし</option><option value="light" selected>弱い風</option><option value="strong">強風</option></select>
+            </div>
+            <button id="startRound" class="minor-button" type="button">この設定で開始</button>
+          </div>
+          <output id="roundInfo" class="round-info">公式ラウンド：HOLE 01 から</output>
+          <button id="reset" class="minor-button" type="button">最初から</button>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="scoreDialog" aria-labelledby="scoreDialogTitle">
+      <form method="dialog" class="scorecard-panel">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">ROUND SCORE</p>
+            <h2 id="scoreDialogTitle">スコアカード</h2>
+          </div>
+          <button class="close-button" value="cancel" aria-label="閉じる">×</button>
+        </div>
+        <p id="scoreSummary" class="score-summary"></p>
+        <div class="scorecard-tabs" role="tablist" aria-label="スコア表示">
+          <button id="showCurrentScore" class="minor-button" type="button" role="tab" aria-selected="true">このラウンド</button>
+          <button id="showScoreHistory" class="minor-button" type="button" role="tab" aria-selected="false">過去のスコア</button>
+          <button id="showShotReview" class="minor-button" type="button" role="tab" aria-selected="false">ショット振り返り</button>
+        </div>
+        <div class="score-table-wrap">
+          <table class="score-table">
+            <thead><tr><th>HOLE</th><th>PAR</th><th>SCORE</th><th>±PAR</th></tr></thead>
+            <tbody id="scoreTableBody"></tbody>
+          </table>
+        </div>
+        <div id="scoreHistoryPanel" class="score-history" hidden>
+          <p id="scoreHistoryInfo"></p>
+          <div class="score-table-wrap"><table class="score-table"><thead><tr><th>日付</th><th>コース</th><th>SCORE</th><th>±PAR</th></tr></thead><tbody id="scoreHistoryBody"></tbody></table></div>
+        </div>
+        <div id="shotReviewPanel" class="shot-review" hidden>
+          <label for="reviewHole">振り返るホール</label>
+          <select id="reviewHole" aria-label="振り返るホール"></select>
+          <canvas id="shotReviewMap" width="800" height="480" aria-label="ショット停止位置の固定平面図"></canvas>
+          <p id="shotReviewInfo"></p>
+        </div>
+        <div class="dialog-actions"><button class="apply-button" value="default">コースへ戻る</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="studioDialog">
+      <form method="dialog" class="studio-panel">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">ELEVATION STUDIO</p>
+            <h2>グリーンを調整</h2>
+          </div>
+          <button class="close-button" value="cancel" aria-label="閉じる">×</button>
+        </div>
+        <p>実在コースの正確な高低差ではなく、この試作のグリーンの読み味を調整します。局所起伏は、マウンドと受けを含むゲーム内の創作です。</p>
+        <label for="courseTitle">コース名</label>
+        <input id="courseTitle" type="text" maxlength="40" value="福岡・丘陵モデルコース" />
+        <label for="slopeX">左右の傾き <output id="slopeXValue">右へ 2</output></label>
+        <input id="slopeX" type="range" min="-5" max="5" value="2" />
+        <label for="slopeY">奥行きの傾き <output id="slopeYValue">奥へ 1</output></label>
+        <input id="slopeY" type="range" min="-5" max="5" value="1" />
+        <label for="greenSpeed">グリーン速度 <output id="greenSpeedValue">標準</output></label>
+        <input id="greenSpeed" type="range" min="1" max="3" value="2" />
+        <label for="undulation">局所起伏 <output id="undulationValue">標準</output></label>
+        <input id="undulation" type="range" min="0" max="3" value="2" />
+        <label for="grainX">芝目・左右 <output id="grainXValue">左へ 2</output></label>
+        <input id="grainX" type="range" min="-5" max="5" value="-2" />
+        <label for="grainY">芝目・奥行き <output id="grainYValue">奥へ 4</output></label>
+        <input id="grainY" type="range" min="-5" max="5" value="4" />
+        <div class="dialog-actions">
+          <button id="restoreTerrain" class="minor-button" type="button">初期値に戻す</button>
+          <button id="exportCourse" class="minor-button" type="button">このコースを保存</button>
+          <button class="apply-button" value="default">プレイに戻る</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="layoutEditorDialog" aria-labelledby="layoutEditorTitle">
+      <form method="dialog" class="layout-editor-panel">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">COURSE LAYOUT</p>
+            <h2 id="layoutEditorTitle">コースレイアウトを編集</h2>
+          </div>
+          <button class="close-button" value="cancel" aria-label="閉じる">×</button>
+        </div>
+        <p class="layout-editor-note">コースの平面図（ポイントと経路の長さ）と断面図（ポイントの高度）を決めます。ポイントをクリックすると選択され、ドラッグでは選択したポイントだけが動きます。目印ポイント（M1…）はパス上を移動し、配置の基準にします。フェアウェイ幅・ハザード・樹木・OB・グリーンなどは、生成プロンプトで指定します（平面図には表示のみ）。実在コースの形状を再現するものではありません。</p>
+        <label class="layout-hole-picker" for="layoutHole">編集するホール <select id="layoutHole" aria-label="編集するホール"></select></label>
+        <canvas id="layoutPreview" width="800" height="440" aria-label="編集中コースのレイアウトプレビュー"></canvas>
+        <p id="layoutPreviewSummary" class="layout-preview-summary"></p>
+        <section class="layout-profile-section" aria-labelledby="layoutProfileTitle">
+          <div><h3 id="layoutProfileTitle">高低差の断面</h3><output id="layoutProfileSummary"></output></div>
+          <canvas id="layoutProfile" width="800" height="250" aria-label="ティーからグリーンまでの高低差断面図"></canvas>
+          <p>ティーからグリーンへ進む主経路の高さです。白いポイントを上下へドラッグして登り・下り・台地を、左右へドラッグして距離を設計できます。ほかのポイントは自動で動きません。右端のポイントがグリーンです。</p>
+        </section>
+        <section class="layout-controls" aria-label="経路の編集">
+          <div class="layout-control-row">
+            <span>主経路</span>
+            <output id="layoutNodeInfo">ティーとグリーンの2ポイント</output>
+          </div>
+          <div class="layout-control-row">
+            <span>ポイント</span>
+            <div class="choice-buttons"><button id="addLayoutNode" type="button">選択区間へ追加</button><button id="deleteLayoutNode" type="button">選択ポイントを削除</button></div>
+          </div>
+          <div class="layout-control-row">
+            <span>目印ポイント</span>
+            <div class="choice-buttons"><button id="addLayoutMarker" type="button">選択区間へ追加</button><button id="deleteLayoutMarker" type="button" disabled>選択した目印を削除</button></div>
+          </div>
+          <div class="layout-control-row">
+            <span>現在ホールのレイアウト</span>
+            <button id="resetLayoutToBrief" type="button">経路を諸元に戻す</button>
+          </div>
+        </section>
+        <p class="layout-editor-warning">ポイントの位置は個別に編集します。ポイントをドラッグしても、ほかのポイントや配置済みの要素は自動で動きません。ルート長はこの画面では固定・保存しません。</p>
+        <div class="dialog-actions layout-editor-actions">
+          <button id="saveLayoutJson" class="minor-button" type="button">JSONを保存</button>
+          <button id="openVirtualReview" class="minor-button" type="button">仮想空間をレビュー</button>
+          <button id="openVirtualPlay" class="minor-button" type="button">仮想空間でプレイ</button>
+          <button id="applyLayoutChanges" class="apply-button" type="button">変更をコースへ反映</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="aimMapDialog" aria-labelledby="aimMapTitle">
+      <form method="dialog" class="aim-map-panel">
+        <div class="dialog-heading"><div><p class="eyebrow">SHOT DIRECTION</p><h2 id="aimMapTitle">方位を決める</h2></div><button class="close-button" value="cancel" aria-label="閉じる">×</button></div>
+        <p>平面図のボールから伸びる黄色い線をドラッグして、大きな方向を決めます。</p>
+        <canvas id="aimMap" class="course-aim-map" width="360" height="360" aria-label="平面図で狙いを設定"></canvas>
+        <p id="aimMapDirection" class="aim-map-direction"></p>
+        <div class="dialog-actions"><button class="apply-button" value="default">この方位に向く</button></div>
+      </form>
+    </dialog>
+
+    <input id="courseFile" type="file" accept="application/json,.json" hidden />
+
+    <script src="../swing-model.js"></script>
+    <script src="../avatar.js"></script>
+    <script src="../course-avatar.js"></script>
+    <script type="module" src="../game.js"></script>
+  </body>
+</html>
