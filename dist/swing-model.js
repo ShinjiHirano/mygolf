@@ -152,7 +152,8 @@ function pose(t, hipRatio = .3, keys = KEYS) {
   const ramp = (from, to) => { const x = Math.max(0, Math.min(1, (t - from) / (to - from))); return x * x * (3 - 2 * x); };
   // パターは両肘を軽く曲げたまま打つ。
   const leftStraight = PUTTER ? 0 : 1 - ramp(.925, 1);
-  const rightStraight = PUTTER ? 0 : t < .55 ? 1 - ramp(.4, .55) : ramp(.55, .72);
+  const from = keys.partial?.straight ?? 0; // 途中で切り返した時の、右腕の伸び
+  const rightStraight = PUTTER ? 0 : t < .55 ? 1 - ramp(.4, .55) : from + (1 - from) * ramp(.55, .72);
   // 腕の長さは固定。片腕だけ伸ばす間は、その肩から手元までの長さを保つ。
   let grip = add(neck, toWorld(frame, gripLocal));
   const hold = (s, weight) => {
@@ -201,12 +202,37 @@ function pose(t, hipRatio = .3, keys = KEYS) {
   };
 }
 
-// 途中の深さで切り返しても、その姿勢からそのまま下ろせる経路を作る。
-// ハーフトップより浅い時は、手を落とす局面を省いてインパクトへ向かう。
+const TOP_T = .55, HALF_T = .4; // トップと、手元が肩の高さのハーフトップ
+const smooth = (from, to, v) => { const x = clamp01((v - from) / (to - from)); return x * x * (3 - 2 * x); };
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const worldDir = (p) => ({ turn: p.turn, grip: p.gripLocal, world: p.clubDir });
+
+// 途中の深さで切り返した時の下ろす道。小さい振りは、振り上げた道をそのまま戻る。
+// 肩より高くなるほど、トップからの道（手を落として内側から下ろす）へ少しずつ移る。
 function downswing(topT) {
-  const p = pose(topT);
-  const start = { t: .55, name: p.name, turn: p.turn, grip: p.gripLocal, world: p.clubDir };
-  return [start, ...KEYS.filter((k) => k.t >= (topT >= .36 ? .64 : .76))];
+  if (topT >= TOP_T - 1e-3) return [{ ...KEYS[4] }, ...KEYS.slice(5)];
+  const n = 8, blend = clamp01((topT - HALF_T) / (TOP_T - HALF_T));
+  const keys = [];
+  for (let j = 0; j < n; j += 1) {
+    const u = j / n, t = TOP_T + (.8 - TOP_T) * u;
+    const back = worldDir(pose(topT * (1 - u))), full = worldDir(pose(t));
+    const w = blend * smooth(0, Math.max(.001, .4 * (1 - blend)), u), mix = (a, b) => a + (b - a) * w; // 出だしは振り上げた姿勢のまま
+    keys.push({
+      t, name: 'ダウンスイング', turn: mix(back.turn, full.turn),
+      grip: back.grip.map((v, k) => mix(v, full.grip[k])), world: slerp(back.world, full.world, w),
+    });
+  }
+  keys.push(...KEYS.filter((k) => k.t >= .8));
+  // 右腕の伸び方は、振り上げた姿勢からつなぐ。
+  keys.partial = { straight: 1 - smooth(.4, TOP_T, topT), blend };
+  return keys;
+}
+
+// 助走の距離。振り上げでヘッドが通る道のりを、トップまでを 1 として返す。
+let topLength = null;
+function runway(topT) {
+  topLength ??= headPath(0, TOP_T).length;
+  return headPath(0, Math.max(.001, Math.min(TOP_T, topT))).length / topLength;
 }
 
 // ヘッドが通る道のり（0〜1）から t を返す。再生の速さをヘッドの動きで決めるために使う。
@@ -232,7 +258,21 @@ function headPath(from, to, keys = KEYS) {
 // 切り返しからフィニッシュまでの時間（ミリ秒）を t に変える。でんでん太鼓のように、
 // ヘッドはインパクトまで加速し続け、そこから速さがつながったまま減速して止まる。
 function timing(keys = KEYS, downMs = 760, followMs = 800) {
-  const down = headPath(.55, .8, keys), follow = headPath(.8, 1, keys);
+  const down = headPath(.55, .8, keys);
+  if (keys.partial) {
+    // 途中からの振りは、同じ力で加速する（距離は時間の 2 乗）。
+    // フォローは下ろした道のりと同じくらいで止め、トップに近いほどフィニッシュまで振り抜く。
+    let end = .8;
+    while (end < 1 && headPath(.8, end, keys).length < down.length) end += .005;
+    end += (1 - end) * keys.partial.blend;
+    const follow = headPath(.8, Math.min(1, end), keys);
+    // インパクトの速さ（2 × 道のり ÷ 時間）のまま減速して止まる時間。
+    const stopMs = Math.max(1, follow.length * downMs / down.length);
+    return (elapsed) => elapsed < downMs
+      ? down.at((Math.max(0, elapsed) / downMs) ** 2)
+      : follow.at(1 - (1 - Math.min(1, (elapsed - downMs) / stopMs)) ** 2);
+  }
+  const follow = headPath(.8, 1, keys);
   // 浅い振りでは加速を後ろに寄せ、インパクトの速さを振り抜きに足りるようにする。
   const speedUp = Math.max(2, 1.6 * follow.length * downMs / (followMs * down.length));
   const slowDown = speedUp * down.length * followMs / (follow.length * downMs);
@@ -241,5 +281,5 @@ function timing(keys = KEYS, downMs = 760, followMs = 800) {
     : follow.at(1 - (1 - Math.min(1, (elapsed - downMs) / followMs)) ** slowDown);
 }
 
-return { KEYS, BALL, NECK, chest, planeZ, pose, downswing, timing };
+return { KEYS, BALL, NECK, chest, planeZ, pose, downswing, timing, runway };
 }

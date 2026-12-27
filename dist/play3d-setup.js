@@ -1,14 +1,15 @@
 // 仮想空間プレイで使うコースを決める。review.js より先に読み込む。
-// 1. URL の ?review=（レイアウトエディタから開いた時） 2. 最後に開いた仮想空間レビュー 3. 同梱の見本コース
+// ?review= はプレイのトップやレイアウトエディタが残したコース、?course=sample は同梱の見本コース。
+// どちらもなければトップ（コースの選択）へ戻る。
 (() => {
   const PREFIX = 'fairway-atelier-review:';
-  const read = (key) => { try { return JSON.parse(localStorage.getItem(key) ?? 'null'); } catch { return null; } };
-  const id = new URLSearchParams(location.search).get('review');
-  let review = id ? read(PREFIX + id) : null;
+  const params = new URLSearchParams(location.search);
+  const id = params.get('review');
+  let review = null;
+  try { review = id ? JSON.parse(localStorage.getItem(PREFIX + id) ?? 'null') : null; } catch { /* 壊れた保存値は使わない */ }
   if (!review?.sourceBrief?.holes?.length) {
-    review = Object.keys(localStorage).filter((key) => key.startsWith(PREFIX)).map(read)
-      .filter((item) => item?.sourceBrief?.holes?.length)
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+    review = null;
+    if (params.get('course') !== 'sample') { location.replace('./'); return; }
   }
   const node = (id_, kind, x, y, z, width) => ({ id: id_, kind, x, y, z, width });
   // 坂の見本。指定の形は review.js の slopeDelta を参照。

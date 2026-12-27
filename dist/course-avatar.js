@@ -31,16 +31,20 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
   }
 
   const backswingT = (top) => {
-    const marks = [0, .2, .4, .55], x = Math.max(0, Math.min(1, top)) * 3, i = Math.min(2, Math.floor(x));
-    return marks[i] + (marks[i + 1] - marks[i]) * (x - i);
+    // 振り幅と手元の高さの対応。.25 で腰、.5 で肩の高さ、1 でトップ。
+    const sizes = [0, .25, .5, 1], marks = [0, .3, .4, .55], x = Math.max(0, Math.min(1, top));
+    const i = x < .25 ? 0 : x < .5 ? 1 : 2;
+    return marks[i] + (marks[i + 1] - marks[i]) * (x - sizes[i]) / (sizes[i + 1] - sizes[i]);
   };
+  // 助走の距離（トップを 1）。インパクトまでの時間と飛距離の元になる。
+  const runway = (club, size) => modelFor(club).runway(backswingT(size));
   const putt = (t) => ({ club: 'putter', keys: modelFor('putter').puttKeys, t });
   const address = (club) => (club === 'putter' ? putt(PUTT_ADDRESS) : { club, t: 0 });
   let shown = null, down = null, strike = null, anchor = null, strength = .5;
 
-  function downswing(club, top) {
+  function downswing(club, top, downMs = DOWN_MS) {
     const model = modelFor(club), keys = model.downswing(backswingT(top));
-    return { club, keys, timing: model.timing(keys, DOWN_MS, FOLLOW_MS), elapsed: 0 };
+    return { club, keys, downMs, timing: model.timing(keys, downMs, FOLLOW_MS), elapsed: 0 };
   }
 
   function poseFor(now, swing, club, busy) {
@@ -53,18 +57,18 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
         return putt(strike.from + (strike.to - strike.from) * m * (2 - m));
       }
       // 早く押した時は、残りのダウンスイングを 80ms で終えてから振り抜く。
-      const rest = Math.max(0, DOWN_MS - strike.from), catchUp = rest > 0 ? 80 : 0;
+      const rest = Math.max(0, strike.downMs - strike.from), catchUp = rest > 0 ? 80 : 0;
       const elapsed = since < catchUp ? strike.from + rest * since / catchUp : strike.from + rest + Math.max(0, since - catchUp);
-      return { club: strike.club, keys: strike.keys, t: Math.min(strike.end, strike.timing(elapsed)) };
+      return { club: strike.club, keys: strike.keys, t: strike.timing(elapsed) };
     }
     if (swing.phase === 'top') {
       down = null;
       return { club, t: backswingT(swing.top ?? 0) };
     }
     if (swing.phase === 'impact') {
-      // 切り返してから DOWN_MS でボールに届く。
-      if (!down || down.club !== club) down = downswing(club, swing.top ?? .8);
-      down.elapsed = swing.progress * DOWN_MS;
+      // 切り返してから swing.downMs（振り幅で変わる）でボールに届く。
+      if (!down || down.club !== club) down = downswing(club, swing.top ?? .8, swing.downMs);
+      down.elapsed = swing.progress * down.downMs;
       return { club, keys: down.keys, t: down.timing(down.elapsed) };
     }
     down = null;
@@ -94,7 +98,7 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
     if (isPutt) strike = { putt: true, started: performance.now(), from: shown?.t ?? PUTT_ADDRESS, to: PUTT_ADDRESS - PUTT_RANGE * strength };
     else {
       const path = down && down.club === club ? down : downswing(club, .8);
-      strike = { club, started: performance.now(), from: path.elapsed, keys: path.keys, timing: path.timing, end: 1 };
+      strike = { club, started: performance.now(), from: path.elapsed, keys: path.keys, downMs: path.downMs, timing: path.timing };
     }
     down = null;
   }
@@ -123,5 +127,5 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
     ctx.restore();
   }
 
-  return { update, hit, reset, draw, draw3d, height: look.height / 100, set choke(cm) { choke = cm; }, get anchor() { return anchor; } };
+  return { update, runway, hit, reset, draw, draw3d, height: look.height / 100, set choke(cm) { choke = cm; }, get anchor() { return anchor; } };
 }

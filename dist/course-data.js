@@ -1,12 +1,13 @@
 // 仮想空間レビューに登録するコースデータ（JSON）の検査。画面とローカルサーバー（server/validate.js）で共有する。
 (() => {
-  const SLOPE_LIMIT = { rough: 60, fairway: 20 };
+  const SLOPE_LIMIT = { rough: 90, fairway: 20 };
 
   function parseSlopes(list, ids) {
     if (!Array.isArray(list) || list.length > 30) throw new Error('slopes は 30 件までの配列で指定してください。');
     return list.map((item, index) => {
       const fail = (reason) => { throw new Error(`${index + 1} 件目: ${reason}`); };
-      const { area, side, percent, fromYd, toYd, from, to, aroundGreen, greenGap, gap } = item ?? {};
+      const { area, side, percent, fromYd, toYd, from, to, aroundGreen, greenGap, gap, reach } = item ?? {};
+      if (reach !== undefined && !(area === 'rough' && Number.isFinite(reach) && reach >= 1 && reach <= 60)) fail('reach は rough で 1〜60 です。');
       if (gap !== undefined && !(area === 'rough' && Number.isFinite(gap) && gap >= 0 && gap <= 60)) fail('gap は rough で 0〜60 です。');
       if (!['rough', 'fairway'].includes(area)) fail('area は rough か fairway です。');
       if (!(area === 'rough' ? ['left', 'right', 'both'] : ['left', 'right']).includes(side)) fail('side を確認してください。');
@@ -15,7 +16,7 @@
       for (const end of [from, to]) {
         if (end !== undefined && (!ids.includes(end?.pointId) || !Number.isFinite(end.distance ?? 0))) fail(`from / to の pointId は、このホールのポイント（${ids.join(', ')}）から指定してください。`);
       }
-      return { area, side, percent, ...(gap === undefined ? {} : { gap }), ...(fromYd === undefined ? {} : { fromYd }), ...(toYd === undefined ? {} : { toYd }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(aroundGreen === true && area === 'rough' ? { aroundGreen, ...(Number.isFinite(greenGap) && greenGap >= 0 && greenGap <= 30 ? { greenGap } : {}) } : {}) };
+      return { area, side, percent, ...(gap === undefined ? {} : { gap }), ...(reach === undefined ? {} : { reach }), ...(fromYd === undefined ? {} : { fromYd }), ...(toYd === undefined ? {} : { toYd }), ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(aroundGreen === true && area === 'rough' ? { aroundGreen, ...(Number.isFinite(greenGap) && greenGap >= 0 && greenGap <= 30 ? { greenGap } : {}) } : {}) };
     });
   }
   // 貼り付けた内容をすべて確かめてから、書かれた項目だけを置き換える。
@@ -36,8 +37,11 @@
     if (data.green !== undefined) {
       const twin = data.green?.twin;
       if (twin) check(within(twin.radius, 4, 30) && within(twin.spread, 4, twin.radius * 2 - 2) && within(twin.rise, -twin.spread * .07, twin.spread * .07), 'green.twin は radius 4〜30、spread 4〜直径-2、rise は spread の 7% までです。');
-      else if (data.green?.oval) check(within(data.green.oval.width, 6, 50) && within(data.green.oval.length, 6, 60), 'green.oval は width 6〜50、length 6〜60 です。');
+      else if (data.green?.oval) check(within(data.green.oval.width, 4, 50) && within(data.green.oval.length, 6, 60), 'green.oval は width 4〜50、length 6〜60 です。');
       else check(within(data.green?.radiusYd, 4, 60), 'green.radiusYd は 4〜60 です。');
+      check(data.green?.angle === undefined || within(data.green.angle, -90, 90), 'green.angle は -90〜90 です。');
+      check(data.green?.raise === undefined || within(data.green.raise, 0, 4), 'green.raise は 0〜4 です。');
+      check(data.green?.skirt === undefined || within(data.green.skirt, 2, 20), 'green.skirt は 2〜20 です。');
       const tier = data.green?.tier;
       if (tier) check(!twin && within(tier.rise, -.8, .8) && within(tier.length, 2, 10) && within(tier.offset ?? 0, -20, 20), 'green.tier は rise -0.8〜0.8、length 2〜10、offset -20〜20 で、twin には使えません。');
     }
@@ -58,7 +62,9 @@
           const cliff = type === 'ob' && item?.side === 'all';
           if (cliff) check((item.from || item.fromYd !== undefined) && (item.to || item.toYd !== undefined), 'side "all" の OB は、区間の始まりと終わりを指定してください。');
           check(item && Object.entries(cliff ? {} : fields[type]).every(([key, [min, max]]) => within(item[key], min, max)), `features.${type} の値を確認してください。`);
-          check(type === 'approach' || ['left', 'right', 'both'].includes(item.side) || (type === 'ob' && ['back', 'all'].includes(item.side)) || (type === 'rough' && item.side === 'back'), `features.${type} の side を確認してください。`);
+          check(type === 'approach' || ['left', 'right', 'both'].includes(item.side) || (type === 'ob' && ['back', 'all'].includes(item.side)) || (['rough', 'treeRows'].includes(type) && item.side === 'back'), `features.${type} の side を確認してください。`);
+          check(item.width === undefined || type !== 'treeRows' || within(item.width, 5, 150), 'features.treeRows の width は 5〜150 です。');
+          check(item.deep === undefined || (type === 'rough' && typeof item.deep === 'boolean' && item.side !== 'back'), 'deep は左右の features.rough に true か false で指定します。');
           check(end(item.edge), `features.${type} の edge を確認してください。`);
           check(end(item.from) && end(item.to) && [item.fromYd, item.toYd].every((v) => v === undefined || within(v, 0, 800)), `features.${type} の区間を確認してください（pointId は ${ids.join(', ')}）。`);
         }
@@ -68,6 +74,11 @@
       if (data[key] === undefined) continue;
       check(Array.isArray(data[key]) && data[key].length <= 40, `${key} は 40 件までの配列です。`);
       data[key].forEach((item, index) => {
+        // 水路は、始点 from と終点 to（バンカーの anchor と同じ形）と幅 width でも指定できる。
+        if (key === 'waters' && (item?.from || item?.to)) {
+          check([item.from, item.to].every(end => end && ids.includes(end.pointId) && within(end.distance ?? 0, -800, 800) && within(end.lateral ?? 0, -150, 150)) && within(item.width, 1, 20), `waters の ${index + 1} 件目の from / to / width を確認してください（pointId は ${ids.join(', ')}）。`);
+          return;
+        }
         const anchor = item?.anchor;
         const placed = anchor ? (anchor.pointId === undefined ? within(anchor.progress, 0, 1) : ids.includes(anchor.pointId) && within(anchor.distance ?? 0, -800, 800)) && within(anchor.lateral ?? 0, -150, 150)
           : within(item?.position?.x, -750, 750) && within(item.position.y, -750, 750);

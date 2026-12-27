@@ -26,7 +26,7 @@ function fill() {
   for (const key of AVATAR_COLOR_KEYS) form.elements[key].value = look[key];
 }
 
-// 色はアバターごとに覚える。「このアバターでプレイする」を押すまで保存しない。
+// 色はアバターごとに覚える。「このアバターに決める」を押すまで保存しない。
 form.addEventListener('input', (event) => {
   if (event.target.name === 'id') {
     look = avatarLook(event.target.value, settings.colors[event.target.value]);

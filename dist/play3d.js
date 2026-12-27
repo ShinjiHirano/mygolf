@@ -20,13 +20,13 @@ const CLUBS = {
 };
 // ヘッドスピードに合わせて距離を伸び縮みさせる（パターを除く）。
 for (const [key, club] of Object.entries(CLUBS)) if (key !== 'putter') club[1] *= headSpeedFactor(speed);
-const LIE_NAMES = { tee: 'ティー', fairway: 'フェアウェイ', approach: '花道', firstcut: 'ファーストカット', rough: 'ラフ', bunker: 'バンカー', fringe: 'カラー', green: 'グリーン', water: '池', ob: 'OB', cartpath: 'カート道' };
-const DECELERATION = { green: 1.1, fringe: 2.2, approach: 3.5, fairway: 4, tee: 4, firstcut: 6, rough: 9, ob: 9, bunker: 30, water: 30, cartpath: 1.4 };
-const BACKSWING_MS = 780, PUTT_BACKSWING_MS = 1900, DOWNSWING_MS = 760, NO_IMPACT_MS = 980;
+const LIE_NAMES = { tee: 'ティー', fairway: 'フェアウェイ', approach: '花道', firstcut: 'ファーストカット', rough: 'ラフ', deeprough: '深いラフ', bunker: 'バンカー', fringe: 'カラー', green: 'グリーン', water: '池', ob: 'OB', cartpath: 'カート道' };
+const DECELERATION = { green: 1.1, fringe: 2.2, approach: 3.5, fairway: 4, tee: 4, firstcut: 6, rough: 9, deeprough: 18, ob: 9, bunker: 30, water: 30, cartpath: 1.4 };
+const BACKSWING_MS = 1100, PUTT_BACKSWING_MS = 1900, DOWNSWING_MS = 760, LATE_MS = 540;
 const CUP_RADIUS = .12, CUP_SPEED = 1.7; // 画面で遊びやすいように、実物より少し入りやすくする
 
 const swing = { phase: 'ready', top: null, puttStrength: null, started: 0, progress: 0 };
-const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, buried: false, motion: null, done: false, from: null, scores: [], winds: [], wind: { x: 0, y: 0 } };
+const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, approach: false, buried: false, motion: null, done: false, from: null, scores: [], winds: [], wind: { x: 0, y: 0 } };
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const yards = (m) => Math.round(m / .9144);
@@ -48,6 +48,7 @@ const grip = () => (putting() ? GRIPS[0] : GRIPS[state.grip]);
 function syncGrip() {
   gripSelects().forEach((select) => { select.value = String(putting() ? 0 : state.grip); select.disabled = putting(); });
   golfer.choke = grip()[0];
+  syncApproach();
 }
 // 握りは振り上げる前と下見中に変えられる。
 function setGrip(index) {
@@ -61,6 +62,9 @@ function setGrip(index) {
 /* ---- ライ ---- */
 const WOODS = ['driver', 'wood3', 'wood5', 'hybrid'], LONG_IRONS = ['iron4', 'iron5', 'iron6'];
 const BAD_LIE_RATE = .25, BAD_LIE_DISTANCE = .9; // ラフとバンカーで、沈んでいる確率と飛距離の割合
+// これより急なラフでは、球は止まらずに転がり落ちる（傾き。0.6 は約31度）
+const SLIDE_GRADE = .6;
+const DEEP_BURIED_RATE = .6; // 深いラフで沈んでいる確率
 // ライがクラブに与える影響。distance は飛距離、spread はばらつき、mishit は芯を外す確率、roll は転がりの倍率。
 function lieEffect(lie, club) {
   const effect = { distance: 1, spread: 1, mishit: 1, roll: 1 };
@@ -68,6 +72,11 @@ function lieEffect(lie, club) {
   if (lie === 'rough') {
     const distance = WOODS.includes(club) ? .75 : LONG_IRONS.includes(club) ? .8 : .9;
     return { distance, spread: 1.3, mishit: 1.3, roll: 1.5 }; // スピンが減るので、よく転がる
+  }
+  if (lie === 'deeprough') {
+    // 草が深く、長いクラブほど抜けない。
+    const distance = WOODS.includes(club) ? .3 : LONG_IRONS.includes(club) ? .4 : ['pw', 'gw', 'sw', 'lw'].includes(club) ? .65 : .5;
+    return { distance, spread: 2, mishit: 2, roll: .5 };
   }
   if (lie === 'bunker') {
     const distance = club === 'sw' ? .9 : ['pw', 'gw', 'lw'].includes(club) ? .8 : WOODS.includes(club) ? .4 : .6;
@@ -147,16 +156,18 @@ function suggestClub() {
   const lie = lieAt(state.ball), remaining = dist(state.ball, cup());
   if (lie === 'green') return 'putter';
   if (lie === 'bunker') return remaining > 60 ? 'pw' : 'sw';
+  if (lie === 'deeprough') return 'sw';
   const usable = Object.keys(CLUBS).filter((key) => key !== 'putter' && (key !== 'driver' || lie === 'tee'));
   return usable.reverse().find((key) => CLUBS[key][1] * lieDistance(key) >= remaining) ?? usable.at(-1);
 }
 
 // 打つ前の準備。クラブと向きを選び直す。
 function address() {
-  state.motion = null; state.aim = 0; state.grip = 0; state.height = 0;
+  state.motion = null; state.aim = 0; state.grip = 0; state.approach = false; state.height = 0;
   golfer.reset();
   // ライの良し悪しは、球が止まった時に決まる。
-  state.buried = ['rough', 'bunker'].includes(lieAt(state.ball)) && Math.random() < BAD_LIE_RATE;
+  const lie = lieAt(state.ball);
+  state.buried = ['rough', 'deeprough', 'bunker'].includes(lie) && Math.random() < (lie === 'deeprough' ? DEEP_BURIED_RATE : BAD_LIE_RATE);
   ui.club.value = suggestClub();
   const to = target();
   state.yaw = Math.atan2(to.x - state.ball.x, to.y - state.ball.y);
@@ -262,7 +273,7 @@ function describeScout() {
   const label = `${ui.club.selectedOptions[0].textContent}${short ? `・${gripName}` : ''}`;
   const where = (p) => `${yards(dist(state.ball, p))} yd（${LIE_NAMES[lieAt(p)] ?? lieAt(p)}）`;
   $('#scoutPlan').textContent = land
-    ? `${label}・向き ${ui.aimValue.textContent}・100%・芯で打った場合：${hitTree ? '木に当たります' : `着弾 ${where(land)}`} → 停止 ${where(stop)}・ピンまで ${yards(dist(stop, cup()))} yd`
+    ? `${label}・向き ${ui.aimValue.textContent}・${approaching() ? 'アプローチの最大' : '100%'}・芯で打った場合：${hitTree ? '木に当たります' : `着弾 ${where(land)}`} → 停止 ${where(stop)}・ピンまで ${yards(dist(stop, cup()))} yd`
     : `${label}・向き ${ui.aimValue.textContent}・カップに届く強さの想定：停止 ${where(stop)}・カップまで ${dist(stop, cup()).toFixed(1)} m`;
 }
 // 予測の弾道を地面に点線で、着弾点と停止位置を輪で示す。
@@ -443,7 +454,7 @@ function drawAimLine(ctx) {
   const amount = swing.top ?? swing.puttStrength;
   const reach = putting()
     ? (amount === null ? dist(state.ball, cup()) : puttRange(amount))
-    : CLUBS[ui.club.value][1] * grip()[2] * (amount ?? 1) * lieDistance();
+    : CLUBS[ui.club.value][1] * grip()[2] * (amount === null ? maxPower() : powerOf(amount)) * lieDistance();
   ctx.fillStyle = '#fff08a';
   const step = Math.max(.6, reach / 28);
   for (let d = step; d <= reach; d += step) {
@@ -456,7 +467,7 @@ function drawAimLine(ctx) {
   const q = scene.project({ ...end, z: ground(end) + .2 });
   if (!q) return;
   ctx.font = `800 ${Math.max(12, canvas.width / 70)}px system-ui`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#0a2c1f';
-  const label = putting() ? `${reach.toFixed(1)} m` : `${yards(reach)} yd`;
+  const label = putting() ? `${reach.toFixed(1)} m` : `${yards(reach)} yd${approaching() ? `（アプローチ${amount === null ? '・肩まで' : `・手元 ${handsName(amount)}`}）` : ''}`;
   ctx.strokeText(label, q.x, q.y - 12); ctx.fillText(label, q.x, q.y - 12);
   if (putting()) return;
   // 風に流された後の着弾点の目安。
@@ -572,7 +583,7 @@ function flightStep(motion, ball, dt) {
   } else if (u >= 1 || (u > .15 && z <= ground(next))) {
     height = 0; motion.phase = 'roll';
     const dx = motion.land.x - motion.control.x, dy = motion.land.y - motion.control.y, length = Math.hypot(dx, dy) || 1;
-    const soft = { bunker: 0, water: 0, firstcut: .9, rough: .45, ob: .45, green: .6 }[lieAt(next)] ?? 1;
+    const soft = { bunker: 0, water: 0, firstcut: .9, rough: .45, ob: .45, green: .6, deeprough: .15 }[lieAt(next)] ?? 1;
     motion.velocity = { x: dx / length * motion.rollSpeed * soft, y: dy / length * motion.rollSpeed * soft };
   }
   return { ball: next, height };
@@ -583,7 +594,8 @@ function rollStep(motion, p, dt) {
   const surface = lieAt(p);
   if (surface === 'water' || (surface === 'ob' && scene.isCliff(p.x, p.y))) return { ball: p, done: 'stop' };
   const slope = { x: (ground({ x: p.x + .3, y: p.y }) - ground({ x: p.x - .3, y: p.y })) / .6, y: (ground({ x: p.x, y: p.y + .3 }) - ground({ x: p.x, y: p.y - .3 })) / .6 };
-  const friction = DECELERATION[surface] ?? 4;
+  const grade = Math.hypot(slope.x, slope.y), sliding = surface === 'rough' && grade >= SLIDE_GRADE;
+  const friction = sliding ? 7 * grade * .5 : DECELERATION[surface] ?? 4;
   motion.velocity.x -= slope.x * 7 * dt; motion.velocity.y -= slope.y * 7 * dt;
   const speed = Math.hypot(motion.velocity.x, motion.velocity.y);
   const next = Math.max(0, speed - friction * dt);
@@ -591,7 +603,7 @@ function rollStep(motion, p, dt) {
   const ball = { x: p.x + motion.velocity.x * dt, y: p.y + motion.velocity.y * dt };
   motion.time += dt;
   if (dist(ball, cup()) < CUP_RADIUS && next < CUP_SPEED) return { ball, done: 'cup' };
-  return { ball, done: next < .05 || motion.time > 20 ? 'stop' : null };
+  return { ball, done: (next < .05 && !sliding) || motion.time > 20 ? 'stop' : null };
 }
 
 function fly(motion, dt) {
@@ -609,7 +621,7 @@ function roll(motion, dt) {
 
 // 今のクラブと向きで、芯で打った場合の着弾点と停止位置。パットはカップに届く強さ。
 function predict() {
-  const isPutt = putting(), amount = isPutt ? .5 : 1;
+  const isPutt = putting(), amount = isPutt ? .5 : maxPower();
   const motion = launchBall(amount, { power: 1, degrees: 0, curve: 0 }, isPutt);
   let ball = { ...state.ball };
   while (motion.phase === 'fly') ball = flightStep(motion, ball, 1 / 60).ball;
@@ -705,8 +717,38 @@ function drawFinish(now) {
 }
 
 /* ---- 入力 ---- */
+// 切り返しからインパクトまでの時間。振る力は変えないので、助走の距離の平方根に比例する。
+// ごく小さい振りは、押せるように .3 秒を下限にする。パットは振り子なので、振り幅によらず一定。
+const downswingMs = (size) => Math.max(300, DOWNSWING_MS * Math.sqrt(runway(size)));
 function resetSwing() { Object.assign(swing, { phase: 'ready', top: null, puttStrength: null, progress: 0 }); }
-const held = () => Math.max(.05, Math.min(1, (performance.now() - swing.started) / (putting() ? PUTT_BACKSWING_MS : BACKSWING_MS)));
+// ショットの振り幅 size は、手元の高さに合わせる（腰 .25、肩 .5、トップ 1）。長押しの始めほどゆっくり増やす。
+// 飛距離とインパクトまでの時間は、その高さまでの助走の距離（ヘッドの道のり。トップを 1）で決まる。
+// アプローチは肩の高さまでで、ゆっくり振り上げる。肩で通常の最大の 3 割になるように抑える。
+const BACKSWING_CURVE = 1.6, APPROACH_BACKSWING_MS = 1800, APPROACH_TOP = .5, APPROACH_MAX = .3;
+const approaching = () => state.approach && !putting();
+const runway = (size) => golfer.runway(ui.club.value, size);
+const powerOf = (size) => (approaching() ? runway(size) * APPROACH_MAX / runway(APPROACH_TOP) : runway(size));
+const maxPower = () => powerOf(approaching() ? APPROACH_TOP : 1);
+const HANDS = [[.14, '膝'], [.21, '膝と腰の間'], [.32, '腰'], [.45, '腰と肩の間'], [.7, '肩'], [.9, '肩より上'], [Infinity, 'トップ']];
+const handsName = (size) => HANDS.find(([limit]) => size < limit)[1];
+const held = () => {
+  const ratio = (limit) => Math.min(1, (performance.now() - swing.started) / limit);
+  if (putting()) return Math.max(.05, ratio(PUTT_BACKSWING_MS));
+  if (approaching()) return Math.max(.03, ratio(APPROACH_BACKSWING_MS) * APPROACH_TOP);
+  return Math.max(.03, ratio(BACKSWING_MS) ** BACKSWING_CURVE);
+};
+// アプローチの切り替え。振り上げる前だけ変えられ、打つたびに通常へ戻る。
+function syncApproach() {
+  const button = $('#approach');
+  button.setAttribute('aria-pressed', String(approaching()));
+  button.disabled = putting();
+}
+function setApproach(on) {
+  if (busy() || scout || swing.phase !== 'ready' || putting()) return;
+  state.approach = on;
+  syncApproach();
+  scene.requestDraw();
+}
 const busy = () => Boolean(state.motion) || state.done;
 // 下見をしている間は打てない。
 
@@ -718,9 +760,9 @@ function press() {
   }
   if (swing.phase !== 'impact' && swing.phase !== 'putt-impact') return;
   const isPutt = swing.phase === 'putt-impact';
-  const left = DOWNSWING_MS - (performance.now() - swing.started);
+  const left = swing.downMs - (performance.now() - swing.started);
   const offset = Math.max(-1, Math.min(1, left / 1000 * (isPutt ? .525 : 1.05)));
-  const amount = isPutt ? swing.puttStrength : swing.top;
+  const amount = isPutt ? swing.puttStrength : powerOf(swing.top);
   resetSwing();
   strike(scatter(judge(offset, amount, isPutt), isPutt), amount, isPutt);
 }
@@ -729,6 +771,7 @@ function release() {
   if (swing.phase !== 'top' && swing.phase !== 'putt-strength') return;
   const isPutt = swing.phase === 'putt-strength', amount = held();
   if (isPutt) swing.puttStrength = amount; else swing.top = amount;
+  swing.downMs = isPutt ? DOWNSWING_MS : downswingMs(amount);
   swing.phase = isPutt ? 'putt-impact' : 'impact'; swing.started = performance.now(); swing.progress = 0;
 }
 
@@ -737,8 +780,8 @@ function updateSwing(now) {
   else if (swing.phase === 'putt-strength') swing.puttStrength = held();
   else if (swing.phase === 'impact' || swing.phase === 'putt-impact') {
     const elapsed = now - swing.started;
-    swing.progress = elapsed / DOWNSWING_MS; // 1 でクラブがボールに届く
-    if (elapsed > NO_IMPACT_MS) { resetSwing(); ui.message.textContent = 'インパクトが入力されませんでした。もう一度、長押しから始めてください。'; scene.requestDraw(); }
+    swing.progress = elapsed / swing.downMs; // 1 でクラブがボールに届く
+    if (elapsed > swing.downMs + LATE_MS) { resetSwing(); ui.message.textContent = '押すのが遅すぎて、打てませんでした。もう一度、長押しから始めてください。'; scene.requestDraw(); }
   }
 }
 
@@ -763,6 +806,7 @@ window.addEventListener('keydown', (event) => {
   const action = { ArrowLeft: () => nudge(-step), ArrowRight: () => nudge(step), ArrowUp: () => cycleClub(-1), ArrowDown: () => cycleClub(1), Escape: () => { resetSwing(); update(); }, Space: () => { if (!event.repeat) press(); } }[event.code];
   if (event.code === 'KeyG') { toggleGreen(); return; }
   if (event.code === 'KeyV') { if (!event.repeat) cycleAvatarView(); return; }
+  if (event.code === 'KeyA') { if (!event.repeat) setApproach(!state.approach); return; }
   if (event.code === 'KeyC') { if (!putting()) setGrip((state.grip + 1) % GRIPS.length); return; }
   if (!action) return;
   event.preventDefault();
@@ -782,6 +826,7 @@ window.addEventListener('resize', () => scene.requestDraw());
 document.querySelectorAll('#greenInfo, #scoutGreen').forEach((button) => button.addEventListener('click', () => { button.blur(); toggleGreen(); }));
 labelAvatarView();
 $('#avatarView').addEventListener('click', (event) => { event.currentTarget.blur(); cycleAvatarView(); });
+$('#approach').addEventListener('click', (event) => { event.currentTarget.blur(); setApproach(!state.approach); });
 $('#aimLeft').addEventListener('click', (event) => nudge(event.shiftKey ? -5 : -.5));
 $('#aimRight').addEventListener('click', (event) => nudge(event.shiftKey ? 5 : .5));
 $('#aimPin').addEventListener('click', (event) => { event.currentTarget.blur(); aimAtPin(); });
@@ -825,6 +870,9 @@ scene.canvas.addEventListener('pointermove', (event) => {
 });
 ['pointerup', 'pointercancel'].forEach((type) => scene.canvas.addEventListener(type, () => { dragX = null; }));
 ui.club.addEventListener('change', () => { ui.club.blur(); update(); });
+$('#leave').addEventListener('click', (event) => {
+  if ((state.strokes || state.scores.some(Boolean)) && !window.confirm('このラウンドのスコアは残りません。トップへ戻りますか？')) event.preventDefault();
+});
 ui.hole.addEventListener('change', () => { ui.hole.blur(); state.holed = false; loadHole(Number(ui.hole.value)); });
 ui.next.addEventListener('click', () => { ui.next.blur(); state.holed = false; loadHole(state.holeIndex + 1); });
 $('#again').addEventListener('click', (event) => { event.currentTarget.blur(); state.holed = false; state.scores[state.holeIndex] = undefined; loadHole(state.holeIndex); });
