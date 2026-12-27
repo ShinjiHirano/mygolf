@@ -8,6 +8,7 @@ const ui = {
   name: $('#courseName'), hole: $('#holeSelect'), distance: $('#distance'), lie: $('#lie'), strokes: $('#strokes'), total: $('#total'), wind: $('#wind'),
   message: $('#message'), shot: $('#shot'), club: $('#club'), aimValue: $('#aimValue'), hit: $('#hit'), next: $('#next'),
 };
+const practice = Boolean(play.practice); // パットの練習グリーン
 const golfer = createCourseAvatar({ headScale: 1.5 });
 const greenInfo = createGreenInfo(scene);
 const player = loadAvatar(), skillLevel = loadSkillLevel(player.id);
@@ -170,7 +171,7 @@ function address() {
   // ライの良し悪しは、球が止まった時に決まる。
   const lie = lieAt(state.ball);
   state.buried = ['rough', 'deeprough', 'bunker'].includes(lie) && Math.random() < (lie === 'deeprough' ? DEEP_BURIED_RATE : BAD_LIE_RATE);
-  ui.club.value = suggestClub();
+  ui.club.value = practice ? 'putter' : suggestClub();
   const to = target();
   state.yaw = Math.atan2(to.x - state.ball.x, to.y - state.ball.y);
   resetSwing();
@@ -190,10 +191,11 @@ function loadHole(index) {
   address();
   const hole = scene.hole();
   ui.message.textContent = `HOLE ${hole.number}・Par ${hole.par}。ティーショットです。`;
+  if (practice) newBall();
 }
 
 function update() {
-  ui.distance.textContent = `${yards(dist(state.ball, cup()))} yd${scene.cupTier() ? `（${scene.cupTier()}）` : ''}`;
+  ui.distance.textContent = pinDistance();
   ui.lie.textContent = lieName();
   ui.strokes.textContent = state.strokes;
   const wind = windView();
@@ -204,6 +206,7 @@ function update() {
   ui.total.textContent = played.length ? `${played.reduce((s, v) => s + v.strokes - v.par, 0) >= 0 ? '+' : ''}${played.reduce((s, v) => s + v.strokes - v.par, 0)}（${played.length}H）` : '—';
   ui.hit.disabled = Boolean(state.motion) || state.done;
   $('#scout').disabled = ui.hit.disabled;
+  if (practice) ui.total.textContent = `${putts.made} / ${putts.balls} 球`;
   scene.requestDraw();
 }
 
@@ -424,9 +427,9 @@ function drawGolferView(ctx, unitSize, place) {
 play.still = () => swing.phase !== 'ready' && !state.motion && !scout;
 play.overlay = (ctx) => {
   const { canvas } = scene, ready = !state.motion && !state.done;
-  if (scout) { drawPlan(ctx); drawScoutMarks(ctx); drawWind(ctx); drawGreenPanels(ctx); return; }
+  if (scout) { drawPlan(ctx); drawScoutMarks(ctx); if (!practice) drawWind(ctx); drawGreenPanels(ctx); return; }
   if (ready) drawAimLine(ctx);
-  drawWind(ctx);
+  if (!practice) drawWind(ctx);
   drawAvatarAndBall(ctx);
   drawGreenPanels(ctx);
 };
@@ -456,7 +459,8 @@ function drawAimLine(ctx) {
   const yaw = state.yaw + state.aim * Math.PI / 180, f = forwardOf(yaw), { canvas } = scene;
   const amount = swing.top ?? swing.puttStrength;
   const reach = putting()
-    ? (amount === null ? dist(state.ball, cup()) : puttRange(amount))
+    // 振り上げ中は、上り下り・曲がり・芝を考えて実際に止まる所までの距離を、狙いの線の上に示す。
+    ? (amount === null ? dist(state.ball, cup()) : puttReach(amount, f))
     : CLUBS[ui.club.value][1] * grip()[2] * (amount === null ? maxPower() : powerOf(amount)) * lieDistance();
   ctx.fillStyle = '#fff08a';
   const step = Math.max(.6, reach / 28);
@@ -483,6 +487,22 @@ function drawAimLine(ctx) {
   ctx.beginPath(); ctx.arc(w.x, w.y, Math.max(6, canvas.width / 130), 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = '#ffd2c4'; ctx.strokeStyle = '#0a2c1f'; ctx.lineWidth = 4;
   ctx.strokeText('着弾（風・傾斜込み）', w.x, w.y + canvas.width / 55); ctx.fillText('着弾（風・傾斜込み）', w.x, w.y + canvas.width / 55);
+}
+
+// この強さを芯で打った時に止まる所までの、狙いの向きの距離。カップは無いものとして転がす。
+// 表示のたびに計算し直さないように、条件が同じ間は前の値を使う。
+let reachCache = { key: '', value: 0 };
+const GAUGE_STEP = 1 / 30;
+function puttReach(amount, f) {
+  const key = [amount.toFixed(3), f.x.toFixed(4), f.y.toFixed(4), state.ball.x, state.ball.y, state.holeIndex].join();
+  if (key === reachCache.key) return reachCache.value;
+  const speed = Math.sqrt(2 * DECELERATION.green * Math.max(.1, puttRange(amount)));
+  const motion = { velocity: { x: f.x * speed, y: f.y * speed }, time: 0, noCup: true };
+  let ball = { ...state.ball };
+  for (let done = null; !done;) ({ ball, done } = rollStep(motion, ball, GAUGE_STEP));
+  const value = Math.max(0, (ball.x - state.ball.x) * f.x + (ball.y - state.ball.y) * f.y);
+  reachCache = { key, value };
+  return value;
 }
 
 /* ---- 打球 ---- */
@@ -565,6 +585,7 @@ function launchBall(amount, result, isPutt) {
 
 function strike(result, amount, isPutt) {
   golfer.hit(state.ball, ui.club.value, isPutt);
+  if (practice && !state.strokes) putts.balls += 1;
   state.strokes += 1;
   state.from = { ...state.ball };
   state.fromBuried = state.buried;
@@ -608,7 +629,7 @@ function rollStep(motion, p, dt) {
   if (speed > 0) { motion.velocity.x *= next / speed; motion.velocity.y *= next / speed; }
   const ball = { x: p.x + motion.velocity.x * dt, y: p.y + motion.velocity.y * dt };
   motion.time += dt;
-  if (dist(ball, cup()) < CUP_RADIUS && next < CUP_SPEED) return { ball, done: 'cup' };
+  if (!motion.noCup && dist(ball, cup()) < CUP_RADIUS && next < CUP_SPEED) return { ball, done: 'cup' };
   return { ball, done: (next < .05 && !sliding) || motion.time > 20 ? 'stop' : null };
 }
 
@@ -637,9 +658,48 @@ function predict() {
   return { land, stop: ball, hitTree: Boolean(motion.hitTree) };
 }
 
+// カップまでの距離の表示。練習グリーンでは m で示す。
+function pinDistance() {
+  const length = dist(state.ball, cup()), text = practice ? `${length.toFixed(1)} m` : `${yards(length)} yd`;
+  return `${text}${scene.cupTier() ? `（${scene.cupTier()}）` : ''}`;
+}
+
+/* ---- パットの練習 ---- */
+const PRACTICE_DISTANCES = [1, 2, 3, 5, 8, 12];
+const putts = { balls: 0, made: 0, from: null };
+// カップから選んだ距離で、グリーン上の場所を探す。
+function practiceSpot() {
+  const pin = cup(), choice = $('#practiceDistance').value;
+  let length = choice ? Number(choice) : 1 + Math.random() * 11;
+  for (let tries = 0; ; tries += 1) {
+    const angle = Math.random() * Math.PI * 2;
+    const spot = { x: pin.x + Math.sin(angle) * length, y: pin.y + Math.cos(angle) * length };
+    if (lieAt(spot) === 'green') return spot;
+    if (tries % 40 === 39) length *= .9; // グリーンに収まらない時は、少し近づける
+  }
+}
+function newBall(same = false) {
+  endScout();
+  hideFinish();
+  if (!same || !putts.from) putts.from = practiceSpot();
+  state.ball = { ...putts.from }; state.buried = false; state.strokes = 0; state.done = false; state.holed = false;
+  ui.shot.textContent = '—';
+  address();
+  ui.message.textContent = `${scene.hole().name}。カップまで ${pinDistance()} です。`;
+}
+
 function holeOut({ tapIn = false } = {}) {
   const pin = cup(), hole = scene.hole();
   state.ball = { x: pin.x, y: pin.y }; state.motion = null; state.done = true; state.holed = true;
+  if (practice) {
+    const first = state.strokes === 1;
+    if (first) putts.made += 1;
+    ui.message.textContent = `${tapIn ? '惜しい！タップインしました。' : 'カップイン！'} ${state.strokes} 打`;
+    ui.next.hidden = false;
+    showFinish(first, 'ワンパット', tapIn);
+    update();
+    return;
+  }
   if (state.scores[state.holeIndex]) state.redone = true;
   state.scores[state.holeIndex] = { number: hole.number, strokes: state.strokes, par: hole.par };
   const diff = state.strokes - hole.par;
@@ -698,7 +758,7 @@ function finish() {
   address();
   if (penalty) { state.buried = state.fromBuried; ui.club.value = suggestClub(); update(); }
   if (!penalty) note = `停止：${lieName()}です。`;
-  ui.message.textContent = `${before} 飛距離 ${ui.shot.textContent}。${note} ピンまで ${yards(dist(state.ball, cup()))} yd。`;
+  ui.message.textContent = `${before} 飛距離 ${ui.shot.textContent}。${note} ピンまで ${pinDistance()}。`;
 }
 
 /* ---- カップインの表示 ---- */
@@ -825,7 +885,7 @@ const setAim = (degrees) => { if (!canAim()) return; state.aim = ((degrees + 180
 const nudge = (delta) => setAim(state.aim + delta);
 const aimAtPin = () => { const pin = cup(); setAim(Math.atan2(pin.x - state.ball.x, pin.y - state.ball.y) * 180 / Math.PI - state.yaw * 180 / Math.PI); };
 const cycleClub = (step) => {
-  if (busy() || swing.phase !== 'ready') return;
+  if (practice || busy() || swing.phase !== 'ready') return;
   const keys = Object.keys(CLUBS);
   ui.club.value = keys[(keys.indexOf(ui.club.value) + step + keys.length) % keys.length];
   update();
@@ -905,25 +965,32 @@ scene.canvas.addEventListener('pointermove', (event) => {
 ['pointerup', 'pointercancel'].forEach((type) => scene.canvas.addEventListener(type, () => { dragX = null; }));
 ui.club.addEventListener('change', () => { ui.club.blur(); update(); });
 $('#leave').addEventListener('click', (event) => {
-  if ((state.strokes || state.scores.some(Boolean)) && !(roundComplete() && round.record) && !window.confirm('このラウンドのスコアは残りません。トップへ戻りますか？')) event.preventDefault();
+  if ((state.strokes || state.scores.some(Boolean)) && !practice && !(roundComplete() && round.record) && !window.confirm('このラウンドのスコアは残りません。トップへ戻りますか？')) event.preventDefault();
 });
 ui.hole.addEventListener('change', () => { ui.hole.blur(); state.holed = false; loadHole(Number(ui.hole.value)); });
-ui.next.addEventListener('click', () => { ui.next.blur(); state.holed = false; loadHole(state.holeIndex + 1); });
-$('#again').addEventListener('click', (event) => { event.currentTarget.blur(); state.holed = false; state.redone = true; state.scores[state.holeIndex] = undefined; $('#card').hidden = true; loadHole(state.holeIndex); });
+ui.next.addEventListener('click', () => { ui.next.blur(); if (practice) { newBall(); return; } state.holed = false; loadHole(state.holeIndex + 1); });
+$('#again').addEventListener('click', (event) => { event.currentTarget.blur(); if (practice) { newBall(true); return; } state.holed = false; state.redone = true; state.scores[state.holeIndex] = undefined; $('#card').hidden = true; loadHole(state.holeIndex); });
 $('#card').addEventListener('click', (event) => { event.currentTarget.blur(); openCard(); });
 
+const MOTION_STEP = 1 / 60, MAX_ELAPSED = .25;
 let last = performance.now();
 function tick(now) {
-  const dt = Math.min(.034, (now - last) / 1000); last = now;
+  // 描画が重くても、球は実際に経った時間だけ進める（タブを離れた後などは .25 秒まで）。
+  const dt = Math.min(MAX_ELAPSED, (now - last) / 1000); last = now;
   updateSwing(now);
   drawFinish(now);
   if (stepScout(now)) scene.requestDraw();
   const motion = state.motion;
   if (motion) {
     if (motion.waiting > 0) motion.waiting = Math.max(0, motion.waiting - dt * 1000);
-    else if (motion.phase === 'fly') fly(motion, dt);
-    else roll(motion, dt);
-    ui.distance.textContent = `${yards(dist(state.ball, cup()))} yd${scene.cupTier() ? `（${scene.cupTier()}）` : ''}`;
+    else {
+      // 細かく区切って計算する。途中で止まる・入るなどしたら、そこで終える。
+      for (let rest = dt; rest > 1e-6 && state.motion === motion; rest -= MOTION_STEP) {
+        const step = Math.min(rest, MOTION_STEP);
+        if (motion.phase === 'fly') fly(motion, step); else roll(motion, step);
+      }
+    }
+    ui.distance.textContent = pinDistance();
     if (state.motion && !motion.waiting) ui.shot.textContent = shotDistance(motion);
   }
   const moved = golfer.update(now, swing, ui.club.value, busy());
@@ -941,7 +1008,34 @@ gripSelects().forEach((select) => {
 $('#scoutClub').addEventListener('change', (event) => { event.target.blur(); scoutClub(event.target.value); });
 for (let index = 0; index < scene.holeCount; index += 1) {
   scene.setHole(index);
-  ui.hole.append(new Option(`HOLE ${scene.hole().number}・Par ${scene.hole().par}`, index));
+  ui.hole.append(new Option(practice ? scene.hole().name : `HOLE ${scene.hole().number}・Par ${scene.hole().par}`, index));
+}
+// 練習グリーンでは、使わない操作と表示を隠し、球の置き直しを出す。
+if (practice) {
+  const select = $('#practiceDistance');
+  select.append(...PRACTICE_DISTANCES.map((m) => new Option(`${m} m`, m)), new Option('おまかせ（1〜12 m）', ''));
+  select.value = '3';
+  select.addEventListener('change', () => { select.blur(); if (!state.motion) newBall(); });
+  $('#practiceBar').hidden = false;
+  $('#toRange').hidden = false;
+  [ui.club.parentElement, $('#grip').parentElement, $('#approach'), ui.wind.parentElement].forEach((node) => { node.hidden = true; });
+  ui.hole.previousElementSibling?.remove();
+  ui.hole.closest('div').querySelector('dt').textContent = 'グリーン';
+  ui.total.parentElement.querySelector('dt').textContent = '1パットで入った数';
+  ui.next.textContent = '次の球'; $('#again').textContent = '同じ場所から';
+  ui.name.textContent = 'パット練習';
+  document.title = 'パット練習 | Fairway Atelier';
+  document.querySelector('.help').textContent = 'Space を長押しで振り上げ、離して切り返し、パターがボールに届く瞬間にもう一度押します。← → で向きを調整し（Shift で 5°）、G でグリーンの高低と下りの向き、V でアバターの表示を切り替えます。外れた球はそのまま続けて打てます。';
+  const move = (same) => (event) => { event.currentTarget.blur(); if (!state.motion) newBall(same); };
+  $('#sameBall').addEventListener('click', move(true));
+  $('#nextBall').addEventListener('click', move(false));
+  $('#moveCup').addEventListener('click', (event) => {
+    event.currentTarget.blur();
+    if (state.motion) return;
+    scene.review.cupRound = (scene.review.cupRound ?? 0) + 1;
+    delete scene.review.cupSelections?.[String(scene.hole().number)];
+    newBall();
+  });
 }
 // 狙いやクラブの変更がすぐ反映されるように、描く前に必ず視点を合わせる。
 const draw = scene.requestDraw;

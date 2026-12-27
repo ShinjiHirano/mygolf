@@ -1,5 +1,6 @@
 // 仮想空間プレイで使うコースを決める。review.js より先に読み込む。
-// ?review= はプレイのトップやレイアウトエディタが残したコース、?course=sample は同梱の見本コース。
+// ?review= はプレイのトップやレイアウトエディタが残したコース、?course=sample は同梱の見本コース、
+// ?course=putting はパットの練習グリーン。
 // どちらもなければトップ（コースの選択）へ戻る。
 (() => {
   const PREFIX = 'fairway-atelier-review:';
@@ -9,7 +10,7 @@
   try { review = id ? JSON.parse(localStorage.getItem(PREFIX + id) ?? 'null') : null; } catch { /* 壊れた保存値は使わない */ }
   if (!review?.sourceBrief?.holes?.length) {
     review = null;
-    if (params.get('course') !== 'sample') { location.replace('./'); return; }
+    if (!['sample', 'putting'].includes(params.get('course'))) { location.replace('./'); return; }
   }
   const node = (id_, kind, x, y, z, width) => ({ id: id_, kind, x, y, z, width });
   // 坂の見本。指定の形は review.js の slopeDelta を参照。
@@ -21,6 +22,20 @@
     ob: [{ side: 'both', distance: w, source: 'layout' }],
     treeRows: [{ side: 'both', distance: w + 4.5, spacing: 11, height: 6.4, radius: 4, source: 'layout' }],
   });
+  // 練習グリーン。起伏の違う4面を、ホールの代わりに選ぶ。
+  const practice = !review && params.get('course') === 'putting';
+  const practiceGreen = (number, name, shape, spec) => ({ number, name, par: 2, lengthYd: 66, layout: {
+    features: features(30), virtualSpaceGeneration: { green: spec }, green: { ...green(16, 14), ...shape },
+    nodes: [node(`tee-p${number}`, 'tee', 0, 0, 0, 30), node(`green-p${number}`, 'green', 0, 60, 0, 30)],
+  } });
+  if (practice) {
+    review = { title: '練習グリーン', activeHole: 0, sourceBrief: { holes: [
+      practiceGreen(1, '受けグリーン（奥が高い）', {}, { baseSlope: { direction: 'receiver' } }),
+      practiceGreen(2, '中央のマウンド', {}, { undulations: [{ type: 'mound', position: 'center', radiusYd: 14, heightCm: 35 }] }),
+      practiceGreen(3, '2段グリーン', { tier: { rise: .5, length: 5, offset: 0 } }, {}),
+      practiceGreen(4, '平らなグリーン', {}, {}),
+    ] } };
+  }
   review ??= {
     title: '見本コース', activeHole: 0,
     sourceBrief: { holes: [
@@ -30,5 +45,5 @@
     ] },
   };
   review.prompts ??= [];
-  window.playMode = { review };
+  window.playMode = { review, practice };
 })();

@@ -11,7 +11,7 @@
     <main class="play3d">
       <header>
         <div><p class="eyebrow">VIRTUAL SPACE PLAY</p><h1 id="courseName">仮想空間プレイ</h1></div>
-        <nav><a id="leave" href="./">トップへ戻る</a></nav>
+        <nav><a id="toRange" href="./range.html" hidden>練習場へ</a> <a id="leave" href="./">トップへ戻る</a></nav>
       </header>
       <dl class="status">
         <div><dt>ホール</dt><dd><select id="holeSelect" aria-label="ホールを選ぶ"></select></dd></div>
@@ -42,6 +42,12 @@
         <button id="scoutGreen" type="button" aria-pressed="true">グリーン情報</button>
         <button id="scoutBack" type="button">ボールへ戻る</button>
         <output id="scoutInfo"></output>
+      </div>
+      <div class="controls" id="practiceBar" hidden>
+        <label>カップまで <select id="practiceDistance"></select></label>
+        <button id="sameBall" type="button">同じ場所から</button>
+        <button id="nextBall" type="button">次の球</button>
+        <button id="moveCup" type="button">カップを変える</button>
       </div>
       <div class="controls" id="shotControls">
         <label>クラブ <select id="club"></select></label>

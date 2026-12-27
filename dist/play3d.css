@@ -71,3 +71,4 @@ button[aria-pressed="true"] { background: #2f7d55; border-color: #e7ff9b; }
 .scorecard-actions { display: flex; gap: .8rem; justify-content: flex-end; }
 #roundList { list-style: none; padding: 0; display: grid; gap: .4rem; }
 #roundList button { width: 100%; text-align: left; }
+.play3d [hidden] { display: none !important; }
