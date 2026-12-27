@@ -1,5 +1,7 @@
 // 仮想空間をアバターでプレイする。景色と地形は review.js、アバターは course-avatar.js を使い、
 // 打球は画面に見えている地形（高さ・地面の種類・樹木）の上で計算する。長さはメートル。
+import { databaseWrite } from './course-db.js';
+import { showScorecard } from './scorecard.js';
 const play = window.playMode, scene = play.scene, { camera } = scene;
 const $ = (id) => document.querySelector(id);
 const ui = {
@@ -26,7 +28,7 @@ const BACKSWING_MS = 1100, PUTT_BACKSWING_MS = 1900, DOWNSWING_MS = 760, LATE_MS
 const CUP_RADIUS = .12, CUP_SPEED = 1.7; // 画面で遊びやすいように、実物より少し入りやすくする
 
 const swing = { phase: 'ready', top: null, puttStrength: null, started: 0, progress: 0 };
-const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, approach: false, buried: false, motion: null, done: false, from: null, scores: [], winds: [], wind: { x: 0, y: 0 } };
+const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, approach: false, buried: false, motion: null, done: false, from: null, scores: [], redone: false, winds: [], wind: { x: 0, y: 0 } };
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const yards = (m) => Math.round(m / .9144);
@@ -638,13 +640,40 @@ function predict() {
 function holeOut({ tapIn = false } = {}) {
   const pin = cup(), hole = scene.hole();
   state.ball = { x: pin.x, y: pin.y }; state.motion = null; state.done = true; state.holed = true;
-  state.scores[state.holeIndex] = { strokes: state.strokes, par: hole.par };
+  if (state.scores[state.holeIndex]) state.redone = true;
+  state.scores[state.holeIndex] = { number: hole.number, strokes: state.strokes, par: hole.par };
   const diff = state.strokes - hole.par;
   const name = state.strokes === 1 ? 'ホールインワン' : ({ '-3': 'アルバトロス', '-2': 'イーグル', '-1': 'バーディー', 0: 'パー', 1: 'ボギー', 2: 'ダブルボギー' })[diff] ?? `+${diff}`;
   ui.message.textContent = `${tapIn ? '惜しい！タップインしました。' : 'カップイン！'} ${state.strokes} 打（${name}）`;
   ui.next.hidden = state.holeIndex >= scene.holeCount - 1;
   showFinish(diff <= 0, name, tapIn);
   update();
+  finishRound();
+}
+
+/* ---- ラウンドの記録 ---- */
+// 全ホールのスコアがそろったら記録して、スコアカードを出す。打ち直した時は同じ記録を書き換える。
+const round = { id: `round-${Date.now()}`, record: null };
+const CARD_DELAY_MS = 2500; // カップインの表示を見てから出す
+const roundComplete = () => Array.from({ length: scene.holeCount }, (_, i) => state.scores[i]).every(Boolean);
+function openCard() {
+  if (!round.record) return;
+  showScorecard(round.record, { note: round.note, actions: [{ label: 'トップへ戻る', run: () => { location.href = './'; } }] });
+}
+async function finishRound() {
+  $('#card').hidden = !roundComplete();
+  if (!roundComplete()) return;
+  const holes = state.scores.map((score) => ({ ...score }));
+  const total = (key) => holes.reduce((sum, hole) => sum + hole[key], 0);
+  round.record = {
+    id: round.id, playedAt: round.record?.playedAt ?? new Date().toISOString(),
+    courseId: play.review.courseId ?? 'sample', courseTitle: play.review.title,
+    player: `${player.name} Lv.${skillLevel}`, holes, par: total('par'), strokes: total('strokes'), redone: state.redone,
+  };
+  try { await databaseWrite('rounds', round.record); round.note = 'このスコアを記録しました。'; }
+  catch (error) { round.note = `スコアを記録できませんでした: ${error.message}`; }
+  const shown = round.record;
+  setTimeout(() => { if (state.holed && round.record === shown) openCard(); }, CARD_DELAY_MS);
 }
 
 // 打った場所からの直線距離。パットは m、ほかは yd で、キャリーも添える。
@@ -876,11 +905,12 @@ scene.canvas.addEventListener('pointermove', (event) => {
 ['pointerup', 'pointercancel'].forEach((type) => scene.canvas.addEventListener(type, () => { dragX = null; }));
 ui.club.addEventListener('change', () => { ui.club.blur(); update(); });
 $('#leave').addEventListener('click', (event) => {
-  if ((state.strokes || state.scores.some(Boolean)) && !window.confirm('このラウンドのスコアは残りません。トップへ戻りますか？')) event.preventDefault();
+  if ((state.strokes || state.scores.some(Boolean)) && !(roundComplete() && round.record) && !window.confirm('このラウンドのスコアは残りません。トップへ戻りますか？')) event.preventDefault();
 });
 ui.hole.addEventListener('change', () => { ui.hole.blur(); state.holed = false; loadHole(Number(ui.hole.value)); });
 ui.next.addEventListener('click', () => { ui.next.blur(); state.holed = false; loadHole(state.holeIndex + 1); });
-$('#again').addEventListener('click', (event) => { event.currentTarget.blur(); state.holed = false; state.scores[state.holeIndex] = undefined; loadHole(state.holeIndex); });
+$('#again').addEventListener('click', (event) => { event.currentTarget.blur(); state.holed = false; state.redone = true; state.scores[state.holeIndex] = undefined; $('#card').hidden = true; loadHole(state.holeIndex); });
+$('#card').addEventListener('click', (event) => { event.currentTarget.blur(); openCard(); });
 
 let last = performance.now();
 function tick(now) {

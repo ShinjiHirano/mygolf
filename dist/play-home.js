@@ -1,5 +1,6 @@
 // プレイのトップ（play/）。コースとアバターを選んで、ラウンドか練習場へ進む。
 import { databaseRead, databaseReadAll, newestFirst, updatedLabel } from './course-db.js';
+import { dateLabel, showScorecard, versusPar } from './scorecard.js';
 
 const $ = selector => document.querySelector(selector);
 const COURSE_KEY = 'fairway.playCourse';
@@ -72,7 +73,7 @@ $('#startForm').addEventListener('submit', async event => {
     const record = records.some(item => item.id === id) ? await databaseRead('courses', id) : undefined;
     if (!record && id !== 'sample') throw new Error('このコースは登録から削除されています。画面を読み込み直してください。');
     localStorage.setItem(COURSE_KEY, id);
-    if (record) localStorage.setItem('fairway-atelier-review:round', JSON.stringify({ id: 'round', title: record.title, sourceBrief: record.sourceBrief, activeHole: 0, prompts: [], generation: 0, createdAt: new Date().toISOString() }));
+    if (record) localStorage.setItem('fairway-atelier-review:round', JSON.stringify({ id: 'round', title: record.title, courseId: record.id, sourceBrief: record.sourceBrief, activeHole: 0, prompts: [], generation: 0, createdAt: new Date().toISOString() }));
   } catch (error) {
     $('#status').textContent = `ラウンドを始められませんでした: ${error.message}`;
     return;
@@ -80,7 +81,24 @@ $('#startForm').addEventListener('submit', async event => {
   location.href = id === 'sample' ? './round.html?course=sample' : './round.html?review=round';
 });
 
+// これまでのラウンドのスコア。新しい順に並べ、選ぶとスコアカードを開く。
+async function showRounds() {
+  let rounds = [];
+  try { rounds = await databaseReadAll('rounds'); } catch (error) { $('#status').textContent = `スコアを読み込めませんでした: ${error.message}`; }
+  rounds.sort((a, b) => String(b.playedAt).localeCompare(String(a.playedAt)));
+  $('#rounds').hidden = !rounds.length;
+  $('#roundList').replaceChildren(...rounds.map(round => {
+    const item = document.createElement('li'), button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `${dateLabel(round.playedAt)}　${round.courseTitle}　${round.strokes}（${versusPar(round.strokes - round.par)}）${round.redone ? '　打ち直しあり' : ''}`;
+    button.addEventListener('click', () => showScorecard(round));
+    item.append(button);
+    return item;
+  }));
+}
+
 showAvatars();
+showRounds();
 // 色を変えて「戻る」で帰ってきた時も、最新の内容を表示する。
-window.addEventListener('pageshow', event => { if (event.persisted) showAvatars(); });
+window.addEventListener('pageshow', event => { if (event.persisted) { showAvatars(); showRounds(); } });
 showCourses();

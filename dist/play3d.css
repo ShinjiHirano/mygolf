@@ -53,3 +53,21 @@ button[aria-pressed="true"] { background: #2f7d55; border-color: #e7ff9b; }
 .home-range { display: grid; place-content: center; border: 1px solid #83b87a; background: #0a5140; text-align: center; text-decoration: none; }
 .home-range small { font-size: .72rem; font-weight: 400; }
 @media (max-width: 480px) { .avatars { grid-template-columns: repeat(3, minmax(0, 1fr)); } .avatars small { font-size: .65rem; } }
+
+/* スコアカードと、これまでのスコア */
+.scorecard { max-width: min(46rem, 94vw); border: 1px solid #9fd39a; border-radius: 12px; padding: 1.2rem; background: #0a3427; color: #f2f8ee; }
+.scorecard::backdrop { background: #02140ecc; }
+.scorecard h2 { margin: 0; }
+.scorecard table { border-collapse: collapse; margin: .6rem 0; width: 100%; }
+.scorecard th, .scorecard td { border: 1px solid #5d8f72; padding: .25rem .4rem; text-align: center; white-space: nowrap; }
+.scorecard th { text-align: left; }
+.scorecard td.sum { font-weight: 800; }
+.scorecard td span { display: inline-block; min-width: 1.6em; line-height: 1.6em; }
+.scorecard .birdie, .scorecard .eagle { border: 1px solid #ff9d8a; border-radius: 50%; }
+.scorecard .eagle { border: 3px double #ff9d8a; }
+.scorecard .bogey { border: 1px solid #9fc6ff; }
+.scorecard .double { border: 3px double #9fc6ff; }
+.scorecard-total { font-size: 1.3rem; font-weight: 800; }
+.scorecard-actions { display: flex; gap: .8rem; justify-content: flex-end; }
+#roundList { list-style: none; padding: 0; display: grid; gap: .4rem; }
+#roundList button { width: 100%; text-align: left; }
