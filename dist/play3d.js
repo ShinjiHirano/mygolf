@@ -419,6 +419,7 @@ function drawGolferView(ctx, unitSize, place) {
 }
 
 /* ---- 描画（review.js が景色を描いた後に呼ぶ） ---- */
+play.still = () => swing.phase !== 'ready' && !state.motion && !scout;
 play.overlay = (ctx) => {
   const { canvas } = scene, ready = !state.motion && !state.done;
   if (scout) { drawPlan(ctx); drawScoutMarks(ctx); drawWind(ctx); drawGreenPanels(ctx); return; }
@@ -497,11 +498,14 @@ function judge(offset, amount, isPutt) {
   const safe = isPutt ? .1 : (.16 - amount * .07) * grip()[4];
   const miss = Math.max(0, Math.abs(offset) - safe) / (1 - safe);
   const perfect = Math.abs(offset) <= Math.min(.025, safe);
+  // offset は、クラブがボールに届く前に押すと正、後に押すと負。
+  const timing = miss ? (offset > 0 ? '（早い）' : '（遅い）') : '';
   return {
+    timing,
     power: perfect ? (isPutt ? 1.02 : 1.05) : miss ? Math.max(isPutt ? .72 : .5, 1 - miss * (isPutt ? .28 : .32 + amount * .18)) : 1,
     degrees: offset * (isPutt ? 3 : (1 + amount * .9) * 8.5 / grip()[4]),
     curve: isPutt ? 0 : offset * (1 + amount * .9) * -4 / 65 / grip()[4],
-    text: perfect ? '真芯！' : miss ? 'インパクトがずれました' : '芯で捉えました',
+    text: perfect ? '真芯！' : miss ? `インパクトがずれました${timing}` : '芯で捉えました',
   };
 }
 
@@ -519,7 +523,7 @@ function scatter(result, isPutt) {
     ...result,
     power: result.power * (1 + spread() * skill.distance * steady * lie.spread) * (mishit ? MISHIT_POWER : 1),
     degrees: result.degrees + spread() * skill.degrees * steady * lie.spread,
-    text: mishit ? '芯を外しました' : result.text,
+    text: mishit ? `芯を外しました${result.timing}` : result.text,
   };
 }
 
@@ -731,8 +735,8 @@ const powerOf = (size) => (approaching() ? runway(size) * APPROACH_MAX / runway(
 const maxPower = () => powerOf(approaching() ? APPROACH_TOP : 1);
 const HANDS = [[.14, '膝'], [.21, '膝と腰の間'], [.32, '腰'], [.45, '腰と肩の間'], [.7, '肩'], [.9, '肩より上'], [Infinity, 'トップ']];
 const handsName = (size) => HANDS.find(([limit]) => size < limit)[1];
-const held = () => {
-  const ratio = (limit) => Math.min(1, (performance.now() - swing.started) / limit);
+const held = (at = performance.now()) => {
+  const ratio = (limit) => Math.min(1, Math.max(0, at - swing.started) / limit);
   if (putting()) return Math.max(.05, ratio(PUTT_BACKSWING_MS));
   if (approaching()) return Math.max(.03, ratio(APPROACH_BACKSWING_MS) * APPROACH_TOP);
   return Math.max(.03, ratio(BACKSWING_MS) ** BACKSWING_CURVE);
@@ -752,27 +756,28 @@ function setApproach(on) {
 const busy = () => Boolean(state.motion) || state.done;
 // 下見をしている間は打てない。
 
-function press() {
+// at はキーやボタンを実際に押した時刻。描画中で処理が後になっても、その分を遅れにしない。
+function press(at = performance.now()) {
   if (busy() || scout) return;
   if (swing.phase === 'ready') {
-    swing.phase = putting() ? 'putt-strength' : 'top'; swing.started = performance.now();
+    swing.phase = putting() ? 'putt-strength' : 'top'; swing.started = at;
     return;
   }
   if (swing.phase !== 'impact' && swing.phase !== 'putt-impact') return;
   const isPutt = swing.phase === 'putt-impact';
-  const left = swing.downMs - (performance.now() - swing.started);
+  const left = swing.downMs - (at - swing.started);
   const offset = Math.max(-1, Math.min(1, left / 1000 * (isPutt ? .525 : 1.05)));
   const amount = isPutt ? swing.puttStrength : powerOf(swing.top);
   resetSwing();
   strike(scatter(judge(offset, amount, isPutt), isPutt), amount, isPutt);
 }
 
-function release() {
+function release(at = performance.now()) {
   if (swing.phase !== 'top' && swing.phase !== 'putt-strength') return;
-  const isPutt = swing.phase === 'putt-strength', amount = held();
+  const isPutt = swing.phase === 'putt-strength', amount = held(at);
   if (isPutt) swing.puttStrength = amount; else swing.top = amount;
   swing.downMs = isPutt ? DOWNSWING_MS : downswingMs(amount);
-  swing.phase = isPutt ? 'putt-impact' : 'impact'; swing.started = performance.now(); swing.progress = 0;
+  swing.phase = isPutt ? 'putt-impact' : 'impact'; swing.started = at; swing.progress = 0;
 }
 
 function updateSwing(now) {
@@ -797,13 +802,13 @@ const cycleClub = (step) => {
   update();
 };
 
-ui.hit.addEventListener('pointerdown', (event) => { if (event.button !== 0) return; ui.hit.setPointerCapture(event.pointerId); press(); });
-ui.hit.addEventListener('pointerup', release);
+ui.hit.addEventListener('pointerdown', (event) => { if (event.button !== 0) return; ui.hit.setPointerCapture(event.pointerId); press(event.timeStamp); });
+ui.hit.addEventListener('pointerup', (event) => release(event.timeStamp));
 ui.hit.addEventListener('pointercancel', resetSwing);
 ui.hit.addEventListener('contextmenu', (event) => event.preventDefault());
 window.addEventListener('keydown', (event) => {
   const step = event.shiftKey ? 5 : .5;
-  const action = { ArrowLeft: () => nudge(-step), ArrowRight: () => nudge(step), ArrowUp: () => cycleClub(-1), ArrowDown: () => cycleClub(1), Escape: () => { resetSwing(); update(); }, Space: () => { if (!event.repeat) press(); } }[event.code];
+  const action = { ArrowLeft: () => nudge(-step), ArrowRight: () => nudge(step), ArrowUp: () => cycleClub(-1), ArrowDown: () => cycleClub(1), Escape: () => { resetSwing(); update(); }, Space: () => { if (!event.repeat) press(event.timeStamp); } }[event.code];
   if (event.code === 'KeyG') { toggleGreen(); return; }
   if (event.code === 'KeyV') { if (!event.repeat) cycleAvatarView(); return; }
   if (event.code === 'KeyA') { if (!event.repeat) setApproach(!state.approach); return; }
@@ -820,7 +825,7 @@ window.addEventListener('keydown', (event) => {
   }
   action();
 });
-window.addEventListener('keyup', (event) => { if (event.code === 'Space') { event.preventDefault(); release(); } });
+window.addEventListener('keyup', (event) => { if (event.code === 'Space') { event.preventDefault(); release(event.timeStamp); } });
 window.addEventListener('blur', () => { if (swing.phase === 'top' || swing.phase === 'putt-strength') resetSwing(); });
 window.addEventListener('resize', () => scene.requestDraw());
 document.querySelectorAll('#greenInfo, #scoutGreen').forEach((button) => button.addEventListener('click', () => { button.blur(); toggleGreen(); }));

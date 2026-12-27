@@ -1368,8 +1368,20 @@ function drawHorizonGuide() {
   context.fillStyle = '#f4ffd9'; context.font = `800 ${Math.max(11, canvas.width / 95)}px system-ui`; context.textAlign = 'left'; context.strokeStyle = '#062218'; context.lineWidth = 3;
   context.strokeText('視線基準 0 m', 14, y - 8); context.fillText('視線基準 0 m', 14, y - 8); context.restore();
 }
+// プレイのスイング中は景色が変わらないので、一度描いたものを使い回し、アバターなどだけを描き直す。
+// 毎回すべてを描くと表示が遅れ、クラブが届くのを見て押してもタイミングが遅くなる。
+let stillScene = null;
+const stillKey = () => [canvas.width, canvas.height, camera.x, camera.y, camera.z, camera.yaw, camera.pitch, camera.fov].join();
 function drawScene() {
   resizeCanvas();
+  const still = Boolean(play?.still?.());
+  if (!still) stillScene = null;
+  else if (stillScene?.key === stillKey()) {
+    context.drawImage(stillScene.image, 0, 0);
+    play.overlay?.(context);
+    frameRequested = false;
+    return;
+  }
   const width = canvas.width, height = canvas.height, sky = context.createLinearGradient(0, 0, 0, height);
   sky.addColorStop(0, generationConfig.warm ? '#6b4d55' : '#4d9bad'); sky.addColorStop(.58, generationConfig.warm ? '#e3a66d' : '#b8e0d0'); sky.addColorStop(1, '#275b3a'); context.fillStyle = sky; context.fillRect(0, 0, width, height);
   if (generationConfig.mist) { const mist = context.createLinearGradient(0, height * .34, 0, height); mist.addColorStop(0, '#e8f7e844'); mist.addColorStop(1, '#e8f7e800'); context.fillStyle = mist; context.fillRect(0, 0, width, height); }
@@ -1410,6 +1422,12 @@ function drawScene() {
   if (play) {
     drawGolfMarkers();
     drawCupHole();
+    if (still) {
+      const image = stillScene?.image ?? document.createElement('canvas');
+      image.width = canvas.width; image.height = canvas.height;
+      image.getContext('2d').drawImage(canvas, 0, 0);
+      stillScene = { image, key: stillKey() };
+    }
     play.overlay?.(context);
   } else if (camera.mode === 'green-read') {
     drawPuttReadOverlay();
