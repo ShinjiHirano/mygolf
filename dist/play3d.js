@@ -278,7 +278,7 @@ function describeScout() {
   const label = `${ui.club.selectedOptions[0].textContent}${short ? `・${gripName}` : ''}`;
   const where = (p) => `${yards(dist(state.ball, p))} yd（${LIE_NAMES[lieAt(p)] ?? lieAt(p)}）`;
   $('#scoutPlan').textContent = land
-    ? `${label}・向き ${ui.aimValue.textContent}・${approaching() ? 'アプローチの最大' : '100%'}・芯で打った場合：${hitTree ? '木に当たります' : `着弾 ${where(land)}`} → 停止 ${where(stop)}・ピンまで ${yards(dist(stop, cup()))} yd`
+    ? `${label}・向き ${ui.aimValue.textContent}・${approaching() ? 'アプローチの最大' : 'ハーフトップ（100%）'}・芯で打った場合：${hitTree ? '木に当たります' : `着弾 ${where(land)}`} → 停止 ${where(stop)}・ピンまで ${yards(dist(stop, cup()))} yd`
     : `${label}・向き ${ui.aimValue.textContent}・カップに届く強さの想定：停止 ${where(stop)}・カップまで ${dist(stop, cup()).toFixed(1)} m`;
 }
 // 予測の弾道を地面に点線で、着弾点と停止位置を輪で示す。
@@ -461,7 +461,7 @@ function drawAimLine(ctx) {
   const reach = putting()
     // 振り上げ中は、上り下り・曲がり・芝を考えて実際に止まる所までの距離を、狙いの線の上に示す。
     ? (amount === null ? dist(state.ball, cup()) : puttReach(amount, f))
-    : CLUBS[ui.club.value][1] * grip()[2] * (amount === null ? maxPower() : powerOf(amount)) * lieDistance();
+    : CLUBS[ui.club.value][1] * grip()[2] * (amount === null ? standardPower() : powerOf(amount)) * lieDistance();
   ctx.fillStyle = '#fff08a';
   const step = Math.max(.6, reach / 28);
   for (let d = step; d <= reach; d += step) {
@@ -516,17 +516,22 @@ function puttRange(amount) {
 }
 
 // 中央からのずれを打球に変える。コース画面の判定と同じ考え方。
-function judge(offset, amount, isPutt) {
-  const safe = isPutt ? .1 : (.16 - amount * .07) * grip()[4];
+// reach は助走の距離（パットは振り幅）、over はハーフトップより上に振った割合。
+function judge(offset, reach, over, isPutt) {
+  // ハーフトップより上は、芯とみなす幅が急に狭くなる（トップで肩の高さの 1/1.5）。
+  const width = over ? (.16 - runway(HALF_TOP) * .07) / (1 + OVERSWING_RISK * over) : .16 - reach * .07;
+  const safe = isPutt ? .1 : width * grip()[4];
   const miss = Math.max(0, Math.abs(offset) - safe) / (1 - safe);
   const perfect = Math.abs(offset) <= Math.min(.025, safe);
   // offset は、クラブがボールに届く前に押すと正、後に押すと負。
   const timing = miss ? (offset > 0 ? '（早い）' : '（遅い）') : '';
+  // 真芯の飛距離のボーナスはドライバーだけ。ほかのクラブは性能どおりの距離を打つ。
+  const bonus = ui.club.value === 'driver' ? 1.05 : 1;
   return {
     timing,
-    power: perfect ? (isPutt ? 1.02 : 1.05) : miss ? Math.max(isPutt ? .72 : .5, 1 - miss * (isPutt ? .28 : .32 + amount * .18)) : 1,
-    degrees: offset * (isPutt ? 3 : (1 + amount * .9) * 8.5 / grip()[4]),
-    curve: isPutt ? 0 : offset * (1 + amount * .9) * -4 / 65 / grip()[4],
+    power: perfect ? bonus : miss ? Math.max(isPutt ? .72 : .5, 1 - miss * (isPutt ? .28 : .32 + reach * .18)) : 1,
+    degrees: offset * (isPutt ? 3 : (1 + reach * .9) * 8.5 / grip()[4]),
+    curve: isPutt ? 0 : offset * (1 + reach * .9) * -4 / 65 / grip()[4],
     text: perfect ? '真芯！' : miss ? `インパクトがずれました${timing}` : '芯で捉えました',
   };
 }
@@ -534,17 +539,20 @@ function judge(offset, amount, isPutt) {
 // 熟練度によるばらつきを加える。真芯のタイミングでも起こる。下見の予測には加えない。
 const MISHIT_POWER = .7;
 const spread = () => Math.random() + Math.random() - 1; // -1〜1。0 の近くほど出やすい
-function scatter(result, isPutt) {
+function scatter(result, over, isPutt) {
   const skill = skillSpread(skillLevel);
-  if (isPutt) return { ...result, power: result.power * (1 + spread() * skill.puttDistance), degrees: result.degrees + spread() * skill.puttDegrees };
+  // 飛距離のばらつきは、ドライバー以外は短くなる側だけ。クラブの性能以上には飛ばない。
+  const reach = () => (ui.club.value === 'driver' ? spread() : -Math.abs(spread()));
+  if (isPutt) return { ...result, power: result.power * (1 + reach() * skill.puttDistance), degrees: result.degrees + spread() * skill.puttDegrees };
   // 芯を外す確率は、短いクラブほど低い（LW はドライバーの 3 割）。
   const clubs = Object.keys(CLUBS).filter((key) => key !== 'putter'), length = 1 - .7 * clubs.indexOf(ui.club.value) / (clubs.length - 1);
   const lie = lieEffect(lieAt(state.ball), ui.club.value);
-  const steady = grip()[5], mishit = Math.random() < skill.mishit * length * steady * lie.mishit;
+  const risk = 1 + OVERSWING_RISK * over;
+  const steady = grip()[5], mishit = Math.random() < skill.mishit * length * steady * lie.mishit * risk;
   return {
     ...result,
-    power: result.power * (1 + spread() * skill.distance * steady * lie.spread) * (mishit ? MISHIT_POWER : 1),
-    degrees: result.degrees + spread() * skill.degrees * steady * lie.spread,
+    power: result.power * (1 + reach() * skill.distance * steady * lie.spread) * (mishit ? MISHIT_POWER : 1),
+    degrees: result.degrees + spread() * skill.degrees * steady * lie.spread * risk,
     text: mishit ? `芯を外しました${result.timing}` : result.text,
   };
 }
@@ -648,7 +656,7 @@ function roll(motion, dt) {
 
 // 今のクラブと向きで、芯で打った場合の着弾点と停止位置。パットはカップに届く強さ。
 function predict() {
-  const isPutt = putting(), amount = isPutt ? .5 : maxPower();
+  const isPutt = putting(), amount = isPutt ? .5 : standardPower();
   const motion = launchBall(amount, { power: 1, degrees: 0, curve: 0 }, isPutt);
   let ball = { ...state.ball };
   while (motion.phase === 'fly') ball = flightStep(motion, ball, 1 / 60).ball;
@@ -814,21 +822,35 @@ function drawFinish(now) {
 // ごく小さい振りは、押せるように .3 秒を下限にする。パットは振り子なので、振り幅によらず一定。
 const downswingMs = (size) => Math.max(300, DOWNSWING_MS * Math.sqrt(runway(size)));
 function resetSwing() { Object.assign(swing, { phase: 'ready', top: null, puttStrength: null, progress: 0 }); }
-// ショットの振り幅 size は、手元の高さに合わせる（腰 .25、肩 .5、トップ 1）。長押しの始めほどゆっくり増やす。
+// ショットの振り幅 size は、手元の高さに合わせる（腰 .25、肩 .5、トップ 1）。テイクバックはヘッドが等速で上がる。
 // 飛距離とインパクトまでの時間は、その高さまでの助走の距離（ヘッドの道のり。トップを 1）で決まる。
+// 肩の高さ（ハーフトップ）でクラブの飛距離（100%）になる。それより上は飛距離が伸び（トップで 110%）、失敗が増える。
 // アプローチは肩の高さまでで、ゆっくり振り上げる。肩で通常の最大の 3 割になるように抑える。
-const BACKSWING_CURVE = 1.6, APPROACH_BACKSWING_MS = 1800, APPROACH_TOP = .5, APPROACH_MAX = .3;
+const APPROACH_BACKSWING_MS = 1800, APPROACH_TOP = .5, APPROACH_MAX = .3;
+const HALF_TOP = .5, TOP_BONUS = .1, OVERSWING_RISK = .5;
 const approaching = () => state.approach && !putting();
 const runway = (size) => golfer.runway(ui.club.value, size);
-const powerOf = (size) => (approaching() ? runway(size) * APPROACH_MAX / runway(APPROACH_TOP) : runway(size));
-const maxPower = () => powerOf(approaching() ? APPROACH_TOP : 1);
+// ハーフトップより上に振った割合（肩で 0、トップで 1）。
+const overswing = (size) => Math.max(0, (runway(size) - runway(HALF_TOP)) / (1 - runway(HALF_TOP)));
+const powerOf = (size) => {
+  if (approaching()) return runway(size) * APPROACH_MAX / runway(APPROACH_TOP);
+  return Math.min(1, runway(size) / runway(HALF_TOP)) + TOP_BONUS * overswing(size);
+};
+// 下見や構えで示す飛距離。通常はハーフトップ、アプローチは肩の高さ。
+const standardPower = () => powerOf(HALF_TOP);
+// 助走の距離から、手元の高さを逆に求める。
+const sizeAt = (distance) => {
+  let low = 0, high = 1;
+  for (let i = 0; i < 20; i += 1) { const middle = (low + high) / 2; if (runway(middle) < distance) low = middle; else high = middle; }
+  return high;
+};
 const HANDS = [[.14, '膝'], [.21, '膝と腰の間'], [.32, '腰'], [.45, '腰と肩の間'], [.7, '肩'], [.9, '肩より上'], [Infinity, 'トップ']];
 const handsName = (size) => HANDS.find(([limit]) => size < limit)[1];
 const held = (at = performance.now()) => {
   const ratio = (limit) => Math.min(1, Math.max(0, at - swing.started) / limit);
   if (putting()) return Math.max(.05, ratio(PUTT_BACKSWING_MS));
-  if (approaching()) return Math.max(.03, ratio(APPROACH_BACKSWING_MS) * APPROACH_TOP);
-  return Math.max(.03, ratio(BACKSWING_MS) ** BACKSWING_CURVE);
+  if (approaching()) return Math.max(.03, sizeAt(ratio(APPROACH_BACKSWING_MS) * runway(APPROACH_TOP)));
+  return Math.max(.03, sizeAt(ratio(BACKSWING_MS)));
 };
 // アプローチの切り替え。振り上げる前だけ変えられ、打つたびに通常へ戻る。
 function syncApproach() {
@@ -857,8 +879,9 @@ function press(at = performance.now()) {
   const left = swing.downMs - (at - swing.started);
   const offset = Math.max(-1, Math.min(1, left / 1000 * (isPutt ? .525 : 1.05)));
   const amount = isPutt ? swing.puttStrength : powerOf(swing.top);
+  const reach = isPutt ? amount : runway(swing.top), over = isPutt ? 0 : overswing(swing.top);
   resetSwing();
-  strike(scatter(judge(offset, amount, isPutt), isPutt), amount, isPutt);
+  strike(scatter(judge(offset, reach, over, isPutt), over, isPutt), amount, isPutt);
 }
 
 function release(at = performance.now()) {
