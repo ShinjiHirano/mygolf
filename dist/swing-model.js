@@ -128,6 +128,21 @@ function joint(root, end, a, b, pole) {
   return add(root, mul(n, along), mul(side, Math.sqrt(Math.max(0, a * a - along * along))));
 }
 
+// インサイドイン。ヘッドを「ボール→胸」の面の上に保つと、後方からは直線に沿い、
+// 上から見るとボールの位置で体から一番離れて、手前も先も内側に入る。
+// 要所（KEYS）の間の補間で面から外れる分を、シャフトを最小限だけ回して戻す。手元は動かさない。
+const PLANE_SLOPE = (NECK[2] - BALL[2]) / (NECK[1] - BALL[1]);
+const PLANE_NORMAL = unit([0, -PLANE_SLOPE, 1]);
+const ease = (from, to, v) => { const x = Math.max(0, Math.min(1, (v - from) / (to - from))); return x * x * (3 - 2 * x); };
+// 面に乗せる割合。トップとフィニッシュで担ぐ所は面から外れるので、前後で少しずつ効かせる。パターは振り子なので対象外。
+const planeWeight = (t) => (PUTTER ? 0 : Math.max(1 - ease(.4, .55, t), ease(.55, .64, t) * (1 - ease(.895, .925, t))));
+function onSwingPlane(grip, clubDir, weight) {
+  const height = dot(sub([0, grip[1], planeZ(grip[1])], [0, grip[1], grip[2]]), PLANE_NORMAL) / CLUB;
+  const across = dot(clubDir, PLANE_NORMAL), along = unit(sub(clubDir, mul(PLANE_NORMAL, across)));
+  const target = across + (Math.max(-1, Math.min(1, height)) - across) * weight;
+  return add(mul(PLANE_NORMAL, target), mul(along, Math.sqrt(1 - target * target)));
+}
+
 function pose(t, hipRatio = .3, keys = KEYS) {
   let i = 0;
   while (i < keys.length - 2 && t > keys[i + 1].t) i += 1;
@@ -145,7 +160,7 @@ function pose(t, hipRatio = .3, keys = KEYS) {
   let gripLocal = a.grip.map((v, k) => mix(v, b.grip[k]));
   // インパクトまでは胸を基準に、フォロー後半は世界の向きで補間する。
   const worldClub = (k) => k.world ?? toWorld(chest(k.turn, BEND + (FINISH_BEND - BEND) * Math.max(0, Math.min(1, (k.t - .925) / .075))), k.club);
-  const clubDir = a.world || b.world ? slerp(worldClub(a), worldClub(b), m) : toWorld(frame, slerp(a.club, b.club, m));
+  let clubDir = a.world || b.world ? slerp(worldClub(a), worldClub(b), m) : toWorld(frame, slerp(a.club, b.club, m));
   const shoulder = (s) => add(neck, toWorld(frame, [s * .115, -.025, 0]));
   const leftShoulder = shoulder(1), rightShoulder = shoulder(-1);
   // 腕を伸ばす度合い。左はフィニッシュで担ぐまで、右はトップで担ぐ間だけ肘をたたむ。
@@ -170,6 +185,7 @@ function pose(t, hipRatio = .3, keys = KEYS) {
     }
   }
   gripLocal = toChest(frame, sub(grip, neck));
+  clubDir = onSwingPlane(grip, unit(clubDir), planeWeight(t));
   // 伸ばす腕は、肩を手元の方へ出し入れして長さを合わせる。
   const reach = (s, weight) => {
     const d = sub(grip, s), move = Math.max(-SHOULDER_REACH, Math.min(SHOULDER_REACH, len(d) - STRAIGHT));
