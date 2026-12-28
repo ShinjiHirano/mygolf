@@ -52,6 +52,9 @@ button[aria-pressed="true"] { background: #2f7d55; border-color: #e7ff9b; }
 #start { border: 0; background: #c3f36f; color: #10351d; }
 .home-range { display: grid; place-content: center; border: 1px solid #83b87a; background: #0a5140; text-align: center; text-decoration: none; }
 .home-range small { font-size: .72rem; font-weight: 400; }
+#resume { display: grid; place-content: center; border: 0; background: #ffe47b; color: #10351d; }
+#resume[hidden] { display: none; }
+#resume small { font-size: .72rem; font-weight: 400; }
 @media (max-width: 480px) { .avatars { grid-template-columns: repeat(3, minmax(0, 1fr)); } .avatars small { font-size: .65rem; } }
 
 /* スコアカードと、これまでのスコア */

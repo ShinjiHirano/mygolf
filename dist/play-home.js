@@ -1,5 +1,6 @@
 // プレイのトップ（play/）。コースとアバターを選んで、ラウンドか練習場へ進む。
 import { databaseRead, databaseReadAll, newestFirst, updatedLabel } from './course-db.js';
+import { loadSavedRound } from './round-save.js';
 import { dateLabel, showScorecard, versusPar } from './scorecard.js';
 
 const $ = selector => document.querySelector(selector);
@@ -67,6 +68,7 @@ $('#avatarList').addEventListener('change', event => {
 
 $('#startForm').addEventListener('submit', async event => {
   event.preventDefault();
+  if (loadSavedRound() && !window.confirm('新しいラウンドを始めて1打目を打つと、中断したラウンドは消えます。始めますか？')) return;
   const id = new FormData(event.target).get('course');
   try {
     // この画面を開いた後にコースを更新していることがあるので、始める時に読み直す。
@@ -79,6 +81,20 @@ $('#startForm').addEventListener('submit', async event => {
     return;
   }
   location.href = id === 'sample' ? './round.html?course=sample' : './round.html?review=round';
+});
+
+// 中断したラウンドがあれば、続きから始められる。
+function showResume() {
+  const saved = loadSavedRound();
+  $('#resume').hidden = !saved;
+  if (saved) $('#resumeDetail').textContent = `${saved.review.title}・HOLE ${saved.holeNumber}・${saved.strokes + 1}打目（${dateLabel(saved.savedAt)}）`;
+}
+$('#resume').addEventListener('click', () => {
+  const saved = loadSavedRound();
+  if (!saved) return showResume();
+  // 中断した時のアバターに戻す。
+  saveAvatarSettings({ ...loadAvatarSettings(), id: saved.avatarId });
+  location.href = './round.html?resume=1';
 });
 
 // これまでのラウンドのスコア。新しい順に並べ、選ぶとスコアカードを開く。
@@ -99,6 +115,7 @@ async function showRounds() {
 
 showAvatars();
 showRounds();
+showResume();
 // 色を変えて「戻る」で帰ってきた時も、最新の内容を表示する。
-window.addEventListener('pageshow', event => { if (event.persisted) { showAvatars(); showRounds(); } });
+window.addEventListener('pageshow', event => { if (event.persisted) { showAvatars(); showRounds(); showResume(); } });
 showCourses();

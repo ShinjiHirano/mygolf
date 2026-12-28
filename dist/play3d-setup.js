@@ -6,11 +6,15 @@
   const PREFIX = 'fairway-atelier-review:';
   const params = new URLSearchParams(location.search);
   const id = params.get('review');
+  const resume = params.has('resume'); // 中断したラウンドの続き（round-save.js）
   let review = null;
-  try { review = id ? JSON.parse(localStorage.getItem(PREFIX + id) ?? 'null') : null; } catch { /* 壊れた保存値は使わない */ }
+  try {
+    if (resume) review = JSON.parse(localStorage.getItem('fairway.savedRound') ?? 'null')?.review ?? null;
+    else if (id) review = JSON.parse(localStorage.getItem(PREFIX + id) ?? 'null');
+  } catch { /* 壊れた保存値は使わない */ }
   if (!review?.sourceBrief?.holes?.length) {
     review = null;
-    if (!['sample', 'putting'].includes(params.get('course'))) { location.replace('./'); return; }
+    if (resume || !['sample', 'putting'].includes(params.get('course'))) { location.replace('./'); return; }
   }
   const node = (id_, kind, x, y, z, width) => ({ id: id_, kind, x, y, z, width });
   // 坂の見本。指定の形は review.js の slopeDelta を参照。

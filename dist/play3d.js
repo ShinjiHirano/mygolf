@@ -2,6 +2,7 @@
 // 打球は画面に見えている地形（高さ・地面の種類・樹木）の上で計算する。長さはメートル。
 import { databaseWrite } from './course-db.js';
 import { showScorecard } from './scorecard.js';
+import { loadSavedRound, saveRound, removeSavedRound } from './round-save.js';
 const play = window.playMode, scene = play.scene, { camera } = scene;
 const $ = (id) => document.querySelector(id);
 const ui = {
@@ -192,6 +193,7 @@ function loadHole(index) {
   const hole = scene.hole();
   ui.message.textContent = `HOLE ${hole.number}・Par ${hole.par}。ティーショットです。`;
   if (practice) newBall();
+  keepRound();
 }
 
 function update() {
@@ -716,6 +718,7 @@ function holeOut({ tapIn = false } = {}) {
   ui.next.hidden = state.holeIndex >= scene.holeCount - 1;
   showFinish(diff <= 0, name, tapIn);
   update();
+  keepRound();
   finishRound();
 }
 
@@ -738,7 +741,7 @@ async function finishRound() {
     courseId: play.review.courseId ?? 'sample', courseTitle: play.review.title,
     player: `${player.name} Lv.${skillLevel}`, holes, par: total('par'), strokes: total('strokes'), redone: state.redone,
   };
-  try { await databaseWrite('rounds', round.record); round.note = 'このスコアを記録しました。'; }
+  try { await databaseWrite('rounds', round.record); round.note = 'このスコアを記録しました。'; removeSavedRound(round.id); }
   catch (error) { round.note = `スコアを記録できませんでした: ${error.message}`; }
   const shown = round.record;
   setTimeout(() => { if (state.holed && round.record === shown) openCard(); }, CARD_DELAY_MS);
@@ -767,6 +770,47 @@ function finish() {
   if (penalty) { state.buried = state.fromBuried; ui.club.value = suggestClub(); update(); }
   if (!penalty) note = `停止：${lieName()}です。`;
   ui.message.textContent = `${before} 飛距離 ${ui.shot.textContent}。${note} ピンまで ${pinDistance()}。`;
+  keepRound();
+}
+
+/* ---- 中断と再開 ---- */
+// 球が止まるたびに保存する。打った球が止まる前に画面を離れた時は、打つ前から再開する。
+let restoring = false, kept = false;
+function keepRound() {
+  if (practice || restoring) return;
+  const played = state.scores.some(Boolean);
+  // ホールを終えた後は、次の未プレーのホールのティーから再開する。
+  let holeIndex = state.holeIndex;
+  if (state.done) {
+    const count = scene.holeCount;
+    const next = Array.from({ length: count }, (_, i) => (state.holeIndex + 1 + i) % count).find((i) => !state.scores[i]);
+    if (next === undefined) return; // 全ホール終了。記録できたら finishRound が消す
+    holeIndex = next;
+  }
+  const strokes = state.done ? 0 : state.strokes;
+  if (!played && !strokes) { removeSavedRound(round.id); kept = false; return; }
+  kept = saveRound({
+    id: round.id, playedAt: round.record?.playedAt, savedAt: new Date().toISOString(), review: play.review, avatarId: player.id,
+    holeIndex, holeNumber: Number(ui.hole.options[holeIndex].dataset.number), strokes,
+    ball: strokes ? state.ball : null, buried: strokes ? state.buried : false,
+    scores: state.scores, winds: state.winds, redone: state.redone,
+  });
+  // 再読み込みした時も、続きから始める。
+  if (kept) history.replaceState(null, '', '?resume=1');
+}
+function resumeRound(saved) {
+  restoring = true;
+  Object.assign(round, { id: saved.id, record: saved.playedAt ? { playedAt: saved.playedAt } : null });
+  Object.assign(state, { scores: saved.scores.map((score) => score ?? undefined), winds: saved.winds.map((wind) => wind ?? undefined), redone: saved.redone });
+  loadHole(saved.holeIndex);
+  if (saved.ball) {
+    state.ball = { ...saved.ball }; state.strokes = saved.strokes;
+    address();
+    state.buried = saved.buried; ui.club.value = suggestClub(); update();
+  }
+  ui.message.textContent = `中断したところから再開します。HOLE ${scene.hole().number}・${state.strokes + 1}打目です。`;
+  restoring = false;
+  keepRound();
 }
 
 /* ---- カップインの表示 ---- */
@@ -988,7 +1032,8 @@ scene.canvas.addEventListener('pointermove', (event) => {
 ['pointerup', 'pointercancel'].forEach((type) => scene.canvas.addEventListener(type, () => { dragX = null; }));
 ui.club.addEventListener('change', () => { ui.club.blur(); update(); });
 $('#leave').addEventListener('click', (event) => {
-  if ((state.strokes || state.scores.some(Boolean)) && !practice && !(roundComplete() && round.record) && !window.confirm('このラウンドのスコアは残りません。トップへ戻りますか？')) event.preventDefault();
+  // 保存できていれば後で続けられるので、確認しない。
+  if ((state.strokes || state.scores.some(Boolean)) && !kept && !practice && !(roundComplete() && round.record) && !window.confirm('このラウンドは保存できません。スコアは残りません。トップへ戻りますか？')) event.preventDefault();
 });
 ui.hole.addEventListener('change', () => { ui.hole.blur(); state.holed = false; loadHole(Number(ui.hole.value)); });
 ui.next.addEventListener('click', () => { ui.next.blur(); if (practice) { newBall(); return; } state.holed = false; loadHole(state.holeIndex + 1); });
@@ -1031,8 +1076,11 @@ gripSelects().forEach((select) => {
 $('#scoutClub').addEventListener('change', (event) => { event.target.blur(); scoutClub(event.target.value); });
 for (let index = 0; index < scene.holeCount; index += 1) {
   scene.setHole(index);
-  ui.hole.append(new Option(practice ? scene.hole().name : `HOLE ${scene.hole().number}・Par ${scene.hole().par}`, index));
+  const option = new Option(practice ? scene.hole().name : `HOLE ${scene.hole().number}・Par ${scene.hole().par}`, index);
+  option.dataset.number = scene.hole().number;
+  ui.hole.append(option);
 }
+if (!practice) $('#leave').textContent = '中断してトップへ';
 // 練習グリーンでは、使わない操作と表示を隠し、球の置き直しを出す。
 if (practice) {
   const select = $('#practiceDistance');
@@ -1063,7 +1111,9 @@ if (practice) {
 // 狙いやクラブの変更がすぐ反映されるように、描く前に必ず視点を合わせる。
 const draw = scene.requestDraw;
 scene.requestDraw = () => { placeCamera(); draw(); };
-loadHole(Math.min(scene.holeCount - 1, Math.max(0, Number(play.review.activeHole) || 0)));
+const saved = !practice && new URLSearchParams(location.search).has('resume') ? loadSavedRound() : null;
+if (saved) resumeRound(saved);
+else loadHole(Math.min(scene.holeCount - 1, Math.max(0, Number(play.review.activeHole) || 0)));
 golfer.update(performance.now(), swing, ui.club.value, false);
 scene.requestDraw();
 requestAnimationFrame(tick);
