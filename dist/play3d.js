@@ -15,22 +15,16 @@ const greenInfo = createGreenInfo(scene);
 const player = loadAvatar(), skillLevel = loadSkillLevel(player.id);
 const speed = headSpeed(player.hs, skillLevel);
 
-// [表示名, 100% の総距離の目安（m、ヘッドスピード 40m/s）, 打ち出し角, 着地後に転がる割合]
-const CLUBS = {
-  driver: ['Driver', 215, 13, .11], wood3: ['3 Wood', 190, 15, .1], wood5: ['5 Wood', 175, 17, .09], hybrid: ['Hybrid', 160, 19, .08],
-  iron4: ['4 Iron', 150, 20, .08], iron5: ['5 Iron', 140, 22, .07], iron6: ['6 Iron', 130, 24, .07], iron7: ['7 Iron', 120, 27, .06],
-  iron8: ['8 Iron', 110, 30, .05], iron9: ['9 Iron', 100, 33, .05], pw: ['PW', 85, 38, .04], gw: ['GW', 70, 41, .03],
-  sw: ['SW', 52, 45, .02], lw: ['LW', 38, 50, .02], putter: ['Putter', 20, 0, 0],
-};
+const CLUBS = Object.fromEntries(Object.entries(CLUB_SPECS).map(([key, spec]) => [key, [...spec]]));
 // ヘッドスピードに合わせて距離を伸び縮みさせる（パターを除く）。
 for (const [key, club] of Object.entries(CLUBS)) if (key !== 'putter') club[1] *= headSpeedFactor(speed);
 const LIE_NAMES = { tee: 'ティー', fairway: 'フェアウェイ', approach: '花道', firstcut: 'ファーストカット', rough: 'ラフ', deeprough: '深いラフ', bunker: 'バンカー', fringe: 'カラー', green: 'グリーン', water: '池', ob: 'OB', cartpath: 'カート道' };
 const DECELERATION = { green: 1.1, fringe: 2.2, approach: 3.5, fairway: 4, tee: 4, firstcut: 6, rough: 9, deeprough: 18, ob: 9, bunker: 30, water: 30, cartpath: 1.4 };
-const BACKSWING_MS = 1100, PUTT_BACKSWING_MS = 1900, DOWNSWING_MS = 760, LATE_MS = 540;
+const PUTT_BACKSWING_MS = 1900;
 const CUP_RADIUS = .12, CUP_SPEED = 1.7; // 画面で遊びやすいように、実物より少し入りやすくする
 
 const swing = { phase: 'ready', top: null, puttStrength: null, started: 0, progress: 0 };
-const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, approach: false, buried: false, motion: null, done: false, from: null, scores: [], redone: false, winds: [], wind: { x: 0, y: 0 } };
+const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, shape: 0, approach: false, buried: false, motion: null, done: false, from: null, scores: [], redone: false, winds: [], wind: { x: 0, y: 0 } };
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const yards = (m) => Math.round(m / .9144);
@@ -52,12 +46,26 @@ const grip = () => (putting() ? GRIPS[0] : GRIPS[state.grip]);
 function syncGrip() {
   gripSelects().forEach((select) => { select.value = String(putting() ? 0 : state.grip); select.disabled = putting(); });
   golfer.choke = grip()[0];
+  shapeSelects().forEach((select) => { select.value = String(putting() ? 0 : state.shape); select.disabled = putting(); });
   syncApproach();
 }
 // 握りは振り上げる前と下見中に変えられる。
 function setGrip(index) {
   if (busy() || swing.phase !== 'ready') return syncGrip();
   state.grip = index;
+  syncGrip();
+  if (scout) { scout.plan = predict(); describeScout(); }
+  scene.requestDraw();
+}
+
+/* ---- 球筋 ---- */
+// 選べる球筋は player-skill.js の SHAPES。狙いの線は打ち出す向きで、そこから曲がる。
+const shapeSelects = () => document.querySelectorAll('#shape, #scoutShape');
+const shape = () => (putting() ? SHAPES[0] : SHAPES[state.shape]);
+// 球筋は振り上げる前と下見中に変えられる。
+function setShape(index) {
+  if (busy() || swing.phase !== 'ready') return syncGrip();
+  state.shape = index;
   syncGrip();
   if (scout) { scout.plan = predict(); describeScout(); }
   scene.requestDraw();
@@ -167,7 +175,7 @@ function suggestClub() {
 
 // 打つ前の準備。クラブと向きを選び直す。
 function address() {
-  state.motion = null; state.aim = 0; state.grip = 0; state.approach = false; state.height = 0;
+  state.motion = null; state.aim = 0; state.grip = 0; state.shape = 0; state.approach = false; state.height = 0;
   golfer.reset();
   // ライの良し悪しは、球が止まった時に決まる。
   const lie = lieAt(state.ball);
@@ -277,7 +285,7 @@ function describeScout() {
     : '地面をクリックするとそこへ移動します。ドラッグで見回せます。';
   $('#scoutAim').disabled = !scout.mark;
   const { land, stop, hitTree } = scout.plan, [short, gripName] = grip();
-  const label = `${ui.club.selectedOptions[0].textContent}${short ? `・${gripName}` : ''}`;
+  const label = `${ui.club.selectedOptions[0].textContent}${short ? `・${gripName}` : ''}${shape()[1] ? `・${shape()[0]}` : ''}`;
   const where = (p) => `${yards(dist(state.ball, p))} yd（${LIE_NAMES[lieAt(p)] ?? lieAt(p)}）`;
   $('#scoutPlan').textContent = land
     ? `${label}・向き ${ui.aimValue.textContent}・${approaching() ? 'アプローチの最大' : 'ハーフトップ（100%）'}・芯で打った場合：${hitTree ? '木に当たります' : `着弾 ${where(land)}`} → 停止 ${where(stop)}・ピンまで ${yards(dist(stop, cup()))} yd`
@@ -517,47 +525,11 @@ function puttRange(amount) {
   return remaining + remaining * 2 * upper + 4 * (max - remaining * 2) * upper * upper;
 }
 
-// 中央からのずれを打球に変える。コース画面の判定と同じ考え方。
-// reach は助走の距離（パットは振り幅）、over はハーフトップより上に振った割合。
-function judge(offset, reach, over, isPutt) {
-  // ハーフトップより上は、芯とみなす幅が急に狭くなる（トップで肩の高さの 1/1.5）。
-  const width = over ? (.16 - runway(HALF_TOP) * .07) / (1 + OVERSWING_RISK * over) : .16 - reach * .07;
-  const safe = isPutt ? .1 : width * grip()[4];
-  const miss = Math.max(0, Math.abs(offset) - safe) / (1 - safe);
-  const perfect = Math.abs(offset) <= Math.min(.025, safe);
-  // offset は、クラブがボールに届く前に押すと正、後に押すと負。
-  const timing = miss ? (offset > 0 ? '（早い）' : '（遅い）') : '';
-  // 真芯の飛距離のボーナスはドライバーだけ。ほかのクラブは性能どおりの距離を打つ。
-  const bonus = ui.club.value === 'driver' ? 1.05 : 1;
-  return {
-    timing,
-    power: perfect ? bonus : miss ? Math.max(isPutt ? .72 : .5, 1 - miss * (isPutt ? .28 : .32 + reach * .18)) : 1,
-    degrees: offset * (isPutt ? 3 : (1 + reach * .9) * 8.5 / grip()[4]),
-    curve: isPutt ? 0 : offset * (1 + reach * .9) * -4 / 65 / grip()[4],
-    text: perfect ? '真芯！' : miss ? `インパクトがずれました${timing}` : '芯で捉えました',
-  };
-}
-
-// 熟練度によるばらつきを加える。真芯のタイミングでも起こる。下見の予測には加えない。
-const MISHIT_POWER = .7;
-const spread = () => Math.random() + Math.random() - 1; // -1〜1。0 の近くほど出やすい
-function scatter(result, over, isPutt) {
-  const skill = skillSpread(skillLevel);
-  // 飛距離のばらつきは、ドライバー以外は短くなる側だけ。クラブの性能以上には飛ばない。
-  const reach = () => (ui.club.value === 'driver' ? spread() : -Math.abs(spread()));
-  if (isPutt) return { ...result, power: result.power * (1 + reach() * skill.puttDistance), degrees: result.degrees + spread() * skill.puttDegrees };
-  // 芯を外す確率は、短いクラブほど低い（LW はドライバーの 3 割）。
-  const clubs = Object.keys(CLUBS).filter((key) => key !== 'putter'), length = 1 - .7 * clubs.indexOf(ui.club.value) / (clubs.length - 1);
-  const lie = lieEffect(lieAt(state.ball), ui.club.value);
-  const risk = 1 + OVERSWING_RISK * over;
-  const steady = grip()[5], mishit = Math.random() < skill.mishit * length * steady * lie.mishit * risk;
-  return {
-    ...result,
-    power: result.power * (1 + reach() * skill.distance * steady * lie.spread) * (mishit ? MISHIT_POWER : 1),
-    degrees: result.degrees + spread() * skill.degrees * steady * lie.spread * risk,
-    text: mishit ? `芯を外しました${result.timing}` : result.text,
-  };
-}
+// 中央からのずれを打球に変え、熟練度のばらつきを加える（shot-model.js）。下見の予測にはばらつきを加えない。
+const judge = (offset, reach, over, isPutt) => judgeShot({ offset, reach, over, isPutt, half: isPutt ? 0 : runway(HALF_TOP), club: ui.club.value, widthRate: grip()[4] });
+const scatter = (result, over, isPutt) => scatterShot(result, {
+  level: skillLevel, club: ui.club.value, over, isPutt, steady: grip()[5], lie: lieEffect(lieAt(state.ball), ui.club.value), aimed: shape(),
+});
 
 // 樹冠か幹に当たるか。
 const hitsTree = (p, z, trees) => trees.some((tree) => {
@@ -578,7 +550,7 @@ function launchBall(amount, result, isPutt) {
   } else {
     const total = carryMax * grip()[2] * amount * result.power * lieDistance();
     const run = roll * lieEffect(lieAt(state.ball), ui.club.value).roll;
-    const carry = total / (1 + run), curve = carry * (result.curve + tiltCurve());
+    const carry = total / (1 + run), curve = carry * (result.curve + shape()[1] * (result.bend ?? 1) + tiltCurve());
     // 風の影響は飛行の後半ほど大きく出る（制御点には含めず、落下点だけをずらす）。
     const drift = windDrift(total);
     motion.phase = 'fly';
@@ -862,39 +834,25 @@ function drawFinish(now) {
 }
 
 /* ---- 入力 ---- */
-// 切り返しからインパクトまでの時間。振る力は変えないので、助走の距離の平方根に比例する。
-// ごく小さい振りは、押せるように .3 秒を下限にする。パットは振り子なので、振り幅によらず一定。
-const downswingMs = (size) => Math.max(300, DOWNSWING_MS * Math.sqrt(runway(size)));
 function resetSwing() { Object.assign(swing, { phase: 'ready', top: null, puttStrength: null, progress: 0 }); }
 // ショットの振り幅 size は、手元の高さに合わせる（腰 .25、肩 .5、トップ 1）。テイクバックはヘッドが等速で上がる。
 // 飛距離とインパクトまでの時間は、その高さまでの助走の距離（ヘッドの道のり。トップを 1）で決まる。
 // 肩の高さ（ハーフトップ）でクラブの飛距離（100%）になる。それより上は飛距離が伸び（トップで 110%）、失敗が増える。
 // アプローチは肩の高さまでで、ゆっくり振り上げる。肩で通常の最大の 3 割になるように抑える。
 const APPROACH_BACKSWING_MS = 1800, APPROACH_TOP = .5, APPROACH_MAX = .3;
-const HALF_TOP = .5, TOP_BONUS = .1, OVERSWING_RISK = .5;
 const approaching = () => state.approach && !putting();
 const runway = (size) => golfer.runway(ui.club.value, size);
-// ハーフトップより上に振った割合（肩で 0、トップで 1）。
-const overswing = (size) => Math.max(0, (runway(size) - runway(HALF_TOP)) / (1 - runway(HALF_TOP)));
-const powerOf = (size) => {
-  if (approaching()) return runway(size) * APPROACH_MAX / runway(APPROACH_TOP);
-  return Math.min(1, runway(size) / runway(HALF_TOP)) + TOP_BONUS * overswing(size);
-};
+const overswing = (size) => overswingOf(runway, size);
+const powerOf = (size) => (approaching() ? runway(size) * APPROACH_MAX / runway(APPROACH_TOP) : powerAt(runway, size));
 // 下見や構えで示す飛距離。通常はハーフトップ、アプローチは肩の高さ。
 const standardPower = () => powerOf(HALF_TOP);
-// 助走の距離から、手元の高さを逆に求める。
-const sizeAt = (distance) => {
-  let low = 0, high = 1;
-  for (let i = 0; i < 20; i += 1) { const middle = (low + high) / 2; if (runway(middle) < distance) low = middle; else high = middle; }
-  return high;
-};
 const HANDS = [[.14, '膝'], [.21, '膝と腰の間'], [.32, '腰'], [.45, '腰と肩の間'], [.7, '肩'], [.9, '肩より上'], [Infinity, 'トップ']];
 const handsName = (size) => HANDS.find(([limit]) => size < limit)[1];
 const held = (at = performance.now()) => {
   const ratio = (limit) => Math.min(1, Math.max(0, at - swing.started) / limit);
   if (putting()) return Math.max(.05, ratio(PUTT_BACKSWING_MS));
-  if (approaching()) return Math.max(.03, sizeAt(ratio(APPROACH_BACKSWING_MS) * runway(APPROACH_TOP)));
-  return Math.max(.03, sizeAt(ratio(BACKSWING_MS)));
+  if (approaching()) return Math.max(.03, sizeAt(runway, ratio(APPROACH_BACKSWING_MS) * runway(APPROACH_TOP)));
+  return Math.max(.03, sizeAt(runway, ratio(BACKSWING_MS)));
 };
 // アプローチの切り替え。振り上げる前だけ変えられ、打つたびに通常へ戻る。
 function syncApproach() {
@@ -921,7 +879,7 @@ function press(at = performance.now()) {
   if (swing.phase !== 'impact' && swing.phase !== 'putt-impact') return;
   const isPutt = swing.phase === 'putt-impact';
   const left = swing.downMs - (at - swing.started);
-  const offset = Math.max(-1, Math.min(1, left / 1000 * (isPutt ? .525 : 1.05)));
+  const offset = impactOffset(left, isPutt);
   const amount = isPutt ? swing.puttStrength : powerOf(swing.top);
   const reach = isPutt ? amount : runway(swing.top), over = isPutt ? 0 : overswing(swing.top);
   resetSwing();
@@ -932,7 +890,7 @@ function release(at = performance.now()) {
   if (swing.phase !== 'top' && swing.phase !== 'putt-strength') return;
   const isPutt = swing.phase === 'putt-strength', amount = held(at);
   if (isPutt) swing.puttStrength = amount; else swing.top = amount;
-  swing.downMs = isPutt ? DOWNSWING_MS : downswingMs(amount);
+  swing.downMs = isPutt ? DOWNSWING_MS : downswingTime(runway(amount));
   swing.phase = isPutt ? 'putt-impact' : 'impact'; swing.started = at; swing.progress = 0;
 }
 
@@ -968,6 +926,7 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'KeyG') { toggleGreen(); return; }
   if (event.code === 'KeyV') { if (!event.repeat) cycleAvatarView(); return; }
   if (event.code === 'KeyA') { if (!event.repeat) setApproach(!state.approach); return; }
+  if (event.code === 'KeyS') { if (!event.repeat && !putting()) setShape((state.shape + 1) % SHAPES.length); return; }
   if (event.code === 'KeyC') { if (!putting()) setGrip((state.grip + 1) % GRIPS.length); return; }
   if (!action) return;
   event.preventDefault();
@@ -1069,6 +1028,10 @@ function tick(now) {
 ui.name.textContent = `${play.review.title} — 仮想空間プレイ`;
 $('#skill').textContent = `${player.name} Lv.${skillLevel}（${skillName(skillLevel)}）・HS ${speed.toFixed(1)}m/s`;
 Object.entries(CLUBS).forEach(([key, [label]]) => { ui.club.append(new Option(label, key)); $('#scoutClub').append(new Option(label, key)); });
+shapeSelects().forEach((select) => {
+  SHAPES.forEach(([label], index) => select.append(new Option(label, index)));
+  select.addEventListener('change', () => { select.blur(); setShape(Number(select.value)); });
+});
 gripSelects().forEach((select) => {
   GRIPS.forEach(([, label], index) => select.append(new Option(label, index)));
   select.addEventListener('change', () => { select.blur(); setGrip(Number(select.value)); });
@@ -1089,7 +1052,7 @@ if (practice) {
   select.addEventListener('change', () => { select.blur(); if (!state.motion) newBall(); });
   $('#practiceBar').hidden = false;
   $('#toRange').hidden = false;
-  [ui.club.parentElement, $('#grip').parentElement, $('#approach'), ui.wind.parentElement].forEach((node) => { node.hidden = true; });
+  [ui.club.parentElement, $('#grip').parentElement, $('#shape').parentElement, $('#approach'), ui.wind.parentElement].forEach((node) => { node.hidden = true; });
   ui.hole.previousElementSibling?.remove();
   ui.hole.closest('div').querySelector('dt').textContent = 'グリーン';
   ui.total.parentElement.querySelector('dt').textContent = '1パットで入った数';

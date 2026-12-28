@@ -19,6 +19,16 @@ const headSpeed = ([first, last], level) => first + (last - first) * (cleanSkill
 // 飛距離の倍率。コース画面（game.js）と同じく 40m/s を 1 とし、1m/s で 3% 変える。
 const headSpeedFactor = (speed) => 1 + (speed - 40) * .03;
 
+// 右打ちで選ぶ球筋。[表示名, 曲がる量（キャリーに対する比、正は右）]。
+const SHAPES = [['ストレート', 0], ['ドロー', -.05], ['フック', -.12], ['フェード', .05], ['スライス', .12]];
+// 球筋を打ち分ける技術。[逆球（反対に曲がる）の確率, 曲がる量のばらつき（最大の割合）]。Lv.1 から順に並べる。
+// Lv.5 で逆球が出なくなり、Lv.8 で思い通りに曲げられる。
+const SHAPE_SKILL = [[.3, .6], [.22, .55], [.15, .5], [.07, .45], [0, .4], [0, .27], [0, .13], [0, 0], [0, 0], [0, 0]];
+function shapeSkill(level) {
+  const [reverse, variation] = SHAPE_SKILL[cleanSkillLevel(level) - 1];
+  return { reverse, variation };
+}
+
 // レベルごとのばらつき。Lv.1 と Lv.10 の間は、同じ割合ずつ小さくする。角度は度、他は比率。
 function skillSpread(level) {
   const between = (first, last) => first * (last / first) ** ((cleanSkillLevel(level) - 1) / (SKILL_MAX - 1));

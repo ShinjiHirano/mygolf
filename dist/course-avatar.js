@@ -30,12 +30,6 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
     return models.get(key);
   }
 
-  const backswingT = (top) => {
-    // 振り幅と手元の高さの対応。.25 で腰、.5 で肩の高さ、1 でトップ。
-    const sizes = [0, .25, .5, 1], marks = [0, .3, .4, .55], x = Math.max(0, Math.min(1, top));
-    const i = x < .25 ? 0 : x < .5 ? 1 : 2;
-    return marks[i] + (marks[i + 1] - marks[i]) * (x - sizes[i]) / (sizes[i + 1] - sizes[i]);
-  };
   // 助走の距離（トップを 1）。インパクトまでの時間と飛距離の元になる。
   const runway = (club, size) => modelFor(club).runway(backswingT(size));
   const putt = (t) => ({ club: 'putter', keys: modelFor('putter').puttKeys, t });
