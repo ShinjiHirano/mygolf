@@ -46,7 +46,7 @@ function judgeShot({ offset, reach, over = 0, half, isPutt = false, club, widthR
   // 真芯の飛距離のボーナスはドライバーだけ。ほかのクラブは性能どおりの距離を打つ。
   const bonus = club === 'driver' ? 1.05 : 1;
   return {
-    timing,
+    timing, perfect,
     power: perfect ? bonus : miss ? Math.max(isPutt ? .72 : .5, 1 - miss * (isPutt ? .28 : .32 + reach * .18)) : 1,
     degrees: offset * (isPutt ? 3 : (1 + reach * .9) * 8.5 / widthRate),
     curve: isPutt ? 0 : offset * (1 + reach * .9) * -4 / 65 / widthRate,
@@ -54,11 +54,12 @@ function judgeShot({ offset, reach, over = 0, half, isPutt = false, club, widthR
   };
 }
 
-// 熟練度によるばらつきを加える。真芯のタイミングでも起こる。
+// 熟練度によるばらつきを加える。真芯はばらつかない（ライや風の影響は、打球の側でそのまま加わる）。
 // steady は握り、lie はライ（spread と mishit の倍率）、aimed は SHAPES の要素。
 const MISHIT_POWER = .7;
 const randomSpread = () => Math.random() + Math.random() - 1; // -1〜1。0 の近くほど出やすい
 function scatterShot(result, { level, club, over = 0, isPutt = false, steady = 1, lie = { spread: 1, mishit: 1 }, aimed = SHAPES[0] }) {
+  if (result.perfect) return result;
   const skill = skillSpread(level);
   // 飛距離のばらつきは、ドライバー以外は短くなる側だけ。クラブの性能以上には飛ばない。
   const reach = () => (club === 'driver' ? randomSpread() : -Math.abs(randomSpread()));
