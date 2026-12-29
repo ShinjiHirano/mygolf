@@ -32,11 +32,12 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
 
   // 助走の距離（トップを 1）。インパクトまでの時間と飛距離の元になる。
   const runway = (club, size) => modelFor(club).runway(backswingT(size));
+  const topPause = (club, size) => modelFor(club).topPause(backswingT(size));
   const putt = (t) => ({ club: 'putter', keys: modelFor('putter').puttKeys, t });
   const address = (club) => (club === 'putter' ? putt(PUTT_ADDRESS) : { club, t: 0 });
   let shown = null, down = null, strike = null, anchor = null, strength = .5;
 
-  function downswing(club, top, downMs = DOWN_MS) {
+  function downswing(club, top, downMs = DOWN_MS + topPause(club, top)) {
     const model = modelFor(club), keys = model.downswing(backswingT(top));
     return { club, keys, downMs, timing: model.timing(keys, downMs, FOLLOW_MS), elapsed: 0 };
   }
@@ -121,5 +122,5 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
     ctx.restore();
   }
 
-  return { update, runway, hit, reset, draw, draw3d, height: look.height / 100, set choke(cm) { choke = cm; }, get anchor() { return anchor; } };
+  return { update, runway, topPause, hit, reset, draw, draw3d, height: look.height / 100, set choke(cm) { choke = cm; }, get anchor() { return anchor; } };
 }

@@ -66,20 +66,18 @@ function onPlane(turn, grip, height, side = -1) {
   return unit([side * Math.sqrt(Math.max(0, CLUB * CLUB - dy * dy - dz * dz)), dy, dz]);
 }
 
-// トップ（右肩）とフィニッシュ（左肩）は鏡合わせ。片方を決めれば、もう片方は左右を反転する。
-// 肩に担ぐ時は、反対側の腕（トップは左、フィニッシュは右）を伸ばしたまま、担ぐ側の肘をたたむ。
+// トップは右手首を甲側に折ってヘッドを背中側へ回しながら、胸を90°より深くねじ込んで、手元を肩から頭の高さまで上げる。
+// シャフトの向きはフィニッシュの左右反転。フィニッシュは左肩に担ぎ、左の肘をたたむ。
 const FINISH_GRIP = [.13, .11, .205];
 const FINISH_WORLD = [-.88, .2, -.43];
 const mirror = (v) => [-v[0], v[1], v[2]];
-const TOP_GRIP = mirror(FINISH_GRIP);
 const TOP_CLUB = mirror(toChest(chest(90, FINISH_BEND), unit(FINISH_WORLD)));
 
 const WAIST_GRIP = extend([0, -.17, .25]);
 const SHOULDER_GRIP = extend([0, -.03, .31]);
-const DROP_GRIP = extend([0, -.12, .25]);
+const TOP_GRIP = extend([-.04, .11, .28]);
 // インパクト直前の手元は、アドレスで前に出した分に合わせてずらす。
 const shift = sub(ADDRESS_GRIP, extend([.02, -.27, .17]));
-const DOWN_GRIP = extend(add([0, -.23, .2], mul(shift, .5)));
 const NEAR_GRIP = extend(add([.02, -.26, .18], shift));
 // t: 進行度、turn: 胸のひねり、grip: 胸から見た手元、club: 胸から見たシャフトの向き
 const KEYS = [
@@ -87,10 +85,11 @@ const KEYS = [
   { t: .2, name: 'テイクバック（手は動かさず胸を回す）', turn: -45, grip: ADDRESS_GRIP, world: onPlane(-45, ADDRESS_GRIP, .2) },
   { t: .3, name: 'テイクバック（手元を上げ始める）', turn: -70, grip: WAIST_GRIP, world: onPlane(-70, WAIST_GRIP, .62) },
   { t: .4, name: 'ハーフトップ（手元は肩の高さ）', turn: -90, grip: SHOULDER_GRIP, world: onPlane(-90, SHOULDER_GRIP, 1.15) },
-  { t: .55, name: 'トップ（右肩に担ぐ）', turn: -90, grip: TOP_GRIP, club: TOP_CLUB },
-  { t: .64, name: '切り返し（手を落とす）', turn: -70, grip: DROP_GRIP, world: onPlane(-70, DROP_GRIP, 1.05, 1) },
-  { t: .72, name: 'ダウンスイング（ひねりを戻す）', turn: -35, grip: DOWN_GRIP, world: onPlane(-35, DOWN_GRIP, .9) },
-  { t: .76, name: 'ダウンスイング（ひねりを戻す）', turn: -17, grip: NEAR_GRIP, world: onPlane(-17, NEAR_GRIP, .35) },
+  { t: .55, name: 'トップ（ねじ込んで深くする）', turn: -105, grip: TOP_GRIP, club: TOP_CLUB },
+  // 切り返しで手首を戻し、手元も下ろしてハーフトップの形にし、そこからひねり戻しで大きな円弧を描いて下ろす。
+  { t: .64, name: '切り返し（手首を戻す）', turn: -75, grip: SHOULDER_GRIP, world: onPlane(-75, SHOULDER_GRIP, 1.12) },
+  { t: .72, name: 'ダウンスイング（袈裟懸け）', turn: -40, grip: WAIST_GRIP, world: onPlane(-40, WAIST_GRIP, .68) },
+  { t: .76, name: 'ダウンスイング（袈裟懸け）', turn: -20, grip: NEAR_GRIP, world: onPlane(-20, NEAR_GRIP, .32) },
   { t: .8, name: 'インパクト', turn: 0, grip: IMPACT_GRIP, club: IMPACT_CLUB },
   // インパクト後はテイクバックの逆。ヘッドは線より上に出さず、目標方向へ低く振り抜く。
   { t: .83, name: 'フォロー（低く振り抜く）', turn: 22, grip: ADDRESS_GRIP, world: onPlane(22, ADDRESS_GRIP, .065, 1) },
@@ -224,7 +223,7 @@ const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const worldDir = (p) => ({ turn: p.turn, grip: p.gripLocal, world: p.clubDir });
 
 // 途中の深さで切り返した時の下ろす道。小さい振りは、振り上げた道をそのまま戻る。
-// 肩より高くなるほど、トップからの道（手を落として内側から下ろす）へ少しずつ移る。
+// 肩より高くなるほど、トップからの道（手首を戻してから袈裟懸けに下ろす）へ少しずつ移る。
 function downswing(topT) {
   if (topT >= TOP_T - 1e-3) return [{ ...KEYS[4] }, ...KEYS.slice(5)];
   const n = 8, blend = clamp01((topT - HALF_T) / (TOP_T - HALF_T));
@@ -271,9 +270,19 @@ function headPath(from, to, keys = KEYS) {
   return { length, at };
 }
 
-// 切り返しからフィニッシュまでの時間（ミリ秒）を t に変える。でんでん太鼓のように、
+// トップでねじり切った所で止まる時間（ミリ秒）。ハーフトップまでは 0 で、深いほど長くなる。
+const TOP_PAUSE_MS = 200;
+const topPause = (topT) => TOP_PAUSE_MS * clamp01((topT - HALF_T) / (TOP_T - HALF_T)) ** 2;
+
+// 離してからフィニッシュまでの時間（ミリ秒）を t に変える。downMs はインパクトまでの時間で、トップで止まる時間を含む。でんでん太鼓のように、
 // ヘッドはインパクトまで加速し続け、そこから速さがつながったまま減速して止まる。
-function timing(keys = KEYS, downMs = 760, followMs = 800) {
+function timing(keys = KEYS, downMs = 760 + TOP_PAUSE_MS, followMs = 800) {
+  const pause = topPause(keys.partial ? HALF_T + (TOP_T - HALF_T) * keys.partial.blend : TOP_T);
+  const swingDown = swingTiming(keys, downMs - pause, followMs);
+  return (elapsed) => swingDown(Math.max(0, elapsed - pause));
+}
+
+function swingTiming(keys, downMs, followMs) {
   const down = headPath(.55, .8, keys);
   if (keys.partial) {
     // 途中からの振りは、同じ力で加速する（距離は時間の 2 乗）。
@@ -297,5 +306,5 @@ function timing(keys = KEYS, downMs = 760, followMs = 800) {
     : follow.at(1 - (1 - Math.min(1, (elapsed - downMs) / followMs)) ** slowDown);
 }
 
-return { KEYS, BALL, NECK, chest, planeZ, pose, downswing, timing, runway };
+return { KEYS, BALL, NECK, chest, planeZ, pose, downswing, timing, topPause, runway };
 }

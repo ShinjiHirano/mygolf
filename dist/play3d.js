@@ -910,7 +910,7 @@ function release(at = performance.now()) {
   if (swing.phase !== 'top' && swing.phase !== 'putt-strength') return;
   const isPutt = swing.phase === 'putt-strength', amount = held(at);
   if (isPutt) swing.puttStrength = amount; else swing.top = amount;
-  swing.downMs = isPutt ? DOWNSWING_MS : downswingTime(runway(amount));
+  swing.downMs = isPutt ? DOWNSWING_MS : downswingTime(runway(amount)) + golfer.topPause(ui.club.value, amount);
   swing.phase = isPutt ? 'putt-impact' : 'impact'; swing.started = at; swing.progress = 0;
 }
 

@@ -49,7 +49,8 @@ function drawChestView(p) {
 // 区間ごとの再生時間（秒）。切り返し以降は速くする。
 // トップまでの区間ごとの秒数。切り返し以降はヘッドの動きで速さを決める。
 const SECONDS = [.45, .2, .2, .35];
-const strike = model.timing(KEYS, 420, 750);
+const DOWN_MS = 420 + model.topPause(.55), STRIKE_MS = DOWN_MS + 750;
+const strike = model.timing(KEYS, DOWN_MS, 750);
 let playing = true, last = performance.now(), hold = 0, elapsed = null; // elapsed: 切り返しからのミリ秒
 
 function tick(now) {
@@ -59,9 +60,9 @@ function tick(now) {
     if (t >= 1) { hold += dt; if (hold > 1.2) { t = 0; hold = 0; elapsed = null; } }
     else if (t >= .55) {
       // スライダーの値は刻みが粗いので、時間は別に持つ。途中から再生する時は今の t から求める。
-      if (elapsed === null) for (elapsed = 0; elapsed < 1170 && strike(elapsed) < t; elapsed += 4);
+      if (elapsed === null) for (elapsed = 0; elapsed < STRIKE_MS && strike(elapsed) < t; elapsed += 4);
       elapsed += dt * 1000;
-      t = elapsed >= 1170 ? 1 : strike(elapsed);
+      t = elapsed >= STRIKE_MS ? 1 : strike(elapsed);
     } else {
       elapsed = null;
       let i = 0;
