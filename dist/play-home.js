@@ -1,12 +1,14 @@
 // プレイのトップ（play/）。コースとアバターを選んで、ラウンドか練習場へ進む。
 import { databaseRead, databaseReadAll, newestFirst, updatedLabel } from './course-db.js';
 import { loadSavedRound } from './round-save.js';
+import { handicapLabel, handicapOf, levelOfHandicap } from './handicap.js';
 import { dateLabel, showScorecard, versusPar } from './scorecard.js';
 
 const $ = selector => document.querySelector(selector);
 const COURSE_KEY = 'fairway.playCourse';
 const SAMPLE = { id: 'sample', title: '見本コース', detail: '3ホール・Par 12・1,020 yd' };
 let records = [];
+let played = null; // これまでのラウンド。読み込むまでは null
 
 function choice(name, value, checked, ...content) {
   const label = document.createElement('label'), radio = document.createElement('input');
@@ -56,8 +58,12 @@ function portrait(look) {
 function showAvatars() {
   const settings = loadAvatarSettings();
   $('#avatarList').replaceChildren(...AVATARS.map(avatar => {
+    // 記録を読めた時は、そこから計算したレベルに合わせる。
+    const handicap = played && handicapOf(played, avatar.id);
+    if (played) saveSkillLevel(avatar.id, levelOfHandicap(handicap));
     const level = loadSkillLevel(avatar.id), look = avatarLook(avatar.id, settings.colors[avatar.id]);
-    return choice('avatar', avatar.id, avatar.id === settings.id, portrait(look), caption(avatar.name, `Lv.${level}・HS ${headSpeed(avatar.hs, level).toFixed(1)}m/s`));
+    const skill = `${played ? `HC ${handicapLabel(handicap)}・` : ''}Lv.${level}・HS ${headSpeed(avatar.hs, level).toFixed(1)}m/s`;
+    return choice('avatar', avatar.id, avatar.id === settings.id, portrait(look), caption(avatar.name, skill));
   }));
 }
 
@@ -100,7 +106,7 @@ $('#resume').addEventListener('click', () => {
 // これまでのラウンドのスコア。新しい順に並べ、選ぶとスコアカードを開く。
 async function showRounds() {
   let rounds = [];
-  try { rounds = await databaseReadAll('rounds'); } catch (error) { $('#status').textContent = `スコアを読み込めませんでした: ${error.message}`; }
+  try { rounds = await databaseReadAll('rounds'); played = rounds; showAvatars(); } catch (error) { $('#status').textContent = `スコアを読み込めませんでした: ${error.message}`; }
   rounds.sort((a, b) => String(b.playedAt).localeCompare(String(a.playedAt)));
   $('#rounds').hidden = !rounds.length;
   $('#roundList').replaceChildren(...rounds.map(round => {
@@ -117,5 +123,5 @@ showAvatars();
 showRounds();
 showResume();
 // 色を変えて「戻る」で帰ってきた時も、最新の内容を表示する。
-window.addEventListener('pageshow', event => { if (event.persisted) { showAvatars(); showRounds(); showResume(); } });
+window.addEventListener('pageshow', event => { if (event.persisted) { showRounds(); showAvatars(); showResume(); } });
 showCourses();

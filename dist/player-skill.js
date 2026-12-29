@@ -1,5 +1,5 @@
 // 熟練度（Lv.1〜10）。アバターごとに持ち、全員が Lv.1 から始まる。
-// レベルを上げる仕組み（実績・試験など）はここには持たず、条件を満たした側が saveSkillLevel を呼ぶ。
+// レベルはハンディキャップで決まる（handicap.js）。計算した側が saveSkillLevel を呼ぶ。
 const SKILL_KEY = 'fairway.skill';
 const SKILL_MAX = 10;
 

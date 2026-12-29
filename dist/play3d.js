@@ -1,6 +1,7 @@
 // 仮想空間をアバターでプレイする。景色と地形は review.js、アバターは course-avatar.js を使い、
 // 打球は画面に見えている地形（高さ・地面の種類・樹木）の上で計算する。長さはメートル。
-import { databaseWrite } from './course-db.js';
+import { databaseRead, databaseReadAll, databaseWrite } from './course-db.js';
+import { countsForHandicap, handicapLabel, handicapOf, levelOfHandicap } from './handicap.js';
 import { showScorecard } from './scorecard.js';
 import { loadSavedRound, saveRound, removeSavedRound } from './round-save.js';
 const play = window.playMode, scene = play.scene, { camera } = scene;
@@ -713,10 +714,29 @@ async function finishRound() {
     courseId: play.review.courseId ?? 'sample', courseTitle: play.review.title,
     player: `${player.name} Lv.${skillLevel}`, holes, par: total('par'), strokes: total('strokes'), redone: state.redone,
   };
-  try { await databaseWrite('rounds', round.record); round.note = 'このスコアを記録しました。'; removeSavedRound(round.id); }
-  catch (error) { round.note = `スコアを記録できませんでした: ${error.message}`; }
   const shown = round.record;
+  try {
+    // ハンディキャップには、打ち直しなしで回り終えた時の打数を使う。打ち直しても記録に残す。
+    const official = (await databaseRead('rounds', shown.id))?.official ?? (shown.redone ? undefined : shown.strokes);
+    Object.assign(shown, { avatarId: player.id, official });
+    await databaseWrite('rounds', shown);
+    removeSavedRound(round.id);
+    round.note = `このスコアを記録しました。${await updateSkill(shown)}`;
+  } catch (error) { round.note = `スコアを記録できませんでした: ${error.message}`; }
   setTimeout(() => { if (state.holed && round.record === shown) openCard(); }, CARD_DELAY_MS);
+}
+
+// 記録からハンディキャップを計算し直してレベルに反映し、スコアカードに添える文を返す。
+async function updateSkill(record) {
+  if (record.holes.length !== 18) return '18ホール未満のためハンデの対象外です。';
+  if (!countsForHandicap(record)) return '打ち直しがあるためハンデの対象外です。';
+  const rounds = await databaseReadAll('rounds');
+  const before = handicapOf(rounds.filter((item) => item.id !== record.id), record.avatarId), after = handicapOf(rounds, record.avatarId);
+  const level = levelOfHandicap(after), previous = levelOfHandicap(before);
+  if (!saveSkillLevel(record.avatarId, level)) return 'レベルは保存できませんでした。';
+  const first = record.redone ? `ハンデには打ち直し前の ${record.official} 打を使います。` : '';
+  const change = after < before ? `ハンデ ${handicapLabel(before)} → ${handicapLabel(after)}` : `ハンデ ${handicapLabel(after)}（変更なし）`;
+  return `${first}${change}${level > previous ? `・Lv.${previous} → Lv.${level} に上がりました！` : `・Lv.${level}`}`;
 }
 
 // 打った場所からの直線距離。パットは m、ほかは yd で、キャリーも添える。
