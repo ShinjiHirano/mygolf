@@ -25,7 +25,7 @@ const PUTT_BACKSWING_MS = 1900;
 const CUP_RADIUS = .12, CUP_SPEED = 1.7; // 画面で遊びやすいように、実物より少し入りやすくする
 
 const swing = { phase: 'ready', top: null, puttStrength: null, started: 0, progress: 0 };
-const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, shape: 0, approach: false, buried: false, motion: null, done: false, from: null, scores: [], redone: false, winds: [], wind: { x: 0, y: 0 } };
+const state = { holeIndex: 0, ball: { x: 0, y: 0 }, height: 0, strokes: 0, yaw: 0, aim: 0, grip: 0, shape: 0, approach: false, explosion: null, face: 0, sand: null, buried: false, motion: null, done: false, from: null, scores: [], redone: false, winds: [], wind: { x: 0, y: 0 } };
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const yards = (m) => Math.round(m / .9144);
@@ -47,7 +47,16 @@ const grip = () => (putting() ? GRIPS[0] : GRIPS[state.grip]);
 function syncGrip() {
   gripSelects().forEach((select) => { select.value = String(putting() ? 0 : state.grip); select.disabled = putting(); });
   golfer.choke = grip()[0];
-  shapeSelects().forEach((select) => { select.value = String(putting() ? 0 : state.shape); select.disabled = putting(); });
+  shapeSelects().forEach((select) => {
+    const faces = explosive() ? (state.buried ? FACES.slice(0, 1) : FACES) : null, kind = faces ? `face${faces.length}` : 'shape';
+    if (select.dataset.kind !== kind) {
+      select.dataset.kind = kind;
+      select.replaceChildren(...(faces ?? SHAPES).map(([label], index) => new Option(label, index)));
+      select.parentElement.firstChild.textContent = faces ? 'フェース ' : '球筋 ';
+    }
+    select.value = String(putting() ? 0 : faces ? faces.indexOf(face()) : state.shape);
+    select.disabled = putting();
+  });
   syncApproach();
 }
 // 握りは振り上げる前と下見中に変えられる。
@@ -62,15 +71,38 @@ function setGrip(index) {
 /* ---- 球筋 ---- */
 // 選べる球筋は player-skill.js の SHAPES。狙いの線は打ち出す向きで、そこから曲がる。
 const shapeSelects = () => document.querySelectorAll('#shape, #scoutShape');
-const shape = () => (putting() ? SHAPES[0] : SHAPES[state.shape]);
+const shape = () => (putting() || explosive() ? SHAPES[0] : SHAPES[state.shape]);
 // 球筋は振り上げる前と下見中に変えられる。
 function setShape(index) {
   if (busy() || swing.phase !== 'ready') return syncGrip();
-  state.shape = index;
+  if (explosive()) state.face = index; else state.shape = index;
   syncGrip();
   if (scout) { scout.plan = predict(); describeScout(); }
   scene.requestDraw();
 }
+
+/* ---- エクスプロージョン ---- */
+// 定数と打球の判定は shot-model.js。ピンまで EXPLOSION_AUTO（m）以内のバンカーでは最初から選び、A で普通の打ち方と切り替える。
+const EXPLOSION_AUTO = 40;
+const inBunker = () => lieAt(state.ball) === 'bunker';
+const buriedInBunker = () => state.buried && inBunker();
+// 目玉は SW でしか出ない。
+const stuckInSand = () => buriedInBunker() && !putting() && ui.club.value !== 'sw';
+function explosive() {
+  if (!inBunker() || !EXPLOSION_CLUBS.includes(ui.club.value)) return false;
+  if (state.buried) return ui.club.value === 'sw';
+  return state.explosion ?? dist(state.ball, cup()) <= EXPLOSION_AUTO;
+}
+const face = () => FACES[state.buried ? 0 : state.face];
+// 打ち出し角、転がる割合、右へ打ち出す角度。
+function flightOf() {
+  const [, , launch, roll] = CLUBS[ui.club.value];
+  if (!explosive()) return { launch, run: roll * lieEffect(lieAt(state.ball), ui.club.value).roll, push: 0 };
+  const [, , push, loft, run] = face();
+  return { launch: Math.max(launch, 45) + loft, run: state.buried ? BURIED_RUN : run, push };
+}
+// 100% で打った時の総距離。エクスプロージョンの距離の割合は powerOf に含める。
+const fullDistance = () => CLUBS[ui.club.value][1] * grip()[2] * (explosive() ? 1 : lieDistance());
 
 /* ---- ライ ---- */
 const WOODS = ['driver', 'wood3', 'wood5', 'hybrid'], LONG_IRONS = ['iron4', 'iron5', 'iron6'];
@@ -116,7 +148,8 @@ function sideTilt() {
 const tiltCurve = () => -sideTilt() * TILT_CURVE;
 const lieName = () => {
   const lie = lieAt(state.ball), tilt = sideTilt();
-  const notes = [state.buried && '沈んでいる', Math.abs(tilt) >= TILT_SHOWN && (tilt > 0 ? 'つま先上がり' : 'つま先下がり')].filter(Boolean);
+  const sunk = lie === 'bunker' ? `目玉${stuckInSand() ? '・SWでないと出ません' : ''}` : '沈んでいる';
+  const notes = [state.buried && sunk, Math.abs(tilt) >= TILT_SHOWN && (tilt > 0 ? 'つま先上がり' : 'つま先下がり')].filter(Boolean);
   return `${LIE_NAMES[lie] ?? lie}${notes.length ? `（${notes.join('・')}）` : ''}`;
 };
 
@@ -168,7 +201,7 @@ function target() {
 function suggestClub() {
   const lie = lieAt(state.ball), remaining = dist(state.ball, cup());
   if (lie === 'green') return 'putter';
-  if (lie === 'bunker') return remaining > 60 ? 'pw' : 'sw';
+  if (lie === 'bunker') return !state.buried && remaining > 60 ? 'pw' : 'sw';
   if (lie === 'deeprough') return 'sw';
   const usable = Object.keys(CLUBS).filter((key) => key !== 'putter' && (key !== 'driver' || lie === 'tee'));
   return usable.reverse().find((key) => CLUBS[key][1] * lieDistance(key) >= remaining) ?? usable.at(-1);
@@ -176,7 +209,7 @@ function suggestClub() {
 
 // 打つ前の準備。クラブと向きを選び直す。
 function address() {
-  state.motion = null; state.aim = 0; state.grip = 0; state.shape = 0; state.approach = false; state.height = 0;
+  state.motion = null; state.aim = 0; state.grip = 0; state.shape = 0; state.approach = false; state.explosion = null; state.face = 0; state.sand = null; state.height = 0;
   golfer.reset();
   // ライの良し悪しは、球が止まった時に決まる。
   const lie = lieAt(state.ball);
@@ -286,10 +319,11 @@ function describeScout() {
     : '地面をクリックするとそこへ移動します。ドラッグで見回せます。';
   $('#scoutAim').disabled = !scout.mark;
   const { land, stop, hitTree } = scout.plan, [short, gripName] = grip();
-  const label = `${ui.club.selectedOptions[0].textContent}${short ? `・${gripName}` : ''}${shape()[1] ? `・${shape()[0]}` : ''}`;
+  const style = explosive() ? `・エクスプロージョン（${face()[0]}）` : shape()[1] ? `・${shape()[0]}` : '';
+  const label = `${ui.club.selectedOptions[0].textContent}${short ? `・${gripName}` : ''}${style}`;
   const where = (p) => `${yards(dist(state.ball, p))} yd（${LIE_NAMES[lieAt(p)] ?? lieAt(p)}）`;
   $('#scoutPlan').textContent = land
-    ? `${label}・向き ${ui.aimValue.textContent}・${approaching() ? 'アプローチの最大' : 'ハーフトップ（100%）'}・芯で打った場合：${hitTree ? '木に当たります' : `着弾 ${where(land)}`} → 停止 ${where(stop)}・ピンまで ${yards(dist(stop, cup()))} yd`
+    ? `${label}・向き ${ui.aimValue.textContent}・${approaching() ? 'アプローチの最大' : explosive() ? '肩まで' : 'ハーフトップ（100%）'}・芯で打った場合：${hitTree ? '木に当たります' : `着弾 ${where(land)}`} → 停止 ${where(stop)}・ピンまで ${yards(dist(stop, cup()))} yd`
     : `${label}・向き ${ui.aimValue.textContent}・カップに届く強さの想定：停止 ${where(stop)}・カップまで ${dist(stop, cup()).toFixed(1)} m`;
 }
 // 予測の弾道を地面に点線で、着弾点と停止位置を輪で示す。
@@ -367,19 +401,22 @@ function placeCamera() {
     Object.assign(camera, { x, y, z, yaw, pitch, fov: 62, mode: high || z > scene.terrainHeight(x, y) + 3 ? 'free' : 'walk' });
     return;
   }
-  const onGreen = lieAt(state.ball) === 'green', flying = state.motion && !state.motion.waiting;
+  // 砂が舞っている間は、打った場所を見せるためにカメラを残す。
+  const splashing = state.sand && performance.now() < state.sand.started + SAND_MS;
+  const onGreen = !splashing && lieAt(state.ball) === 'green', flying = !splashing && state.motion && !state.motion.waiting;
   const yaw = state.yaw + state.aim * Math.PI / 180;
   // カップインした後は、近くから打った場合、アバターの全身とカップが入る位置に下がる。
   const celebrating = state.holed && golfer.anchor && dist(golfer.anchor, state.ball) < 25;
   const back = flying ? (state.motion.putt ? 4.5 : 11) : celebrating ? 6 : onGreen ? 4.2 : 6;
   const lift = flying ? (state.motion.putt ? 2.4 : 4.5) : celebrating ? 2.5 : onGreen ? 2.3 : 2.5;
-  const f = forwardOf(yaw), focus = celebrating ? golfer.anchor : state.ball;
+  const f = forwardOf(yaw), focus = splashing ? state.sand.origin : celebrating ? golfer.anchor : state.ball;
   camera.mode = 'walk';
   camera.yaw = yaw; camera.fov = 62;
   camera.x = focus.x - f.x * back; camera.y = focus.y - f.y * back;
-  camera.z = Math.max(scene.terrainHeight(camera.x, camera.y) + 1.6, ground(focus) + lift + state.height * .7);
+  const height = splashing ? 0 : state.height;
+  camera.z = Math.max(scene.terrainHeight(camera.x, camera.y) + 1.6, ground(focus) + lift + height * .7);
   // ボールが画面の下寄りに来る角度で見下ろす。
-  camera.pitch = -Math.atan2(camera.z - ground(focus) - state.height, back) + .2;
+  camera.pitch = -Math.atan2(camera.z - ground(focus) - height, back) + .2;
 }
 
 /* ---- グリーン情報 ---- */
@@ -442,6 +479,7 @@ play.overlay = (ctx) => {
   if (ready) drawAimLine(ctx);
   if (!practice) drawWind(ctx);
   drawAvatarAndBall(ctx);
+  drawSand(ctx);
   drawGreenPanels(ctx);
 };
 
@@ -472,7 +510,7 @@ function drawAimLine(ctx) {
   const reach = putting()
     // 振り上げ中は、上り下り・曲がり・芝を考えて実際に止まる所までの距離を、狙いの線の上に示す。
     ? (amount === null ? dist(state.ball, cup()) : puttReach(amount, f))
-    : CLUBS[ui.club.value][1] * grip()[2] * (amount === null ? standardPower() : powerOf(amount)) * lieDistance();
+    : stuckInSand() ? 0 : fullDistance() * (amount === null ? standardPower() : powerOf(amount));
   ctx.fillStyle = '#fff08a';
   const step = Math.max(.6, reach / 28);
   for (let d = step; d <= reach; d += step) {
@@ -486,12 +524,13 @@ function drawAimLine(ctx) {
   if (!q) return;
   ctx.font = `800 ${Math.max(12, canvas.width / 70)}px system-ui`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#0a2c1f';
   const label = putting() ? `${reach.toFixed(1)} m` : `${yards(reach)} yd${approaching() ? `（アプローチ${amount === null ? '・肩まで' : `・手元 ${handsName(amount)}`}）` : ''}`;
-  ctx.strokeText(label, q.x, q.y - 12); ctx.fillText(label, q.x, q.y - 12);
-  if (putting()) return;
+  const text = !explosive() ? label : amount !== null && amount < EXPLOSION_MIN_SIZE ? '腰まで振り上げないと出ません' : `${yards(reach)} yd（${face()[0]}）`;
+  ctx.strokeText(text, q.x, q.y - 12); ctx.fillText(text, q.x, q.y - 12);
+  if (putting() || stuckInSand()) return;
   // 風に流された後の着弾点の目安。
-  const carry = reach / (1 + CLUBS[ui.club.value][3] * lieEffect(lieAt(state.ball), ui.club.value).roll), drift = windDrift(reach);
-  const r = rightOf(yaw), bend = carry * tiltCurve();
-  const moved = { x: state.ball.x + f.x * carry + r.x * bend + drift.x, y: state.ball.y + f.y * carry + r.y * bend + drift.y };
+  const { run, push } = flightOf(), carry = reach / (1 + run), drift = windDrift(reach);
+  const out = yaw + push * Math.PI / 180, ahead = forwardOf(out), r = rightOf(out), bend = carry * tiltCurve();
+  const moved = { x: state.ball.x + ahead.x * carry + r.x * bend + drift.x, y: state.ball.y + ahead.y * carry + r.y * bend + drift.y };
   const w = scene.project({ ...moved, z: ground(moved) + .2 });
   if (!w) return;
   ctx.strokeStyle = '#ff8a70'; ctx.lineWidth = Math.max(3, canvas.width / 400);
@@ -540,17 +579,21 @@ const hitsTree = (p, z, trees) => trees.some((tree) => {
 
 // 打つ瞬間の条件から、飛び方と転がり方の元になる値を作る。実打と予測の両方で使う。
 function launchBall(amount, result, isPutt) {
-  const [, carryMax, launch, roll] = CLUBS[ui.club.value];
+  const [, carryMax] = CLUBS[ui.club.value];
+  // ホームランは砂を取れていないので、フェースの開きに関係なく、低く強く飛び出す。
+  const flight = result.homer ? { launch: 15, run: .25, push: 0 } : flightOf();
   const yaw = state.yaw + state.aim * Math.PI / 180;
-  const angle = yaw + result.degrees * Math.PI / 180;
+  const angle = yaw + (result.degrees + flight.push) * Math.PI / 180;
   const f = forwardOf(angle), r = rightOf(angle);
   const motion = { waiting: isPutt ? 250 : 120, yaw, putt: isPutt, velocity: { x: 0, y: 0 }, time: 0, start: { ...state.ball } };
   if (isPutt) {
     const speed = Math.sqrt(2 * DECELERATION.green * Math.max(.1, puttRange(amount) * result.power));
     motion.phase = 'roll'; motion.velocity = { x: f.x * speed, y: f.y * speed };
+  } else if (stuckInSand() || result.stuck) {
+    motion.phase = 'roll'; // 砂に負けて、その場に残る
   } else {
-    const total = carryMax * grip()[2] * amount * result.power * lieDistance();
-    const run = roll * lieEffect(lieAt(state.ball), ui.club.value).roll;
+    const total = result.homer ? carryMax * grip()[2] * .9 : fullDistance() * amount * result.power;
+    const { run, launch } = flight;
     const carry = total / (1 + run), curve = carry * (result.curve + shape()[1] * (result.bend ?? 1) + tiltCurve());
     // 風の影響は飛行の後半ほど大きく出る（制御点には含めず、落下点だけをずらす）。
     const drift = windDrift(total);
@@ -572,10 +615,34 @@ function strike(result, amount, isPutt) {
   state.strokes += 1;
   state.from = { ...state.ball };
   state.fromBuried = state.buried;
-  ui.message.textContent = result.text;
+  ui.message.textContent = stuckInSand() ? '目玉は SW でないと出ません。' : result.text;
+  if (explosive() && !result.homer) splash();
   // インパクトまでの振りを見せてから、球を動かす。
   state.motion = launchBall(amount, result, isPutt);
   update();
+}
+
+// インパクトで舞い上がる砂。
+const SAND_MS = 800;
+function splash() {
+  state.sand = {
+    started: performance.now() + 120, origin: { ...state.ball }, yaw: state.yaw + state.aim * Math.PI / 180,
+    bits: Array.from({ length: 70 }, () => ({ along: .3 + Math.random() * 2.2, side: (Math.random() - .5) * .9, up: .8 + Math.random() * 2.2, size: .015 + Math.random() * .025 })),
+  };
+}
+function drawSand(ctx) {
+  const sand = state.sand;
+  if (!sand) return;
+  const u = (performance.now() - sand.started) / SAND_MS;
+  if (u >= 1) { state.sand = null; return; }
+  if (u < 0) return;
+  const f = forwardOf(sand.yaw), r = rightOf(sand.yaw), base = ground(sand.origin);
+  ctx.fillStyle = `rgba(232, 210, 160, ${1 - u * u})`;
+  for (const bit of sand.bits) {
+    const q = scene.project({ x: sand.origin.x + (f.x * bit.along + r.x * bit.side) * u, y: sand.origin.y + (f.y * bit.along + r.y * bit.side) * u, z: base + bit.up * 2 * u * (1 - u) + .03 });
+    if (!q) continue;
+    ctx.beginPath(); ctx.arc(q.x, q.y, Math.max(1.5, q.scale * bit.size), 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 // 飛行を dt 秒進める。着地したら転がりに移る。
@@ -760,6 +827,8 @@ function finish() {
   const before = ui.message.textContent;
   address();
   if (penalty) { state.buried = state.fromBuried; ui.club.value = suggestClub(); update(); }
+  // 目玉の救済。目玉から打って砂に残っても、次は普通のバンカーになる。
+  else if (state.fromBuried && surface === 'bunker' && lieAt(state.from) === 'bunker') { state.buried = false; ui.club.value = suggestClub(); update(); }
   if (!penalty) note = `停止：${lieName()}です。`;
   ui.message.textContent = `${before} 飛距離 ${ui.shot.textContent}。${note} ピンまで ${pinDistance()}。`;
   keepRound();
@@ -860,10 +929,13 @@ function resetSwing() { Object.assign(swing, { phase: 'ready', top: null, puttSt
 // 肩の高さ（ハーフトップ）でクラブの飛距離（100%）になる。それより上は飛距離が伸び（トップで 110%）、失敗が増える。
 // アプローチは肩の高さまでで、ゆっくり振り上げる。肩で通常の最大の 3 割になるように抑える。
 const APPROACH_BACKSWING_MS = 1800, APPROACH_TOP = .5, APPROACH_MAX = .3;
-const approaching = () => state.approach && !putting();
+const approaching = () => state.approach && !putting() && !inBunker();
 const runway = (size) => golfer.runway(ui.club.value, size);
 const overswing = (size) => overswingOf(runway, size);
-const powerOf = (size) => (approaching() ? runway(size) * APPROACH_MAX / runway(APPROACH_TOP) : powerAt(runway, size));
+const powerOf = (size) => (explosive()
+  // エクスプロージョンは振り幅で距離を加減できない。肩より上だけ少し伸びる。
+  ? EXPLOSION_RATE * face()[1] * (state.buried ? BURIED_DISTANCE : 1) * (1 + TOP_BONUS * overswing(size))
+  : approaching() ? runway(size) * APPROACH_MAX / runway(APPROACH_TOP) : powerAt(runway, size));
 // 下見や構えで示す飛距離。通常はハーフトップ、アプローチは肩の高さ。
 const standardPower = () => powerOf(HALF_TOP);
 const HANDS = [[.14, '膝'], [.21, '膝と腰の間'], [.32, '腰'], [.45, '腰と肩の間'], [.7, '肩'], [.9, '肩より上'], [Infinity, 'トップ']];
@@ -876,14 +948,16 @@ const held = (at = performance.now()) => {
 };
 // アプローチの切り替え。振り上げる前だけ変えられ、打つたびに通常へ戻る。
 function syncApproach() {
-  const button = $('#approach');
-  button.setAttribute('aria-pressed', String(approaching()));
-  button.disabled = putting();
+  // バンカーでは、エクスプロージョンと普通の打ち方の切り替えになる。
+  const button = $('#approach'), sand = inBunker();
+  button.textContent = sand ? 'エクスプロージョン（A）' : 'アプローチ（A）';
+  button.setAttribute('aria-pressed', String(sand ? explosive() : approaching()));
+  button.disabled = putting() || (sand && (state.buried || !EXPLOSION_CLUBS.includes(ui.club.value)));
 }
-function setApproach(on) {
-  if (busy() || scout || swing.phase !== 'ready' || putting()) return;
-  state.approach = on;
-  syncApproach();
+function toggleApproach() {
+  if (busy() || scout || swing.phase !== 'ready' || putting() || $('#approach').disabled) return;
+  if (inBunker()) state.explosion = !explosive(); else state.approach = !state.approach;
+  syncGrip();
   scene.requestDraw();
 }
 const busy = () => Boolean(state.motion) || state.done;
@@ -902,8 +976,14 @@ function press(at = performance.now()) {
   const offset = impactOffset(left, isPutt);
   const amount = isPutt ? swing.puttStrength : powerOf(swing.top);
   const reach = isPutt ? amount : runway(swing.top), over = isPutt ? 0 : overswing(swing.top);
+  const sand = !isPutt && explosive(), short = sand && swing.top < EXPLOSION_MIN_SIZE;
   resetSwing();
-  strike(scatter(judge(offset, reach, over, isPutt), over, isPutt), amount, isPutt);
+  const result = short ? { stuck: true, text: '振り幅が小さく、砂に負けて出ませんでした。' }
+    : sand ? scatterExplosion(judgeExplosion({ offset, widthRate: grip()[4] }), { level: skillLevel, steady: grip()[5] })
+      : scatter(judge(offset, reach, over, isPutt), over, isPutt);
+  // 目玉は球が沈んでいるのでホームランにならず、打ち損じると出ない。
+  if (result.homer && buriedInBunker()) Object.assign(result, { homer: false, stuck: true, text: '打ち込めず、砂から出ませんでした（遅い）' });
+  strike(result, amount, isPutt);
 }
 
 function release(at = performance.now()) {
@@ -945,8 +1025,8 @@ window.addEventListener('keydown', (event) => {
   const action = { ArrowLeft: () => nudge(-step), ArrowRight: () => nudge(step), ArrowUp: () => cycleClub(-1), ArrowDown: () => cycleClub(1), Escape: () => { resetSwing(); update(); }, Space: () => { if (!event.repeat) press(event.timeStamp); } }[event.code];
   if (event.code === 'KeyG') { toggleGreen(); return; }
   if (event.code === 'KeyV') { if (!event.repeat) cycleAvatarView(); return; }
-  if (event.code === 'KeyA') { if (!event.repeat) setApproach(!state.approach); return; }
-  if (event.code === 'KeyS') { if (!event.repeat && !putting()) setShape((state.shape + 1) % SHAPES.length); return; }
+  if (event.code === 'KeyA') { if (!event.repeat) toggleApproach(); return; }
+  if (event.code === 'KeyS') { if (!event.repeat && !putting()) setShape(($('#shape').selectedIndex + 1) % $('#shape').options.length); return; }
   if (event.code === 'KeyC') { if (!putting()) setGrip((state.grip + 1) % GRIPS.length); return; }
   if (!action) return;
   event.preventDefault();
@@ -966,7 +1046,7 @@ window.addEventListener('resize', () => scene.requestDraw());
 document.querySelectorAll('#greenInfo, #scoutGreen').forEach((button) => button.addEventListener('click', () => { button.blur(); toggleGreen(); }));
 labelAvatarView();
 $('#avatarView').addEventListener('click', (event) => { event.currentTarget.blur(); cycleAvatarView(); });
-$('#approach').addEventListener('click', (event) => { event.currentTarget.blur(); setApproach(!state.approach); });
+$('#approach').addEventListener('click', (event) => { event.currentTarget.blur(); toggleApproach(); });
 $('#aimLeft').addEventListener('click', (event) => nudge(event.shiftKey ? -5 : -.5));
 $('#aimRight').addEventListener('click', (event) => nudge(event.shiftKey ? 5 : .5));
 $('#aimPin').addEventListener('click', (event) => { event.currentTarget.blur(); aimAtPin(); });
@@ -1049,7 +1129,6 @@ ui.name.textContent = `${play.review.title} — 仮想空間プレイ`;
 $('#skill').textContent = `${player.name} Lv.${skillLevel}（${skillName(skillLevel)}）・HS ${speed.toFixed(1)}m/s`;
 Object.entries(CLUBS).forEach(([key, [label]]) => { ui.club.append(new Option(label, key)); $('#scoutClub').append(new Option(label, key)); });
 shapeSelects().forEach((select) => {
-  SHAPES.forEach(([label], index) => select.append(new Option(label, index)));
   select.addEventListener('change', () => { select.blur(); setShape(Number(select.value)); });
 });
 gripSelects().forEach((select) => {

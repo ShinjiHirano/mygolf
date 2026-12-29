@@ -80,3 +80,39 @@ function scatterShot(result, { level, club, over = 0, isPutt = false, steady = 1
     text: reversed ? `${text}・逆球（${aimed[0]}が${aimed[1] < 0 ? '右' : '左'}へ）` : text,
   };
 }
+
+/* ---- バンカーのエクスプロージョン ---- */
+// 球の手前の砂を打って出す。距離は振り幅ではなく、フェースの開き具合で決める。
+// SW のスクエアが 30yd（ヘッドスピード 40m/s）になる割合。ほかのクラブも同じ割合で、長さに応じて伸びる。
+const EXPLOSION_RATE = 30 * .9144 / CLUB_SPECS.sw[1];
+const EXPLOSION_CLUBS = ['iron9', 'pw', 'gw', 'sw', 'lw'];
+// [表示名, 距離の割合, 右へ打ち出す角度, 打ち出し角に足す角度, 着地後に転がる割合]。開くほど右に出るので、左を向いて打つ。
+const FACES = [['スクエア', 1, 0, 0, .12], ['開く', 2 / 3, 10, 7, .08], ['大きく開く', 1 / 3, 20, 14, .03]];
+// 目玉も同じ打ち方で、SW のスクエアだけ。距離が大きく落ちて（出すだけ）、着地後はよく転がる。
+const BURIED_DISTANCE = 1 / 3, BURIED_RUN = .5;
+const EXPLOSION_MIN_SIZE = .25; // 腰より手前で止めると、砂に負けて出ない
+const EXPLOSION_SAFE = .15, DUFF_LOSS = .3;
+
+// 早め（offset が正）は砂を厚く取る（ダフリ）。少し短くなるだけで出る。
+// 遅めは球に直接当たり、ホームランになる（homer）。
+function judgeExplosion({ offset, widthRate = 1 }) {
+  const safe = EXPLOSION_SAFE * widthRate;
+  const miss = Math.max(0, Math.abs(offset) - safe) / (1 - safe);
+  const perfect = Math.abs(offset) <= .025, duff = miss > 0 && offset > 0, homer = miss > 0 && offset < 0;
+  return {
+    perfect, homer, curve: 0, degrees: offset * 6 / widthRate,
+    power: duff ? 1 - DUFF_LOSS * miss : 1,
+    text: perfect ? '真芯！' : duff ? '砂を厚く取りました（早い）' : homer ? 'ホームラン！球に直接当たりました（遅い）' : 'うまく砂を取れました',
+  };
+}
+// 熟練度によるばらつき。芯を外した時は短くなる側だけで、ホームランにはしない。
+function scatterExplosion(result, { level, steady = 1 }) {
+  if (result.perfect || result.homer) return result;
+  const skill = skillSpread(level), mishit = Math.random() < skill.mishit * .3 * steady;
+  return {
+    ...result,
+    power: result.power * (1 - Math.abs(randomSpread()) * skill.distance * steady) * (mishit ? MISHIT_POWER : 1),
+    degrees: result.degrees + randomSpread() * skill.degrees * steady * .6,
+    text: mishit ? '芯を外して、ダフりました' : result.text,
+  };
+}
