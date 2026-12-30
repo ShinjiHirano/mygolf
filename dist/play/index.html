@@ -14,6 +14,11 @@
       </header>
       <form id="startForm">
         <fieldset>
+          <legend>プレイヤー</legend>
+          <div id="playerList" class="choices players"></div>
+          <p class="player-actions"><button id="addPlayer" type="button">プレイヤーを追加</button> <button id="renamePlayer" type="button">名前を変える</button></p>
+        </fieldset>
+        <fieldset>
           <legend>コース</legend>
           <div id="courseList" class="choices"></div>
         </fieldset>
@@ -34,6 +39,7 @@
         <ul id="roundList"></ul>
       </section>
     </main>
+    <script src="../players.js"></script>
     <script src="../swing-model.js"></script>
     <script src="../avatar.js"></script>
     <script src="../player-skill.js"></script>

@@ -1,4 +1,5 @@
 // 熟練度（Lv.1〜10）。アバターごとに持ち、全員が Lv.1 から始まる。
+// 値はプレイヤーごとに分ける（players.js）。
 // レベルはハンディキャップで決まる（handicap.js）。計算した側が saveSkillLevel を呼ぶ。
 const SKILL_KEY = 'fairway.skill';
 const SKILL_MAX = 10;
@@ -6,11 +7,11 @@ const SKILL_MAX = 10;
 const cleanSkillLevel = (level) => (Number.isInteger(level) && level >= 1 && level <= SKILL_MAX ? level : 1);
 // 保存内容は { levels: { アバターの id: レベル } }。
 function loadSkillLevels() {
-  try { return { ...JSON.parse(localStorage.getItem(SKILL_KEY))?.levels }; } catch { return {}; }
+  try { return { ...JSON.parse(localStorage.getItem(playerKey(SKILL_KEY)))?.levels }; } catch { return {}; }
 }
 const loadSkillLevel = (id) => cleanSkillLevel(loadSkillLevels()[id]);
 function saveSkillLevel(id, level) {
-  try { localStorage.setItem(SKILL_KEY, JSON.stringify({ levels: { ...loadSkillLevels(), [id]: cleanSkillLevel(level) } })); return true; } catch { return false; }
+  try { localStorage.setItem(playerKey(SKILL_KEY), JSON.stringify({ levels: { ...loadSkillLevels(), [id]: cleanSkillLevel(level) } })); return true; } catch { return false; }
 }
 const skillName = (level) => (level <= 3 ? '初級' : level <= 7 ? '中級' : '上級');
 

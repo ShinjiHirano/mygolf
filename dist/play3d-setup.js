@@ -9,7 +9,7 @@
   const resume = params.has('resume'); // 中断したラウンドの続き（round-save.js）
   let review = null;
   try {
-    if (resume) review = JSON.parse(localStorage.getItem('fairway.savedRound') ?? 'null')?.review ?? null;
+    if (resume) review = JSON.parse(localStorage.getItem(playerKey('fairway.savedRound')) ?? 'null')?.review ?? null;
     else if (id) review = JSON.parse(localStorage.getItem(PREFIX + id) ?? 'null');
   } catch { /* 壊れた保存値は使わない */ }
   if (!review?.sourceBrief?.holes?.length) {

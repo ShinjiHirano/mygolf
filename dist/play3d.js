@@ -14,6 +14,7 @@ const practice = Boolean(play.practice); // パットの練習グリーン
 const golfer = createCourseAvatar({ headScale: 1.5 });
 const greenInfo = createGreenInfo(scene);
 const player = loadAvatar(), skillLevel = loadSkillLevel(player.id);
+const golferOwner = currentPlayer(); // 遊んでいる人。player はアバター
 const speed = headSpeed(player.hs, skillLevel);
 
 const CLUBS = Object.fromEntries(Object.entries(CLUB_SPECS).map(([key, spec]) => [key, [...spec]]));
@@ -779,7 +780,7 @@ async function finishRound() {
   round.record = {
     id: round.id, playedAt: round.record?.playedAt ?? new Date().toISOString(),
     courseId: play.review.courseId ?? 'sample', courseTitle: play.review.title,
-    player: `${player.name} Lv.${skillLevel}`, holes, par: total('par'), strokes: total('strokes'), redone: state.redone,
+    playerId: golferOwner.id, player: `${golferOwner.name}（${player.name} Lv.${skillLevel}）`, holes, par: total('par'), strokes: total('strokes'), redone: state.redone,
   };
   const shown = round.record;
   try {
@@ -797,7 +798,7 @@ async function finishRound() {
 async function updateSkill(record) {
   if (record.holes.length !== 18) return '18ホール未満のためハンデの対象外です。';
   if (!countsForHandicap(record)) return '打ち直しがあるためハンデの対象外です。';
-  const rounds = await databaseReadAll('rounds');
+  const rounds = roundsOf(await databaseReadAll('rounds'), record.playerId);
   const before = handicapOf(rounds.filter((item) => item.id !== record.id), record.avatarId), after = handicapOf(rounds, record.avatarId);
   const level = levelOfHandicap(after), previous = levelOfHandicap(before);
   if (!saveSkillLevel(record.avatarId, level)) return 'レベルは保存できませんでした。';
@@ -1126,7 +1127,7 @@ function tick(now) {
 }
 
 ui.name.textContent = `${play.review.title} — 仮想空間プレイ`;
-$('#skill').textContent = `${player.name} Lv.${skillLevel}（${skillName(skillLevel)}）・HS ${speed.toFixed(1)}m/s`;
+$('#skill').textContent = `${golferOwner.name}・${player.name} Lv.${skillLevel}（${skillName(skillLevel)}）・HS ${speed.toFixed(1)}m/s`;
 Object.entries(CLUBS).forEach(([key, [label]]) => { ui.club.append(new Option(label, key)); $('#scoutClub').append(new Option(label, key)); });
 shapeSelects().forEach((select) => {
   select.addEventListener('change', () => { select.blur(); setShape(Number(select.value)); });

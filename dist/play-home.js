@@ -1,4 +1,4 @@
-// プレイのトップ（play/）。コースとアバターを選んで、ラウンドか練習場へ進む。
+// プレイのトップ（play/）。プレイヤー・コース・アバターを選んで、ラウンドか練習場へ進む。
 import { databaseRead, databaseReadAll, newestFirst, updatedLabel } from './course-db.js';
 import { loadSavedRound } from './round-save.js';
 import { handicapLabel, handicapOf, levelOfHandicap } from './handicap.js';
@@ -8,7 +8,8 @@ const $ = selector => document.querySelector(selector);
 const COURSE_KEY = 'fairway.playCourse';
 const SAMPLE = { id: 'sample', title: '見本コース', detail: '3ホール・Par 12・1,020 yd' };
 let records = [];
-let played = null; // これまでのラウンド。読み込むまでは null
+let allRounds = null; // このブラウザの全員のラウンド。読み込むまでは null
+const myRounds = () => allRounds && roundsOf(allRounds, currentPlayer().id);
 
 function choice(name, value, checked, ...content) {
   const label = document.createElement('label'), radio = document.createElement('input');
@@ -56,7 +57,7 @@ function portrait(look) {
 }
 
 function showAvatars() {
-  const settings = loadAvatarSettings();
+  const settings = loadAvatarSettings(), played = myRounds();
   $('#avatarList').replaceChildren(...AVATARS.map(avatar => {
     // 記録を読めた時は、そこから計算したレベルに合わせる。
     const handicap = played && handicapOf(played, avatar.id);
@@ -105,9 +106,12 @@ $('#resume').addEventListener('click', () => {
 
 // これまでのラウンドのスコア。新しい順に並べ、選ぶとスコアカードを開く。
 async function showRounds() {
-  let rounds = [];
-  try { rounds = await databaseReadAll('rounds'); played = rounds; showAvatars(); } catch (error) { $('#status').textContent = `スコアを読み込めませんでした: ${error.message}`; }
-  rounds.sort((a, b) => String(b.playedAt).localeCompare(String(a.playedAt)));
+  try { allRounds = await databaseReadAll('rounds'); showAvatars(); } catch (error) { $('#status').textContent = `スコアを読み込めませんでした: ${error.message}`; }
+  listRounds();
+}
+
+function listRounds() {
+  const rounds = [...(myRounds() ?? [])].sort((a, b) => String(b.playedAt).localeCompare(String(a.playedAt)));
   $('#rounds').hidden = !rounds.length;
   $('#roundList').replaceChildren(...rounds.map(round => {
     const item = document.createElement('li'), button = document.createElement('button');
@@ -119,9 +123,31 @@ async function showRounds() {
   }));
 }
 
+function showPlayers() {
+  const { id } = currentPlayer();
+  $('#playerList').replaceChildren(...loadPlayers().list.map(player => {
+    const name = document.createElement('span');
+    name.textContent = player.name;
+    return choice('player', player.id, player.id === id, name);
+  }));
+}
+// 人が替わったら、その人の HC・レベル・スコア・中断中のラウンドに入れ替える。
+function showPlayerData() { showAvatars(); listRounds(); showResume(); }
+
+$('#playerList').addEventListener('change', event => { selectPlayer(event.target.value); showPlayerData(); });
+function askName(message, initial, apply) {
+  const name = window.prompt(message, initial);
+  if (name === null) return;
+  try { apply(name); $('#status').textContent = ''; } catch (error) { $('#status').textContent = error.message; return; }
+  showPlayers(); showPlayerData();
+}
+$('#addPlayer').addEventListener('click', () => askName('追加するプレイヤーの名前', '', addPlayer));
+$('#renamePlayer').addEventListener('click', () => askName('新しい名前', currentPlayer().name, name => renamePlayer(currentPlayer().id, name)));
+
+showPlayers();
 showAvatars();
 showRounds();
 showResume();
 // 色を変えて「戻る」で帰ってきた時も、最新の内容を表示する。
-window.addEventListener('pageshow', event => { if (event.persisted) { showRounds(); showAvatars(); showResume(); } });
+window.addEventListener('pageshow', event => { if (event.persisted) { showPlayers(); showRounds(); showAvatars(); showResume(); } });
 showCourses();

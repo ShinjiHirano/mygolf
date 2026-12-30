@@ -44,6 +44,8 @@ button[aria-pressed="true"] { background: #2f7d55; border-color: #e7ff9b; }
 .choices label:has(:focus-visible) { outline: 2px solid #fff; }
 .choices input { position: absolute; opacity: 0; pointer-events: none; }
 .choices small { display: block; color: #cde9c7; font-weight: 400; font-size: .75rem; }
+.players { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+.players label { overflow-wrap: anywhere; }
 .avatars { grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); }
 .avatars label { padding: .4rem; text-align: center; }
 .avatars canvas { display: block; width: 100%; height: auto; }
