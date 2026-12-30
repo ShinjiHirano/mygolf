@@ -863,11 +863,15 @@ function drawCupLocator() {
   context.fillStyle = '#ff7fcb'; context.beginPath(); context.arc(base.x, base.y, Math.max(4, base.scale * .5), 0, Math.PI * 2); context.fill();
   context.fillStyle = '#fff8ff'; context.font = `800 ${Math.max(11, canvas.width / 110)}px system-ui`; context.textAlign = 'center'; context.strokeStyle = '#4d123e'; context.lineWidth = 3; context.strokeText('CUP', top.x, top.y - 8); context.fillText('CUP', top.x, top.y - 8); context.restore();
 }
+// 画面に描く穴の半径。プレイでは、入ったと判定する範囲（中心から 12cm）に近い大きさにして、外れて見えないようにする。
+function cupScreenRadius(scale) {
+  return play ? Math.max(3.5, Math.min(canvas.width / 40, scale * .1)) : Math.max(3.5, Math.min(8, scale * .16));
+}
 function drawCupHole() {
   const cup = cupPosition(); if (!cup) return;
   const point = project({ x: cup.x, y: cup.y, z: terrainHeight(cup.x, cup.y) + .03 });
   if (!point) return;
-  const radius = Math.max(3.5, Math.min(8, point.scale * .16));
+  const radius = cupScreenRadius(point.scale);
   context.save(); context.fillStyle = '#102419'; context.strokeStyle = '#f3f1cd'; context.lineWidth = 1.5; context.beginPath(); context.ellipse(point.x, point.y, radius, radius * .52, 0, 0, Math.PI * 2); context.fill(); context.stroke(); context.restore();
 }
 function isGroundLevelView() {
@@ -1878,7 +1882,7 @@ function placeReaderBallAtScreen(clientX, clientY) {
 }
 if (play) {
   play.scene = {
-    review, camera, project, terrainHeight, surfaceAt, isCliff: (x, y) => isCliff(x, y) || inSurroundOb(x, y), slopeHeight: (x, y) => slopeDelta(closestRoute({ x, y })), generatedTrees, cupPosition, cupTier: () => { const frame = greenFrame(), cup = cupPosition(); return frame && cup ? greenTierName(frame, cup) : ''; }, nodes, hole, requestDraw, canvas,
+    review, camera, project, terrainHeight, surfaceAt, isCliff: (x, y) => isCliff(x, y) || inSurroundOb(x, y), slopeHeight: (x, y) => slopeDelta(closestRoute({ x, y })), generatedTrees, cupPosition, cupScreenRadius, cupTier: () => { const frame = greenFrame(), cup = cupPosition(); return frame && cup ? greenTierName(frame, cup) : ''; }, nodes, hole, requestDraw, canvas,
     setHole(index) { holeIndex = index; rebuildConfig(); },
     greenCenter() { return greenFrame()?.center; },
     holeCount: review.sourceBrief.holes.length,

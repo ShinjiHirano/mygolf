@@ -501,7 +501,17 @@ function drawAvatarAndBall(ctx) {
   const radius = Math.max(3.5, ball.scale * .035);
   if (state.height > .2) { ctx.fillStyle = '#05231788'; ctx.beginPath(); ctx.ellipse(shadow.x, shadow.y, radius, radius * .4, 0, 0, Math.PI * 2); ctx.fill(); }
   ctx.fillStyle = '#fffdf5'; ctx.strokeStyle = '#18342a'; ctx.lineWidth = Math.max(1, canvas.width / 900);
-  ctx.beginPath(); ctx.arc(ball.x, ball.y - radius, radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  // 沈んでいる間は、穴の手前の縁より下を隠す。
+  const sink = state.motion?.sink ?? 0, pin = cup(), hole = sink && scene.project({ ...pin, z: ground(pin) + .03 });
+  let down = 0;
+  ctx.save();
+  if (hole) {
+    const rx = scene.cupScreenRadius(hole.scale), ry = rx * .52;
+    ctx.beginPath(); ctx.moveTo(hole.x - rx, 0); ctx.lineTo(hole.x + rx, 0); ctx.lineTo(hole.x + rx, hole.y); ctx.ellipse(hole.x, hole.y, rx, ry, 0, 0, Math.PI); ctx.closePath(); ctx.clip();
+    down = sink * (hole.y + ry - ball.y + radius * 2);
+  }
+  ctx.beginPath(); ctx.arc(ball.x, ball.y - radius + down, radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.restore();
 }
 
 // 打ち出し方向の点線と、今の強さでの到達地点の目安。
@@ -675,7 +685,36 @@ function fly(motion, dt) {
 function roll(motion, dt) {
   const step = rollStep(motion, state.ball, dt);
   state.ball = step.ball;
-  if (step.done === 'cup') { recordShot(motion); holeOut(); } else if (step.done) finish();
+  if (step.done === 'cup') startDrop(motion); else if (step.done) finish();
+}
+
+// カップイン。すぐに球を消さず、沈むところを見せる。ふつうは、そのまま落ちる。
+// 縁をかすめる線（中心から RIM_LINE より横）を、中心より先まで行く勢いで来た球だけ、縁を回り込んでから沈む。
+const DROP_SECONDS = .55, STRAIGHT_DROP_SECONDS = .35, RIM_LINE = .085;
+// カップがないものとして転がした時に、中心より先まで行くか。
+function passesCup(motion) {
+  const pin = cup(), rest = { velocity: { ...motion.velocity }, time: motion.time, noCup: true };
+  let ball = { ...state.ball };
+  for (let done = null; !done;) ({ ball, done } = rollStep(rest, ball, 1 / 60));
+  return (ball.x - pin.x) * motion.velocity.x + (ball.y - pin.y) * motion.velocity.y > 0;
+}
+function startDrop(motion) {
+  const pin = cup(), x = state.ball.x - pin.x, y = state.ball.y - pin.y, radius = Math.hypot(x, y);
+  // 中心から外れて入るほど、縁を長く回る。回る向きは、転がってきた向きのまま。
+  // 進む線が中心から横にずれている長さ。入った位置はいつも判定の端なので、位置ではなく線で見る。
+  const cross = x * motion.velocity.y - y * motion.velocity.x, aside = Math.abs(cross) / (Math.hypot(motion.velocity.x, motion.velocity.y) || 1);
+  const rim = passesCup(motion) ? Math.max(0, Math.min(1, (aside - RIM_LINE) / (CUP_RADIUS - RIM_LINE))) : 0;
+  const turn = rim && (Math.sign(cross) || 1) * (1.6 + 1.6 * rim);
+  Object.assign(motion, { phase: 'drop', sink: 0, drop: { time: 0, radius, angle: Math.atan2(y, x), turn } });
+}
+function drop(motion, dt) {
+  const { radius, angle, turn } = motion.drop, pin = cup();
+  motion.drop.time += dt;
+  const u = Math.min(1, motion.drop.time / (turn ? DROP_SECONDS : STRAIGHT_DROP_SECONDS)), at = angle + turn * u * (2 - u);
+  const from = radius * (turn ? 1 - .7 * u * u : (1 - u) ** 2); // 中心からの距離
+  state.ball = { x: pin.x + Math.cos(at) * from, y: pin.y + Math.sin(at) * from };
+  motion.sink = Math.max(0, (u - .55) / .45);
+  if (u >= 1) { state.ball = { x: pin.x, y: pin.y }; recordShot(motion); holeOut(); }
 }
 
 // 今のクラブと向きで、芯で打った場合の着弾点と停止位置。パットはカップに届く強さ。
@@ -1096,7 +1135,7 @@ function tick(now) {
       // 細かく区切って計算する。途中で止まる・入るなどしたら、そこで終える。
       for (let rest = dt; rest > 1e-6 && state.motion === motion; rest -= MOTION_STEP) {
         const step = Math.min(rest, MOTION_STEP);
-        if (motion.phase === 'fly') fly(motion, step); else roll(motion, step);
+        if (motion.phase === 'fly') fly(motion, step); else if (motion.phase === 'drop') drop(motion, step); else roll(motion, step);
       }
     }
     ui.distance.textContent = pinDistance();
