@@ -1,3 +1,5 @@
+import { createGroundDetail } from './ground-detail.js';
+
 const canvas = document.querySelector('#virtualViewport');
 const context = canvas.getContext('2d');
 const ui = {
@@ -63,6 +65,13 @@ let greenReaderArea = null;
 let greenReaderBall = null;
 const plateTextureCache = new Map();
 let lastFrame = performance.now();
+// 近くの地面の質感。崖は芝を生やさず、岩肌にする。
+const groundDetail = createGroundDetail({ context, canvas, camera, project, terrainHeight, surfaceAt: (x, y) => {
+  // 地面を塗らないコースの範囲外には、何も重ねない。
+  const bounds = worldBounds();
+  if (x < bounds.minX || x > bounds.maxX || y < bounds.minY || y > bounds.maxY) return null;
+  return isCliff(x, y) ? 'cliff' : surfaceAt(x, y);
+} });
 
 function hash(value) {
   let result = 2166136261;
@@ -227,6 +236,7 @@ function virtualObjects() {
 }
 function promptText() { return review.prompts.map(entry => entry.text).join('\n'); }
 function rebuildConfig() {
+  groundDetail.reset();
   const text = promptText();
   const seed = hash(`${review.sourceBrief.generator?.seed ?? 1}|${hole().number}|${text}`);
   const lower = text.toLowerCase();
@@ -661,8 +671,33 @@ function drawTree(tree) {
   const radius = Math.max(2, tree.radius * top.scale), middle = low ? (top.y + low.y) / 2 : top.y, half = low ? Math.max(2, (low.y - top.y) / 2) : radius;
   const crown = context.createRadialGradient(top.x - radius * .25, middle - half * .3, 1, top.x, middle, Math.max(radius, half));
   const [light, dark] = LEAF_COLORS[tree.leaf ?? 0];
-  crown.addColorStop(0, light); crown.addColorStop(1, dark); context.fillStyle = crown; context.beginPath(); context.ellipse(top.x, middle, radius, half, 0, 0, Math.PI * 2); context.fill();
+  crown.addColorStop(0, light); crown.addColorStop(1, dark); context.fillStyle = crown;
+  // 近くの木は芯を小さめにし、まわりに葉のかたまりを重ねて、輪郭を不ぞろいにする。
+  const clumps = base.depth < 40 ? 70 : base.depth < 110 ? 24 : 0, core = clumps ? .82 : 1;
+  context.beginPath(); context.ellipse(top.x, middle, radius * core, half * core, 0, 0, Math.PI * 2); context.fill();
+  if (clumps) drawLeafClumps(tree, clumps, top.x, middle, radius, half, light, dark);
   context.restore();
+}
+function drawLeafClumps(tree, count, x, y, radius, half, light, dark) {
+  const series = Math.round(tree.x * 10), index = Math.round(tree.y * 10), size = Math.min(radius, half) * (count > 40 ? .17 : .27);
+  // 下の葉から描き、上の明るい葉を手前に重ねる。
+  const leaves = Array.from({ length: count }, (_, k) => {
+    const angle = treeNoise(series, index, k * 3 + 10) * Math.PI * 2, reach = Math.sqrt(treeNoise(series, index, k * 3 + 11)) * (1 - size / Math.max(radius, half) * .5);
+    return { u: Math.cos(angle) * reach, v: Math.sin(angle) * reach, size: size * (.7 + treeNoise(series, index, k * 3 + 12) * .7) };
+  }).sort((a, b) => b.v - a.v);
+  leaves.forEach((leaf, k) => {
+    const lit = -leaf.v - leaf.u * .5 + (k % 3 - 1) * .35;
+    context.fillStyle = lit > .25 ? light : dark;
+    context.globalAlpha = lit > .25 ? Math.min(.85, .3 + lit * .4) : lit < -.3 ? .8 : .45;
+    context.beginPath();
+    for (let corner = 0; corner < 7; corner += 1) {
+      const turn = (corner / 7) * Math.PI * 2 + k, out = leaf.size * (corner % 2 ? .65 : 1.2);
+      const px = x + leaf.u * radius + Math.cos(turn) * out, py = y + leaf.v * half + Math.sin(turn) * out;
+      if (corner) context.lineTo(px, py); else context.moveTo(px, py);
+    }
+    context.closePath(); context.fill();
+  });
+  context.globalAlpha = 1;
 }
 function drawObStake(x, y) {
   const base = project({ x, y, z: terrainHeight(x, y) + .05 }), top = project({ x, y, z: terrainHeight(x, y) + 1.35 });
@@ -896,6 +931,9 @@ function paintGround() {
     if ((da >= 0) !== (db >= 0)) { const m = da / (da - db); kept.push({ x: a.x + (b.x - a.x) * m, y: a.y + (b.y - a.y) * m, z: a.z + (b.z - a.z) * m }); }
     return kept;
   });
+  // 読取画面は起伏を読むので、質感を重ねない。
+  const textured = camera.mode !== 'green-read';
+  if (textured) groundDetail.begin();
   for (let band = edges.length - 2; band >= 0; band -= 1) {
     // 帯の境目にすき間が出ないよう、奥へ少し重ねる。
     const near = edges[band], far = edges[band + 1] * 1.01;
@@ -908,6 +946,7 @@ function paintGround() {
       if (screen.length < 3 || screen.some(point => !point)) continue;
       context.fillStyle = item.fillStyle; context.beginPath(); screen.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y)); context.closePath(); context.fill();
     }
+    if (textured) groundDetail.paint(near);
   }
 }
 function drawProjectedGroundLine(points, color, width = 1, dash = [], heightAt = point => terrainHeight(point.x, point.y) + .24) {
@@ -1632,7 +1671,7 @@ function setSlopes(slopes) {
   const target = hole();
   target.layout ??= { nodes: defaultNodes(target) };
   target.layout.virtualSpaceGeneration = { prompt: '', ...target.layout.virtualSpaceGeneration, slopes, updatedAt: new Date().toISOString() };
-  saveGenerationDirectives(); describeSlopes(); requestDraw();
+  saveGenerationDirectives(); groundDetail.reset(); describeSlopes(); requestDraw();
 }
 // 検査は course-data.js にある（ローカルサーバーも同じ検査を使う）。
 // from / to で指定した水路を、ほかの池と同じ anchor・angle・rx・ry に直す。目印の位置はこの画面だけが知っている。
