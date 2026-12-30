@@ -394,14 +394,79 @@ function drawScoutMarks(ctx) {
   if (scout.mark && dist(scout.mark, camera) > 3) mark(scout.mark, '指定地点', '#8fe8ff');
 }
 
+/* ---- 打球の視点 ---- */
+// 空中の球は、打った側の引いた視点で弾道全体を見せ、落ちる手前から球に寄る。
+const ZOOM_FROM = .72, PULL_BACK_MS = 600, REST_MS = 900; // 寄り始める飛行の割合、引く時間、止まった所を見せる時間
+const smooth = (t) => { const u = Math.max(0, Math.min(1, t)); return u * u * (3 - 2 * u); };
+const mix = (a, b, w) => a + (b - a) * w;
+// 弾道の水平位置と高さ（u は飛行の割合）。
+function flightPoint(motion, u) {
+  const v = 1 - u, { start, control, land } = motion;
+  return {
+    x: v * v * start.x + 2 * v * u * control.x + u * u * land.x,
+    y: v * v * start.y + 2 * v * u * control.y + u * u * land.y,
+    z: motion.startZ + (ground(land) - motion.startZ) * u + 4 * motion.apex * u * v,
+  };
+}
+// 打った人の後ろから、アバター・頂点・落下点がすべて画面に入る所まで下がる。
+// 視点を低く保つので、高い球は空へ上がって見える。
+// 真後ろからだと弾道が縦の直線に見えるので、少し右へずらして弧に見せる。
+const VIEW_ASIDE = .35; // 下がった距離に対する、右へずらす距離
+function wideView(motion) {
+  const { start } = motion, base = ground(start), f = forwardOf(motion.yaw), r = rightOf(motion.yaw);
+  const halfAcross = 31 * Math.PI / 180, halfUp = Math.atan(Math.tan(halfAcross) * scene.canvas.height / scene.canvas.width);
+  const points = [{ ...start, z: base }, { ...start, z: base + golfer.height }];
+  for (let i = 1; i <= 16; i += 1) {
+    const p = flightPoint(motion, i / 16);
+    points.push({ ...p, z: Math.max(p.z, ground(p)) });
+  }
+  let view;
+  for (let back = 8; back < 120; back *= 1.15) {
+    const x = start.x - f.x * back + r.x * back * VIEW_ASIDE, y = start.y - f.y * back + r.y * back * VIEW_ASIDE, z = Math.max(scene.terrainHeight(x, y) + 1.6, base + 2.5 + back * .18);
+    const seen = points.map((p) => {
+      const forward = (p.x - x) * f.x + (p.y - y) * f.y, side = (p.x - x) * r.x + (p.y - y) * r.y;
+      return { across: Math.atan2(side, forward), up: Math.atan2(p.z - z, forward) };
+    });
+    const across = seen.map((q) => q.across), up = seen.map((q) => q.up);
+    const left = Math.min(...across), right = Math.max(...across), low = Math.min(...up), high = Math.max(...up);
+    view = { x, y, z, yaw: motion.yaw + (left + right) / 2, pitch: low + halfUp * .8 };
+    if (right - left <= halfAcross * 1.7 && high - low <= halfUp * 1.6) break;
+  }
+  return view;
+}
+function flightCamera(motion) {
+  const now = performance.now();
+  if (!motion.view) motion.view = { from: { x: camera.x, y: camera.y, z: camera.z, yaw: camera.yaw, pitch: camera.pitch }, wide: wideView(motion), since: now, zoom: null };
+  const { from, wide } = motion.view;
+  if (motion.view.zoom === null && (motion.phase !== 'fly' || motion.time >= motion.duration * ZOOM_FROM)) motion.view.zoom = now;
+  // 構えた視点から引いた視点へ。
+  const pull = smooth((now - motion.view.since) / PULL_BACK_MS), far = {};
+  for (const key of ['x', 'y', 'z', 'yaw', 'pitch']) far[key] = mix(from[key], wide[key], pull);
+  // 球に寄った視点。
+  const span = Math.max(600, motion.duration * (1 - ZOOM_FROM) * 1000);
+  const w = motion.view.zoom === null ? 0 : smooth((now - motion.view.zoom) / span);
+  const f = forwardOf(motion.yaw), ball = { ...state.ball, z: ground(state.ball) + state.height };
+  const nearX = ball.x - f.x * 8, nearY = ball.y - f.y * 8;
+  const near = { x: nearX, y: nearY, z: Math.max(scene.terrainHeight(nearX, nearY) + 1.6, ground(ball) + 3.2 + state.height * .7) };
+  const x = mix(far.x, near.x, w), y = mix(far.y, near.y, w);
+  // 移る途中は少し浮かせて、地面や木をかすめないようにする。
+  const rise = Math.sin(Math.PI * w) * Math.min(6, dist(far, near) * .05);
+  const z = Math.max(scene.terrainHeight(x, y) + 1.6, mix(far.z, near.z, w) + rise);
+  // 向きは早めに球へ合わせ、移る途中で球が画面から外れないようにする。
+  const aim = Math.min(1, w * 1.6), level = Math.max(.1, Math.hypot(ball.x - x, ball.y - y));
+  const toBall = Math.atan2(ball.x - x, ball.y - y), turn = Math.atan2(Math.sin(toBall - far.yaw), Math.cos(toBall - far.yaw));
+  Object.assign(camera, { x, y, z, yaw: far.yaw + turn * aim, pitch: mix(far.pitch, Math.atan2(ball.z - z, level) + .2, aim), fov: 62, mode: 'walk' });
+}
+
 /* ---- 視点 ---- */
-// ボールの後ろから打ち出し方向を見る。飛んでいる間はボールを追う。
+// ボールの後ろから打ち出し方向を見る。転がっている間はボールを追う。
 function placeCamera() {
   if (scout) {
     const { x, y, z, yaw, pitch, high } = scout.view;
     Object.assign(camera, { x, y, z, yaw, pitch, fov: 62, mode: high || z > scene.terrainHeight(x, y) + 3 ? 'free' : 'walk' });
     return;
   }
+  if (state.motion?.startZ !== undefined && !state.motion.waiting) return flightCamera(state.motion);
   // 砂が舞っている間は、打った場所を見せるためにカメラを残す。
   const splashing = state.sand && performance.now() < state.sand.started + SAND_MS;
   const onGreen = !splashing && lieAt(state.ball) === 'green', flying = !splashing && state.motion && !state.motion.waiting;
@@ -486,6 +551,7 @@ play.overlay = (ctx) => {
 
 function drawAvatarAndBall(ctx) {
   const { canvas } = scene;
+  drawTrail(ctx);
   // アバター。打つ場所に立ち、ボールを右打ちで構える。
   const origin = golfer.anchor ?? state.ball, yaw = state.motion?.yaw ?? state.yaw + state.aim * Math.PI / 180;
   const f = forwardOf(yaw), r = rightOf(yaw), base = ground(origin), h = golfer.height;
@@ -498,7 +564,8 @@ function drawAvatarAndBall(ctx) {
   const ball = scene.project({ ...state.ball, z: ground(state.ball) + state.height + .03 });
   const shadow = scene.project({ ...state.ball, z: ground(state.ball) + .02 });
   if (!ball || !shadow || state.holed) return;
-  const radius = Math.max(3.5, ball.scale * .035);
+  // 引いた視点でも見失わない大きさにする。
+  const radius = Math.max(3.5, ball.scale * .035, state.motion?.trail ? canvas.width / 260 : 0);
   if (state.height > .2) { ctx.fillStyle = '#05231788'; ctx.beginPath(); ctx.ellipse(shadow.x, shadow.y, radius, radius * .4, 0, 0, Math.PI * 2); ctx.fill(); }
   ctx.fillStyle = '#fffdf5'; ctx.strokeStyle = '#18342a'; ctx.lineWidth = Math.max(1, canvas.width / 900);
   // 沈んでいる間は、穴の手前の縁より下を隠す。
@@ -514,6 +581,21 @@ function drawAvatarAndBall(ctx) {
   ctx.restore();
 }
 
+// 打った球が通った跡。
+function drawTrail(ctx) {
+  const trail = state.motion?.trail;
+  if (!trail) return;
+  ctx.save(); ctx.strokeStyle = '#fff6c8b0'; ctx.lineWidth = Math.max(1.5, scene.canvas.width / 600); ctx.lineJoin = 'round';
+  ctx.beginPath();
+  let drawing = false;
+  for (const point of trail) {
+    const q = scene.project(point);
+    if (!q) { drawing = false; continue; }
+    if (drawing) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y);
+    drawing = true;
+  }
+  ctx.stroke(); ctx.restore();
+}
 // 打ち出し方向の点線と、今の強さでの到達地点の目安。
 function drawAimLine(ctx) {
   const yaw = state.yaw + state.aim * Math.PI / 180, f = forwardOf(yaw), { canvas } = scene;
@@ -596,6 +678,7 @@ function launchBall(amount, result, isPutt) {
     motion.duration = Math.max(.7, .8 * Math.sqrt(8 * motion.apex / 9.81));
     motion.rollSpeed = Math.sqrt(2 * DECELERATION.fairway * total * run / (1 + run));
     motion.trees = scene.generatedTrees();
+    motion.trail = [{ ...state.ball, z: motion.startZ }];
   }
   return motion;
 }
@@ -678,6 +761,7 @@ function rollStep(motion, p, dt) {
 function fly(motion, dt) {
   const step = flightStep(motion, state.ball, dt);
   state.ball = step.ball; state.height = step.height;
+  motion.trail.push({ ...step.ball, z: ground(step.ball) + step.height });
   if (motion.phase === 'roll') motion.landed = step.ball; // キャリーの終わり
   if (motion.hitTree) ui.message.textContent = '木に当たって落ちました。';
 }
@@ -685,7 +769,12 @@ function fly(motion, dt) {
 function roll(motion, dt) {
   const step = rollStep(motion, state.ball, dt);
   state.ball = step.ball;
-  if (step.done === 'cup') startDrop(motion); else if (step.done) finish();
+  if (step.done === 'cup') startDrop(motion);
+  else if (step.done) {
+    // 空中を飛んだ球は、止まった所を少し見せてから次へ進む。
+    if (motion.trail) Object.assign(motion, { phase: 'rest', until: performance.now() + REST_MS });
+    else finish();
+  }
 }
 
 // カップイン。すぐに球を消さず、沈むところを見せる。ふつうは、そのまま落ちる。
@@ -1135,7 +1224,10 @@ function tick(now) {
       // 細かく区切って計算する。途中で止まる・入るなどしたら、そこで終える。
       for (let rest = dt; rest > 1e-6 && state.motion === motion; rest -= MOTION_STEP) {
         const step = Math.min(rest, MOTION_STEP);
-        if (motion.phase === 'fly') fly(motion, step); else if (motion.phase === 'drop') drop(motion, step); else roll(motion, step);
+        if (motion.phase === 'fly') fly(motion, step);
+        else if (motion.phase === 'drop') drop(motion, step);
+        else if (motion.phase === 'roll') roll(motion, step);
+        else if (now >= motion.until) finish();
       }
     }
     ui.distance.textContent = pinDistance();
