@@ -68,11 +68,11 @@ function createCourseAvatar({ headScale: HEAD_SCALE = 2.2 } = {}) {
     }
     down = null;
     if (swing.phase === 'putt-strength') {
-      strength = swing.puttStrength ?? 0;
+      strength = Math.min(1, swing.puttStrength ?? 0);
       return putt(PUTT_ADDRESS + PUTT_RANGE * strength);
     }
     if (swing.phase === 'putt-impact') {
-      strength = swing.puttStrength ?? strength;
+      strength = Math.min(1, swing.puttStrength ?? strength);
       return putt(Math.max(PUTT_ADDRESS - PUTT_RANGE * strength, PUTT_ADDRESS + PUTT_RANGE * strength * (1 - swing.progress)));
     }
     return address(club);

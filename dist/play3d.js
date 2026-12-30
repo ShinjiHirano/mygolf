@@ -22,7 +22,7 @@ const CLUBS = Object.fromEntries(Object.entries(CLUB_SPECS).map(([key, spec]) =>
 for (const [key, club] of Object.entries(CLUBS)) if (key !== 'putter') club[1] *= headSpeedFactor(speed);
 const LIE_NAMES = { tee: 'ティー', fairway: 'フェアウェイ', approach: '花道', firstcut: 'ファーストカット', rough: 'ラフ', deeprough: '深いラフ', bunker: 'バンカー', fringe: 'カラー', green: 'グリーン', water: '池', ob: 'OB', cartpath: 'カート道' };
 const DECELERATION = { green: 1.1, fringe: 2.2, approach: 3.5, fairway: 4, tee: 4, firstcut: 6, rough: 9, deeprough: 18, ob: 9, bunker: 30, water: 30, cartpath: 1.4 };
-const PUTT_BACKSWING_MS = 1900;
+const PUTT_BACKSWING_MS = 1900, PUTT_MAX = 2; // 1.9 秒で amount 1。そのまま同じ速さで PUTT_MAX まで
 const CUP_RADIUS = .12, CUP_SPEED = 1.7; // 画面で遊びやすいように、実物より少し入りやすくする
 
 const swing = { phase: 'ready', top: null, puttStrength: null, started: 0, progress: 0 };
@@ -509,8 +509,8 @@ function drawAimLine(ctx) {
   const yaw = state.yaw + state.aim * Math.PI / 180, f = forwardOf(yaw), { canvas } = scene;
   const amount = swing.top ?? swing.puttStrength;
   const reach = putting()
-    // 振り上げ中は、上り下り・曲がり・芝を考えて実際に止まる所までの距離を、狙いの線の上に示す。
-    ? (amount === null ? dist(state.ball, cup()) : puttReach(amount, f))
+    // 構えではカップまで、振り上げ中は今の強さが平らな面で届く距離を、狙いの線の上に示す。
+    ? (amount === null ? dist(state.ball, cup()) : puttRange(amount))
     : stuckInSand() ? 0 : fullDistance() * (amount === null ? standardPower() : powerOf(amount));
   ctx.fillStyle = '#fff08a';
   const step = Math.max(.6, reach / 28);
@@ -524,7 +524,7 @@ function drawAimLine(ctx) {
   const q = scene.project({ ...end, z: ground(end) + .2 });
   if (!q) return;
   ctx.font = `800 ${Math.max(12, canvas.width / 70)}px system-ui`; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#0a2c1f';
-  const label = putting() ? `${reach.toFixed(1)} m` : `${yards(reach)} yd${approaching() ? `（アプローチ${amount === null ? '・肩まで' : `・手元 ${handsName(amount)}`}）` : ''}`;
+  const label = putting() ? `${amount === null ? '' : '平らなら '}${reach.toFixed(1)} m` : `${yards(reach)} yd${approaching() ? `（アプローチ${amount === null ? '・肩まで' : `・手元 ${handsName(amount)}`}）` : ''}`;
   const text = !explosive() ? label : amount !== null && amount < EXPLOSION_MIN_SIZE ? '腰まで振り上げないと出ません' : `${yards(reach)} yd（${face()[0]}）`;
   ctx.strokeText(text, q.x, q.y - 12); ctx.fillText(text, q.x, q.y - 12);
   if (putting() || stuckInSand()) return;
@@ -540,31 +540,11 @@ function drawAimLine(ctx) {
   ctx.strokeText('着弾（風・傾斜込み）', w.x, w.y + canvas.width / 55); ctx.fillText('着弾（風・傾斜込み）', w.x, w.y + canvas.width / 55);
 }
 
-// この強さを芯で打った時に止まる所までの、狙いの向きの距離。カップは無いものとして転がす。
-// 表示のたびに計算し直さないように、条件が同じ間は前の値を使う。
-let reachCache = { key: '', value: 0 };
-const GAUGE_STEP = 1 / 30;
-function puttReach(amount, f) {
-  const key = [amount.toFixed(3), f.x.toFixed(4), f.y.toFixed(4), state.ball.x, state.ball.y, state.holeIndex].join();
-  if (key === reachCache.key) return reachCache.value;
-  const speed = Math.sqrt(2 * DECELERATION.green * Math.max(.1, puttRange(amount)));
-  const motion = { velocity: { x: f.x * speed, y: f.y * speed }, time: 0, noCup: true };
-  let ball = { ...state.ball };
-  for (let done = null; !done;) ({ ball, done } = rollStep(motion, ball, GAUGE_STEP));
-  const value = Math.max(0, (ball.x - state.ball.x) * f.x + (ball.y - state.ball.y) * f.y);
-  reachCache = { key, value };
-  return value;
-}
-
 /* ---- 打球 ---- */
 
-// パットは 50% で平らな面ならカップまで。100% は残りの 2 倍（最低 20m）。
-function puttRange(amount) {
-  const remaining = dist(state.ball, cup());
-  if (amount <= .5) return remaining * amount * 2;
-  const max = Math.max(CLUBS.putter[1], remaining * 2), upper = amount - .5;
-  return remaining + remaining * 2 * upper + 4 * (max - remaining * 2) * upper * upper;
-}
+// パットの強さは、平らなグリーンで転がる距離。上り下りの分は、打つ人が読んで加減する。
+// 振り上げた時間に比例して伸び、amount .5 でカップまでの距離、1 で 2 倍、上限の PUTT_MAX で 4 倍。
+const puttRange = (amount) => dist(state.ball, cup()) * amount * 2;
 
 // 中央からのずれを打球に変え、熟練度のばらつきを加える（shot-model.js）。下見の予測にはばらつきを加えない。
 const judge = (offset, reach, over, isPutt) => judgeShot({ offset, reach, over, isPutt, half: isPutt ? 0 : runway(HALF_TOP), club: ui.club.value, widthRate: grip()[4] });
@@ -944,7 +924,7 @@ const HANDS = [[.14, '膝'], [.21, '膝と腰の間'], [.32, '腰'], [.45, '腰�
 const handsName = (size) => HANDS.find(([limit]) => size < limit)[1];
 const held = (at = performance.now()) => {
   const ratio = (limit) => Math.min(1, Math.max(0, at - swing.started) / limit);
-  if (putting()) return Math.max(.05, ratio(PUTT_BACKSWING_MS));
+  if (putting()) return Math.max(.05, Math.min(PUTT_MAX, (at - swing.started) / PUTT_BACKSWING_MS));
   if (approaching()) return Math.max(.03, sizeAt(runway, ratio(APPROACH_BACKSWING_MS) * runway(APPROACH_TOP)));
   return Math.max(.03, sizeAt(runway, ratio(BACKSWING_MS)));
 };
