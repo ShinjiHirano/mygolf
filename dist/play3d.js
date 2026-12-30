@@ -208,13 +208,13 @@ function suggestClub() {
   return usable.reverse().find((key) => CLUBS[key][1] * lieDistance(key) >= remaining) ?? usable.at(-1);
 }
 
-// 打つ前の準備。クラブと向きを選び直す。
-function address() {
+// 打つ前の準備。クラブと向きを選び直す。plugged は、球が空中から直接バンカーに落ちた時。
+function address({ plugged = false } = {}) {
   state.motion = null; state.aim = 0; state.grip = 0; state.shape = 0; state.approach = false; state.explosion = null; state.face = 0; state.sand = null; state.height = 0;
   golfer.reset();
-  // ライの良し悪しは、球が止まった時に決まる。
-  const lie = lieAt(state.ball);
-  state.buried = ['rough', 'deeprough', 'bunker'].includes(lie) && Math.random() < (lie === 'deeprough' ? DEEP_BURIED_RATE : BAD_LIE_RATE);
+  // ライの良し悪しは、球が止まった時に決まる。目玉は、直接落ちた時だけで、転がって入った球はならない。
+  const lie = lieAt(state.ball), canSink = ['rough', 'deeprough'].includes(lie) || (lie === 'bunker' && plugged);
+  state.buried = canSink && Math.random() < (lie === 'deeprough' ? DEEP_BURIED_RATE : BAD_LIE_RATE);
   ui.club.value = practice ? 'putter' : suggestClub();
   const to = target();
   state.yaw = Math.atan2(to.x - state.ball.x, to.y - state.ball.y);
@@ -664,6 +664,7 @@ function flightStep(motion, ball, dt) {
     const soft = { bunker: 0, water: 0, firstcut: .9, rough: .45, ob: .45, green: .6, deeprough: .15 }[lieAt(next)] ?? 1;
     motion.velocity = { x: dx / length * motion.rollSpeed * soft, y: dy / length * motion.rollSpeed * soft };
   }
+  if (motion.phase === 'roll') motion.plugged = lieAt(next) === 'bunker'; // 空中から直接、砂に落ちた
   return { ball: next, height };
 }
 
@@ -815,7 +816,7 @@ function recordShot(motion) {
 
 function finish() {
   recordShot(state.motion); // 池・OB で戻す前の位置で測る
-  const surface = lieAt(state.ball);
+  const surface = lieAt(state.ball), plugged = Boolean(state.motion.plugged);
   state.motion = null; state.height = 0;
   let note = '';
   const penalty = surface === 'water' || surface === 'ob';
@@ -826,7 +827,7 @@ function finish() {
   // 短いパットは入ったことにする（OK）。
   if (dist(state.ball, cup()) < .35 && lieAt(state.ball) === 'green') { state.strokes += 1; return holeOut({ tapIn: true }); }
   const before = ui.message.textContent;
-  address();
+  address({ plugged });
   if (penalty) { state.buried = state.fromBuried; ui.club.value = suggestClub(); update(); }
   // 目玉の救済。目玉から打って砂に残っても、次は普通のバンカーになる。
   else if (state.fromBuried && surface === 'bunker' && lieAt(state.from) === 'bunker') { state.buried = false; ui.club.value = suggestClub(); update(); }
