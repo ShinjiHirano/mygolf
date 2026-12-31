@@ -623,14 +623,30 @@ function drawAimLine(ctx) {
   // 風に流された後の着弾点の目安。
   const { run, push } = flightOf(), carry = reach / (1 + run), drift = windDrift(reach);
   const out = yaw + push * Math.PI / 180, ahead = forwardOf(out), r = rightOf(out), bend = carry * tiltCurve();
-  const moved = { x: state.ball.x + ahead.x * carry + r.x * bend + drift.x, y: state.ball.y + ahead.y * carry + r.y * bend + drift.y };
+  const offset = { x: ahead.x * carry + r.x * bend + drift.x, y: ahead.y * carry + r.y * bend + drift.y };
+  const moved = landingOn(offset, descentOf(flightOf().launch)).point;
   const w = scene.project({ ...moved, z: ground(moved) + .2 });
   if (!w) return;
   ctx.strokeStyle = '#ff8a70'; ctx.lineWidth = Math.max(3, canvas.width / 400);
   ctx.beginPath(); ctx.arc(w.x, w.y, Math.max(6, canvas.width / 130), 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = '#ffd2c4'; ctx.strokeStyle = '#0a2c1f'; ctx.lineWidth = 4;
-  ctx.strokeText('着弾（風・傾斜込み）', w.x, w.y + canvas.width / 55); ctx.fillText('着弾（風・傾斜込み）', w.x, w.y + canvas.width / 55);
+  ctx.strokeText('着弾（風・傾斜・高低差込み）', w.x, w.y + canvas.width / 55); ctx.fillText('着弾（風・傾斜・高低差込み）', w.x, w.y + canvas.width / 55);
 }
+
+/* ---- 高低差 ---- */
+// offset は平地でのキャリーの分の移動。球は落下角の直線に沿って下りてくるとみなし、地面と交わる所を着弾点にする。
+// 打ち上げは手前に、打ち下ろしは奥に落ちる。手前の丘や木に当たる場合は、飛行の計算（flightStep）で扱う。
+const CARRY_MIN = .4, CARRY_MAX = 1.6; // 平地のキャリーに対する、着弾点を探す範囲
+function landingOn(offset, descent) {
+  const at = (k) => ({ x: state.ball.x + offset.x * k, y: state.ball.y + offset.y * k });
+  const fall = Math.hypot(offset.x, offset.y) * Math.tan(descent * Math.PI / 180), base = ground(state.ball);
+  const above = (k) => (1 - k) * fall - (ground(at(k)) - base);
+  let low = CARRY_MIN, high = CARRY_MIN;
+  while (high < CARRY_MAX && above(high) > 0) { low = high; high += .02; }
+  for (let i = 0; i < 12; i += 1) { const middle = (low + high) / 2; if (above(middle) > 0) low = middle; else high = middle; }
+  return { scale: high, point: at(high) };
+}
+const descentOf = (launch) => Math.max(CLUBS[ui.club.value][4], launch);
 
 /* ---- 打球 ---- */
 
@@ -654,7 +670,7 @@ const hitsTree = (p, z, trees) => trees.some((tree) => {
 function launchBall(amount, result, isPutt) {
   const [, carryMax] = CLUBS[ui.club.value];
   // ホームランは砂を取れていないので、フェースの開きに関係なく、低く強く飛び出す。
-  const flight = result.homer ? { launch: 15, run: .25, push: 0 } : flightOf();
+  const flight = result.homer ? { launch: 15, run: .25, push: 0, descent: 30 } : flightOf();
   const yaw = state.yaw + state.aim * Math.PI / 180;
   const angle = yaw + (result.degrees + flight.push) * Math.PI / 180;
   const f = forwardOf(angle), r = rightOf(angle);
@@ -672,8 +688,10 @@ function launchBall(amount, result, isPutt) {
     const drift = windDrift(total);
     motion.phase = 'fly';
     motion.startZ = ground(state.ball);
-    motion.land = { x: state.ball.x + f.x * carry + r.x * curve + drift.x, y: state.ball.y + f.y * carry + r.y * curve + drift.y };
-    motion.control = { x: state.ball.x + f.x * carry * .5, y: state.ball.y + f.y * carry * .5 };
+    const offset = { x: f.x * carry + r.x * curve + drift.x, y: f.y * carry + r.y * curve + drift.y };
+    const { scale, point } = landingOn(offset, flight.descent ?? descentOf(launch));
+    motion.land = point;
+    motion.control = { x: state.ball.x + f.x * carry * scale * .5, y: state.ball.y + f.y * carry * scale * .5 };
     motion.apex = Math.max(1.2, carry * Math.tan(launch * Math.PI / 180) / 4);
     motion.duration = Math.max(.7, .8 * Math.sqrt(8 * motion.apex / 9.81));
     motion.rollSpeed = Math.sqrt(2 * DECELERATION.fairway * total * run / (1 + run));
