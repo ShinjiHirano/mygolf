@@ -67,6 +67,7 @@ button[aria-pressed="true"] { background: #2f7d55; border-color: #e7ff9b; }
 .scorecard th, .scorecard td { border: 1px solid #5d8f72; padding: .25rem .4rem; text-align: center; white-space: nowrap; }
 .scorecard th { text-align: left; }
 .scorecard td.sum { font-weight: 800; }
+.scorecard td.now { background: #2d6b4c; }
 .scorecard td span { display: inline-block; min-width: 1.6em; line-height: 1.6em; }
 .scorecard .birdie, .scorecard .eagle { border: 1px solid #ff9d8a; border-radius: 50%; }
 .scorecard .eagle { border: 3px double #ff9d8a; }

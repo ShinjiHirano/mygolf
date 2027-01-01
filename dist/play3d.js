@@ -899,6 +899,14 @@ function holeOut({ tapIn = false } = {}) {
 const round = { id: `round-${Date.now()}`, record: null };
 const CARD_DELAY_MS = 2500; // カップインの表示を見てから出す
 const roundComplete = () => Array.from({ length: scene.holeCount }, (_, i) => state.scores[i]).every(Boolean);
+// プレイ中のスコアカード。終えていないホールは空欄にして、プレー中のホールに色を付ける。
+function openProgressCard() {
+  if (practice || swing.phase !== 'ready' || document.querySelector('dialog[open]')) return;
+  const holes = [...ui.hole.options].map((option, i) => state.scores[i] ?? { number: Number(option.dataset.number), par: Number(option.dataset.par) });
+  const current = holes[state.holeIndex], playing = !state.scores[state.holeIndex];
+  showScorecard({ courseTitle: play.review.title, player: `${golferOwner.name}（${player.name} Lv.${skillLevel}）`, holes, redone: state.redone },
+    { current: current.number, note: playing ? `HOLE ${current.number} をプレー中（ここまで ${state.strokes} 打）` : '' });
+}
 function openCard() {
   if (!round.record) return;
   showScorecard(round.record, { note: round.note, actions: [{ label: 'トップへ戻る', run: () => { location.href = './'; } }] });
@@ -1168,8 +1176,11 @@ ui.hit.addEventListener('pointerup', (event) => release(event.timeStamp));
 ui.hit.addEventListener('pointercancel', resetSwing);
 ui.hit.addEventListener('contextmenu', (event) => event.preventDefault());
 window.addEventListener('keydown', (event) => {
+  // スコアカードを開いている間は、打つ操作を受け付けない。
+  if (document.querySelector('dialog[open]')) return;
   const step = event.shiftKey ? 5 : .5;
   const action = { ArrowLeft: () => nudge(-step), ArrowRight: () => nudge(step), ArrowUp: () => cycleClub(-1), ArrowDown: () => cycleClub(1), Escape: () => { resetSwing(); update(); }, Space: () => { if (!event.repeat) press(event.timeStamp); } }[event.code];
+  if (event.code === 'KeyB') { if (!event.repeat) openProgressCard(); return; }
   if (event.code === 'KeyG') { toggleGreen(); return; }
   if (event.code === 'KeyV') { if (!event.repeat) cycleAvatarView(); return; }
   if (event.code === 'KeyA') { if (!event.repeat) toggleApproach(); return; }
@@ -1188,13 +1199,14 @@ window.addEventListener('keydown', (event) => {
   }
   action();
 });
-window.addEventListener('keyup', (event) => { if (event.code === 'Space') { event.preventDefault(); release(event.timeStamp); } });
+window.addEventListener('keyup', (event) => { if (event.code === 'Space' && !document.querySelector('dialog[open]')) { event.preventDefault(); release(event.timeStamp); } });
 window.addEventListener('blur', () => { if (swing.phase === 'top' || swing.phase === 'putt-strength') resetSwing(); });
 window.addEventListener('resize', () => scene.requestDraw());
 document.querySelectorAll('#greenInfo, #scoutGreen').forEach((button) => button.addEventListener('click', () => { button.blur(); toggleGreen(); }));
 labelAvatarView();
 $('#avatarView').addEventListener('click', (event) => { event.currentTarget.blur(); cycleAvatarView(); });
 $('#approach').addEventListener('click', (event) => { event.currentTarget.blur(); toggleApproach(); });
+$('#progressCard').addEventListener('click', (event) => { event.currentTarget.blur(); openProgressCard(); });
 $('#running').addEventListener('click', (event) => { event.currentTarget.blur(); toggleRunning(); });
 $('#aimLeft').addEventListener('click', (event) => nudge(event.shiftKey ? -5 : -.5));
 $('#aimRight').addEventListener('click', (event) => nudge(event.shiftKey ? 5 : .5));
@@ -1292,8 +1304,10 @@ for (let index = 0; index < scene.holeCount; index += 1) {
   scene.setHole(index);
   const option = new Option(practice ? scene.hole().name : `HOLE ${scene.hole().number}・Par ${scene.hole().par}`, index);
   option.dataset.number = scene.hole().number;
+  option.dataset.par = scene.hole().par;
   ui.hole.append(option);
 }
+$('#progressCard').hidden = practice;
 if (!practice) $('#leave').textContent = '中断してトップへ';
 // 練習グリーンでは、使わない操作と表示を隠し、球の置き直しを出す。
 if (practice) {
