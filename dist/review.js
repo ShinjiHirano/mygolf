@@ -581,10 +581,10 @@ function colorFor(surface, depth, x, y) {
   const texture = surface === 'fairway' || surface === 'green' || surface === 'tee' ? noise * 4 : noise * 11;
   return `rgb(${base.map(value => Math.max(0, Math.min(255, Math.round((value + texture) * shade)))).join(',')})`;
 }
-// 葉は球の邪魔になる高さから付ける。指定（crownFrom）がない木は、地上 1m から梢まで。
-const CROWN_FROM = 1;
+// 葉は球の邪魔になる高さから付ける。指定（crownFrom）がない木は、地上 2m から梢まで。
+const CROWN_FROM = 2;
 // 列の木は、低・中・高の 3 種を混ぜる。[高さ m, 列の radius に掛ける枝の広がり]
-const ROW_TREES = [[2, .5], [4, .75], [6, 1]];
+const ROW_TREES = [[3, .5], [4, .75], [6, 1]];
 const ROW_DEPTH_JITTER = 2.5; // 列の位置から前後にずらす最大の幅 m
 const LEAF_COLORS = [['#77b65d', '#174a30'], ['#9cbc4f', '#3d5a22'], ['#5ea977', '#10433a']];
 // 何度描いても同じ並びになるように、番号から 0 以上 1 未満の値を作る。
@@ -1614,10 +1614,10 @@ const DATA_REQUEST = [
   'features.ob の side "all" は、from〜to の区間がコース幅いっぱいの OB（崖。distance は不要）。"edge":{"pointId":"M1","distance":0} を加えると、その位置（台地の端）に崖の縁を描く。',
   'features: side は left / right / both。区間を限る場合は fromYd / toYd、または from / to（{"pointId":"M1","distance":0}）。',
   'bunkers / waters: 中心は anchor（distance は経路に沿って m、正はグリーン側。lateral は中心線から m、正は右）。rx は進行方向の半分の長さ、ry は半分の幅（m）。angle は度で、正は左回り。楕円ではなく四角にするには "shape":"rect" を加える。',
-  'treeRows と greenSurround.trees の木は、高さ 2m・4m・6m を混ぜ、前後に最大 2.5m ずらして描く（height は使わない。radius は高さ 6m の木の枝の半径）。どの木も、指定がなければ地上 1m から葉が付く。',
+  'treeRows と greenSurround.trees の木は、高さ 3m・4m・6m を混ぜ、前後に最大 2.5m ずらして描く（height は使わない。radius は高さ 6m の木の枝の半径）。どの木も、指定がなければ地上 2m から葉が付く。',
   'treeRows と greenSurround.trees の spacing は、20 未満なら隙間なく並べる（実際の間隔は radius の 1.5 倍まで詰める）。まばらにする指示がある時だけ 20 以上にする。指定がなければ spacing は 5 にする。',
   'waters の水路は、{"from":{anchor と同じ形},"to":{同じ形},"width":1} でも指定できる（始点から終点まで幅 width m。斜めの水路に使う）。',
-  'trees: 1本ずつ置く木。[{"anchor":{"pointId":"M1","distance":0,"lateral":0},"height":20,"radius":5}]（anchor はバンカーと同じ。height は高さ、radius は枝の半径 m）。"crownFrom" は葉の始まる高さ m（省略時は梢だけが葉）。葉のある高さには球が当たる。',
+  'trees: 1本ずつ置く木。[{"anchor":{"pointId":"M1","distance":0,"lateral":0},"height":20,"radius":5}]（anchor はバンカーと同じ。height は高さ、radius は枝の半径 m）。"crownFrom" は葉の始まる高さ m（省略時は 2m）。葉のある高さには球が当たる。',
   'slopes の rough は "reach" で、坂が上る長さ（m、1〜60）を指定できる。省略時はフェアウェイ幅の半分。上った先は平ら。',
   'slopes の rough は "gap" で、フェアウェイの端から何 m 外で坂が始まるかを指定できる（0〜60、省略時 0）。',
   'slopes: area は rough / fairway。side は rough が坂を付ける側 left / right / both、fairway が高い側 left / right。percent は傾き（%。rough は -90〜90 で正は外側へ上る。fairway は 20 まで。30 度は約 58%、40 度は約 84%）。区間は features と同じ指定。グリーン脇のラフにも坂を付ける場合は "aroundGreen": true（指定がなければグリーンの周りは平ら）。坂が始まるグリーンの縁からの距離は "greenGap"（m、0〜30、省略時 1）。',
