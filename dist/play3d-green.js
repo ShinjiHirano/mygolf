@@ -161,18 +161,26 @@ function createGreenInfo(scene) {
     const x = width - 344, y = bottom - 184;
     panel(ctx, x, y, 330, 170, 'パットラインの断面');
     // 下限を置いて、ほぼ平らな線が大きく波打って見えないようにする。
-    const chart = (top, label, key, sign, floor, stroke) => {
+    // up と down は線が上下にある時の呼び名、percent は傾き（%）にする倍率、flat は傾きがない時の言葉。
+    const chart = (top, label, key, sign, floor, stroke, { up, down, percent, flat }) => {
       const left = x + 12, w = 306, h = 44, base = top + h / 2;
       const max = Math.max(floor, ...result.samples.map((s) => Math.abs(s[key])));
       ctx.fillStyle = '#cfe8c4'; ctx.font = '600 11px system-ui'; ctx.fillText(label, left, top - 4);
+      // 線を見なくても分かるように、上下それぞれの一番強い傾きを言葉で示す。.5% 未満は傾きなしとする。
+      const heights = result.samples.map((s) => -sign * s[key] * percent);
+      const text = [[up, Math.max(...heights)], [down, -Math.min(...heights)]]
+        .filter(([, value]) => value >= .5).map(([name, value]) => `${name} ${value.toFixed(1)}%`).join('・') || flat;
+      ctx.fillStyle = '#ffffff'; ctx.font = '800 12px system-ui'; ctx.textAlign = 'right'; ctx.fillText(text, left + w, top - 4); ctx.textAlign = 'left';
       ctx.strokeStyle = '#83b87a88'; ctx.lineWidth = 1; ctx.strokeRect(left, top, w, h);
-      ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(left, base); ctx.lineTo(left + w, base); ctx.stroke(); ctx.setLineDash([]);
-      ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.strokeStyle = stroke; ctx.lineWidth = 3; ctx.beginPath();
       result.samples.forEach((s, i) => { const px = left + s.ratio * w, py = base + sign * s[key] / max * h * .42; if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
       ctx.stroke();
+      // 傾きゼロの基準線。平らな時も隠れないように、傾きの線の上に描く。
+      ctx.strokeStyle = '#ffffffcc'; ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(left, base); ctx.lineTo(left + w, base); ctx.stroke(); ctx.setLineDash([]);
     };
-    chart(y + 42, '進行方向：上＝上り　下＝下り', 'grade', -1, .03, '#f5a65b');
-    chart(y + 108, '左右の切れ：上＝フック　下＝スライス', 'cross', 1, .03, '#9feaff');
+    chart(y + 42, '進行方向（上＝上り）', 'grade', -1, .03, '#f5a65b', { up: '上り', down: '下り', percent: 100, flat: '平ら' });
+    // cross は左右 0.8m ずつ（幅 1.6m）の高さの差。
+    chart(y + 108, '左右の切れ（上＝フック）', 'cross', 1, .03, '#9feaff', { up: 'フック', down: 'スライス', percent: 100 / 1.6, flat: 'まっすぐ' });
     ctx.fillStyle = '#cfe8c4'; ctx.fillText('ボール', x + 12, y + 164); ctx.textAlign = 'right'; ctx.fillText('カップ', x + 318, y + 164); ctx.textAlign = 'left';
   }
 
