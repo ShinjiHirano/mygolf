@@ -43,41 +43,58 @@ function judgeShot({ offset, reach, over = 0, half, isPutt = false, club, widthR
   const safe = isPutt ? .1 : width * widthRate;
   const miss = Math.max(0, Math.abs(offset) - safe) / (1 - safe);
   const perfect = Math.abs(offset) <= Math.min(.025, safe);
-  const timing = miss ? (offset > 0 ? '（早い）' : '（遅い）') : '';
   // 真芯の飛距離のボーナスはドライバーだけ。ほかのクラブは性能どおりの距離を打つ。
   const bonus = club === 'driver' ? 1.05 : 1;
   return {
-    timing, perfect,
+    perfect,
+    swing: half ? Math.min(1, reach / half) : 1, // 肩の高さを 1 とした振り幅（パットは 1）
     power: perfect ? bonus : miss ? Math.max(isPutt ? .72 : .5, 1 - miss * (isPutt ? .28 : .32 + reach * .18)) : 1,
     degrees: offset * (isPutt ? 3 : (1 + reach * .9) * 8.5 / widthRate),
     curve: isPutt ? 0 : offset * (1 + reach * .9) * -4 / 65 / widthRate,
-    text: perfect ? '真芯！' : miss ? `インパクトがずれました${timing}` : '芯で捉えました',
+    text: perfect ? '真芯！' : miss ? `タイミングが${offset > 0 ? '早い' : '遅い'}` : 'タイミング良し',
   };
 }
 
 // 熟練度によるばらつきを加える。真芯はばらつかない（ライや風の影響は、打球の側でそのまま加わる）。
 // steady は握り、lie はライ（spread と mishit の倍率）、aimed は SHAPES の要素。
 const MISHIT_POWER = .7;
+// 小さい振りほど体の再現性が上がり、ばらつきと芯を外す確率が小さくなる。振り幅 0 に近いと 4 割。
+const SWING_SPREAD_FLOOR = .4;
+// 打った後に伝える原因。ばらつきで加わった向き（度、正は右）と、失った飛距離の割合から言葉にする。
+// [少し, 大きく] の角度と、打点のずれとして伝える飛距離の割合。小さいものは伝えない。
+function causeText(timing, { degrees, loss, mishit = false, isPutt = false }) {
+  const [slight, big] = isPutt ? [.5, 1.5] : [1.5, 3.5], amount = Math.abs(degrees);
+  const face = amount < slight ? '' : `フェースが${amount < big ? '少し' : '大きく'}${degrees > 0 ? '開いた' : 'かぶった'}`;
+  const contact = mishit ? '打点を外した' : loss >= .03 ? '打点が少しずれた' : '';
+  const causes = [face, contact].filter(Boolean);
+  return [timing, ...(causes.length ? causes : ['ぶれはわずか'])].join('・');
+}
 const randomSpread = () => Math.random() + Math.random() - 1; // -1〜1。0 の近くほど出やすい
 function scatterShot(result, { level, club, over = 0, isPutt = false, steady = 1, lie = { spread: 1, mishit: 1 }, aimed = SHAPES[0] }) {
   if (result.perfect) return result;
   const skill = skillSpread(level);
   // 飛距離のばらつきは、ドライバー以外は短くなる側だけ。クラブの性能以上には飛ばない。
   const reach = () => (club === 'driver' ? randomSpread() : -Math.abs(randomSpread()));
-  if (isPutt) return { ...result, power: result.power * (1 + reach() * skill.puttDistance), degrees: result.degrees + randomSpread() * skill.puttDegrees };
+  if (isPutt) {
+    const power = reach() * skill.puttDistance, degrees = randomSpread() * skill.puttDegrees;
+    return { ...result, power: result.power * (1 + power), degrees: result.degrees + degrees, text: causeText(result.text, { degrees, loss: -power, isPutt }) };
+  }
   // 芯を外す確率は、短いクラブほど低い（LW はドライバーの 3 割）。
   const clubs = Object.keys(CLUB_SPECS).filter((key) => key !== 'putter'), length = 1 - .7 * clubs.indexOf(club) / (clubs.length - 1);
   const risk = 1 + OVERSWING_RISK * over;
-  const mishit = Math.random() < skill.mishit * length * steady * lie.mishit * risk;
+  const compact = SWING_SPREAD_FLOOR + (1 - SWING_SPREAD_FLOOR) * (result.swing ?? 1);
+  const mishit = Math.random() < skill.mishit * length * steady * lie.mishit * risk * compact;
   // 選んだ球筋は、熟練度が低いと逆に曲がることがあり、曲がる量もぶれる。
   const technique = shapeSkill(level), reversed = aimed[1] !== 0 && Math.random() < technique.reverse;
   const bend = (reversed ? -1 : 1) * (1 + randomSpread() * technique.variation);
-  const text = mishit ? `芯を外しました${result.timing}` : result.text;
+  const power = reach() * skill.distance * steady * lie.spread * compact;
+  const degrees = randomSpread() * skill.degrees * steady * lie.spread * risk * compact;
+  const text = causeText(result.text, { degrees, loss: -power, mishit });
   return {
     ...result,
     bend,
-    power: result.power * (1 + reach() * skill.distance * steady * lie.spread) * (mishit ? MISHIT_POWER : 1),
-    degrees: result.degrees + randomSpread() * skill.degrees * steady * lie.spread * risk,
+    power: result.power * (1 + power) * (mishit ? MISHIT_POWER : 1),
+    degrees: result.degrees + degrees,
     text: reversed ? `${text}・逆球（${aimed[0]}が${aimed[1] < 0 ? '右' : '左'}へ）` : text,
   };
 }
